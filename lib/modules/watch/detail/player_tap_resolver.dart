@@ -115,6 +115,24 @@ class PlayerTapResolver {
   bool _awaitSecond = false;
   DateTime? _lastUpAt;
 
+  /// Sequence number of the press whose release armed the double-tap window.
+  ///
+  /// Only a press created *after* it may cancel the window. In landscape the
+  /// thumb rests on the glass (often on the seekbar) and drifts past the slop
+  /// on its own: letting that drift — or the seekbar's claim on it — close the
+  /// window is what made a double-tap land "une fois sur six" there while
+  /// portrait, which has no resting finger, worked.
+  int? _armedSeq;
+
+  /// Monotonic press counter, so "started after the arming tap" is decided
+  /// without wall-clock time (two presses can share a millisecond).
+  int _pressSeq = 0;
+
+  /// Pointers the overlay's chrome has taken for itself. Kept across the
+  /// pointer's lifetime because the chrome is hit-tested *below* the tap layer:
+  /// its claim always lands after the press was created.
+  final Set<int> _claimedPointers = {};
+
   /// Pointer currently owning the swipe, and its locked axis.
   int? _swipePointer;
   bool _swipeHorizontal = false;
@@ -122,15 +140,39 @@ class PlayerTapResolver {
 
   bool get isHolding => _holdPointer != null;
 
-  /// Marks every tracked press as moved, so a drag the overlay is already
-  /// acting on is not also reported as a tap. Needed when the drag begins below
-  /// [tapSlop] (a seekbar thumb, a slow swipe start).
-  void notifyDragStarted() {
-    for (final press in _presses.values) {
-      press.moved = true;
-    }
+  /// Marks [pointer] as owned by the overlay's chrome (a bar button, the
+  /// seekbar, an open panel).
+  ///
+  /// The tap layer covers the whole surface, so without this a press on a
+  /// button would also seek or pause the video behind it. A claimed press never
+  /// becomes a tap, a double-tap, a hold or a swipe, and the pending double-tap
+  /// window is closed so a button tapped right after the video cannot seek.
+  void claimPointer(int pointer) {
+    _claimedPointers.add(pointer);
+    if (_claimedPointers.length > 16) _claimedPointers.clear();
+    final press = _presses[pointer];
+    press?.claimed = true;
     _holdTimer?.cancel();
+    // Only a control pressed *after* the tap that opened the window may close
+    // it: the seekbar sits under a resting thumb in landscape and claims its
+    // pointer on every touch.
+    if (press == null || _beganAfterArm(press)) _closeWindow();
   }
+
+  /// True when [press] started after the tap that armed the double-tap window,
+  /// i.e. it is a new intent rather than a finger that was already resting on
+  /// the glass when the tap happened.
+  bool _beganAfterArm(_Press press) {
+    final armedSeq = _armedSeq;
+    return armedSeq == null || press.seq > armedSeq;
+  }
+
+  void _closeWindow() {
+    _windowTimer?.cancel();
+    _awaitSecond = false;
+  }
+
+  void releasePointer(int pointer) => _claimedPointers.remove(pointer);
 
   /// Drops the half-finished double-tap sequence.
   ///
@@ -149,19 +191,27 @@ class PlayerTapResolver {
         _awaitSecond &&
         lastUp != null &&
         now.difference(lastUp) <= doubleTapWindow;
-    final press = _Press(e.position, isSecondTap: isSecondTap);
+    final press = _Press(
+      e.position,
+      seq: ++_pressSeq,
+      isSecondTap: isSecondTap,
+    );
+    press.claimed = _claimedPointers.contains(e.pointer);
     _presses[e.pointer] = press;
+    if (press.claimed) return;
 
     if (isSecondTap) {
-      // The first tap already toggled the controls; undo that and seek instead.
-      // Deciding here, on the press, keeps the second tap's own press duration
-      // out of the budget — a 150 ms tap on top of a 300 ms gap used to exceed
-      // the window and fall through as two unrelated single taps.
+      // The first tap already toggled the controls. Undo it on the next
+      // microtask, once the chrome below has had the chance to claim this
+      // press: a second tap on a *button* must not hide the controls the first
+      // tap revealed, and the seek lands on release for the same reason.
       _awaitSecond = false;
       _windowTimer?.cancel();
       _holdTimer?.cancel();
-      onTapRevert?.call();
-      onDoubleTap(e.position.dx);
+      scheduleMicrotask(() {
+        if (press.claimed) return;
+        onTapRevert?.call();
+      });
       return;
     }
 
@@ -181,14 +231,13 @@ class PlayerTapResolver {
       // return leaves this press on the tap path.
       if (!onHoldStart!(held.pos.dx)) return;
       _holdPointer = e.pointer;
-      _awaitSecond = false;
-      _windowTimer?.cancel();
+      if (_beganAfterArm(held)) _closeWindow();
     });
   }
 
   void onPointerMove(PointerMoveEvent e) {
     final press = _presses[e.pointer];
-    if (press == null) return;
+    if (press == null || press.claimed) return;
     if (e.pointer == _holdPointer) {
       onHoldMove?.call(e.position.dx - press.pos.dx);
       return;
@@ -216,8 +265,10 @@ class PlayerTapResolver {
     _swipePointer = e.pointer;
     _swipeHorizontal = horizontal;
     _swipeLast = e.position;
-    _awaitSecond = false;
-    _windowTimer?.cancel();
+    // A finger already resting on the glass when the tap landed can drift past
+    // the slop on its own; that drift is not a new intent, so it must not
+    // cancel the double-tap window.
+    if (_beganAfterArm(press)) _closeWindow();
     if (delta != Offset.zero) {
       onSwipeUpdate?.call(e.position, delta, horizontal);
     }
@@ -225,30 +276,34 @@ class PlayerTapResolver {
 
   void onPointerUp(PointerUpEvent e) {
     final press = _presses.remove(e.pointer);
+    final claimed = _claimedPointers.remove(e.pointer) || (press?.claimed ?? false);
     if (e.pointer == _holdPointer) {
       _holdPointer = null;
       _holdTimer?.cancel();
       onHoldEnd?.call();
-      _awaitSecond = false;
-      _windowTimer?.cancel();
+      if (press == null || _beganAfterArm(press)) _closeWindow();
       return;
     }
     if (e.pointer == _swipePointer) {
       _swipePointer = null;
       onSwipeEnd?.call(_swipeHorizontal, false);
-      _awaitSecond = false;
-      _windowTimer?.cancel();
+      if (press == null || _beganAfterArm(press)) _closeWindow();
       return;
     }
     if (press == null) return;
-    // Already resolved as the second tap of a double-tap on press.
-    if (press.isSecondTap) return;
-    if (press.moved) return;
+    // Already resolved as the second tap of a double-tap on press: fire the
+    // seek now, unless the chrome owns this press.
+    if (press.isSecondTap) {
+      if (!claimed) onDoubleTap(press.pos.dx);
+      return;
+    }
+    if (press.moved || claimed) return;
 
     // Fire the single tap now and keep the window open: a second tap landing
     // inside it calls [onTapRevert] then seeks, so the controls never wait.
     onTap();
     _lastUpAt = DateTime.now();
+    _armedSeq = press.seq;
     _awaitSecond = true;
     _windowTimer?.cancel();
     _windowTimer = Timer(doubleTapWindow, () {
@@ -266,10 +321,9 @@ class PlayerTapResolver {
       _swipePointer = null;
       onSwipeEnd?.call(_swipeHorizontal, true);
     }
-    if (_presses.isEmpty) {
-      _awaitSecond = false;
-      _windowTimer?.cancel();
-    }
+    // A cancelled finger may be the resting thumb, not the tap that armed the
+    // window: let the window's own timer close it instead of clearing it here.
+    if (_presses.isEmpty) _holdTimer?.cancel();
   }
 
   void dispose() {
@@ -280,11 +334,19 @@ class PlayerTapResolver {
 }
 
 class _Press {
-  _Press(this.pos, {this.isSecondTap = false});
+  _Press(this.pos, {required this.seq, this.isSecondTap = false});
 
   final Offset pos;
+
+  /// Creation order, used to tell a fresh intent from a finger that was already
+  /// resting on the glass when the previous tap was released.
+  final int seq;
 
   /// Resolved as the second tap of a double-tap when it went down.
   final bool isSecondTap;
   bool moved = false;
+
+  /// The press landed on the overlay's chrome (a bar button, the seekbar, an
+  /// open panel). The chrome owns it: it must never become a tap or a swipe.
+  bool claimed = false;
 }

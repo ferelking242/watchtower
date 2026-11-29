@@ -72,8 +72,9 @@ NotifierProvider<_StringPref, String> _stringPref(String key, String def) =>
 /// Double-tap side to seek.
 final playerDoubleTapSeekProvider = _boolPref('double_tap_seek', true);
 
-/// Seconds skipped by a double tap.
-final playerDoubleTapSeekSecondsProvider = _intPref('double_tap_seek_seconds', 10);
+/// Seconds skipped by a double-tap. 15 s is the interval the player documents
+/// and the skip HUD shows, so it is also the default here.
+final playerDoubleTapSeekSecondsProvider = _intPref('double_tap_seek_seconds', 15);
 
 /// Horizontal swipe seeks, vertical swipe changes volume/brightness.
 final playerSwipeGesturesProvider = _boolPref('swipe_gestures', true);

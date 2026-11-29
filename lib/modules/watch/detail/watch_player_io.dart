@@ -3003,23 +3003,6 @@ class _FullscreenControlsOverlayState
     return SizedBox.expand(
       child: Stack(
         children: [
-          // ── Tap layer: raw pointer events, no GestureDetector. A double-tap
-          // recognizer kept losing the arena to the overlay's drag/long-press
-          // recognizers, so taps are resolved by [PlayerTapResolver]. A
-          // Listener never enters the arena and so cannot lose. The layer sits
-          // BELOW the controls overlay, whose scrim is not hit-testable, so
-          // taps in the empty middle still reach it while the real bars/buttons
-          // keep their own hits.
-          Positioned.fill(
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: _tapResolver.onPointerDown,
-              onPointerMove: _tapResolver.onPointerMove,
-              onPointerUp: _tapResolver.onPointerUp,
-              onPointerCancel: _tapResolver.onPointerCancel,
-            ),
-          ),
-
           // ── Skip HUD double-tap — animé au CENTRE gauche / centre droite,
           // flèches qui s'accumulent : ‹ → ‹‹ → ‹‹‹ ────────────────────────────
           if (_showLeftSkipHUD || _showRightSkipHUD)
@@ -3139,7 +3122,7 @@ class _FullscreenControlsOverlayState
             Positioned(
               top: MediaQuery.of(context).padding.top + 10,
               right: 14,
-              child: GestureDetector(
+              child: _claim(GestureDetector(
                 onTap: () {
                   setState(() {
                     _locked = false;
@@ -3172,7 +3155,7 @@ class _FullscreenControlsOverlayState
                     ],
                   ),
                 ),
-              ),
+              )),
             ),
 
           // Left controls (unlocked): Lock + Mute
@@ -3181,14 +3164,16 @@ class _FullscreenControlsOverlayState
               left: 20,
               top: 0,
               bottom: 0,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildLockButton(),
-                    const SizedBox(height: 12),
-                    _buildMuteButton(),
-                  ],
+              child: _claim(
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildLockButton(),
+                      const SizedBox(height: 12),
+                      _buildMuteButton(),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -3199,11 +3184,12 @@ class _FullscreenControlsOverlayState
               right: 20,
               top: 0,
               bottom: 0,
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildIconCircle(
+              child: _claim(
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildIconCircle(
                       icon: Broken.camera,
                       tooltip: context.l10n.player_capture,
                       onTap: () {
@@ -3284,7 +3270,7 @@ class _FullscreenControlsOverlayState
                     ),
                   ],
                 ),
-              ),
+              )),
             ),
 
           // Capture d'écran — pill de confirmation en HAUT à GAUCHE
@@ -3346,34 +3332,38 @@ class _FullscreenControlsOverlayState
           // Subtitles / audio side panel
           if (_showSubPanel)
             Positioned.fill(
-              child: _SettingsPanel(
-                player: widget.player,
-                accent: Theme.of(context).primaryColor,
-                onDownload: _startDownload,
-                onClose: () {
-                  setState(() => _showSubPanel = false);
-                  _resetHideTimer();
-                },
+              child: _claim(
+                _SettingsPanel(
+                  player: widget.player,
+                  accent: Theme.of(context).primaryColor,
+                  onDownload: _startDownload,
+                  onClose: () {
+                    setState(() => _showSubPanel = false);
+                    _resetHideTimer();
+                  },
+                ),
               ),
             ),
 
           // Réglages du lecteur — la même box que le panneau sous-titres
           if (_showSettings)
             Positioned.fill(
-              child: _PlayerSettingsPanel(
-                player: widget.player,
-                accent: Theme.of(context).primaryColor,
-                seekSeconds: _seekSeconds,
-                onSeekSeconds: (sec) => setState(() => _seekSeconds = sec),
-                fit: _fit,
-                onFit: (fit) {
-                  setState(() => _fit = fit);
-                  widget.fitNotifier?.value = fit;
-                },
-                onClose: () {
-                  setState(() => _showSettings = false);
-                  _resetHideTimer();
-                },
+              child: _claim(
+                _PlayerSettingsPanel(
+                  player: widget.player,
+                  accent: Theme.of(context).primaryColor,
+                  seekSeconds: _seekSeconds,
+                  onSeekSeconds: (sec) => setState(() => _seekSeconds = sec),
+                  fit: _fit,
+                  onFit: (fit) {
+                    setState(() => _fit = fit);
+                    widget.fitNotifier?.value = fit;
+                  },
+                  onClose: () {
+                    setState(() => _showSettings = false);
+                    _resetHideTimer();
+                  },
+                ),
               ),
             ),
 
@@ -3508,6 +3498,11 @@ class _FullscreenControlsOverlayState
                 ),
               ),
             ),
+
+          // ── Tap layer, topmost: see [_buildTapLayer]. Everything above it is
+          // pointer-transparent decoration, so the resolver always gets the
+          // press; the chrome claims the ones that belong to a control.
+          _buildTapLayer(),
         ],
       ),
     );
@@ -3574,6 +3569,38 @@ class _FullscreenControlsOverlayState
       isRight: isRight,
       seconds: seconds,
       token: _skipHudToken,
+    );
+  }
+
+  /// The raw-pointer tap layer: topmost and translucent.
+  ///
+  /// Sitting on top is what makes taps reliable in landscape — no painted
+  /// widget (a bar background, a title, a panel scrim) can swallow the press
+  /// before [PlayerTapResolver] sees it, which is what dropped "un tap sur six"
+  /// there while portrait kept working. Translucent means the chrome underneath
+  /// still receives the same event, and every real control calls
+  /// [PlayerTapResolver.claimPointer] so the resolver knows to stay out of it.
+  Widget _buildTapLayer() {
+    return Positioned.fill(
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: _tapResolver.onPointerDown,
+        onPointerMove: _tapResolver.onPointerMove,
+        onPointerUp: _tapResolver.onPointerUp,
+        onPointerCancel: _tapResolver.onPointerCancel,
+      ),
+    );
+  }
+
+  /// Wraps interactive chrome so the tap layer above it cannot also seek or
+  /// pause the video behind a button.
+  Widget _claim(Widget child) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _tapResolver.claimPointer(e.pointer),
+      onPointerUp: (e) => _tapResolver.releasePointer(e.pointer),
+      onPointerCancel: (e) => _tapResolver.releasePointer(e.pointer),
+      child: child,
     );
   }
 
@@ -3877,9 +3904,9 @@ class _FullscreenControlsOverlayState
           ),
           child: Column(
             children: [
-              _buildTopBar(),
+              _claim(_buildTopBar()),
               Expanded(child: SizedBox.shrink()),
-              _buildBottomSection(),
+              _claim(_buildBottomSection()),
             ],
           ),
         ),
@@ -3888,19 +3915,19 @@ class _FullscreenControlsOverlayState
           Positioned(
             bottom: safeArea.bottom + 52,
             right: safeArea.right + 50,
-            child: _buildSpeedPickerOverlay(),
+            child: _claim(_buildSpeedPickerOverlay()),
           ),
         // Quality picker — expands upward from bottom-right
         if (_showQualityPicker)
           Positioned(
             bottom: safeArea.bottom + 52,
             right: safeArea.right + 130,
-            child: _buildQualityPickerOverlay(),
+            child: _claim(_buildQualityPickerOverlay()),
           ),
         // Episode list panel — right side
         if (_showEpPanel)
           Positioned.fill(
-            child: _EpisodePanel(
+            child: _claim(_EpisodePanel(
               chapters: widget.chapters,
               currentChapterId: widget.currentChapterId,
               fallbackCoverUrl: widget.fallbackCoverUrl,
@@ -3914,12 +3941,12 @@ class _FullscreenControlsOverlayState
                 setState(() => _showEpPanel = false);
                 _resetHideTimer();
               },
-            ),
+            )),
           ),
         // More panel (PLAYit-style) — right side
         if (_showMorePanel)
           Positioned.fill(
-            child: _MorePanel(
+            child: _claim(_MorePanel(
               player: widget.player,
               accent: Theme.of(context).primaryColor,
               loopOne: _loopOne,
@@ -3970,7 +3997,7 @@ class _FullscreenControlsOverlayState
                 setState(() => _showMorePanel = false);
                 _resetHideTimer();
               },
-            ),
+            )),
           ),
         // Night mode overlay
         if (_nightMode)
@@ -6965,6 +6992,19 @@ class _PortraitPlayerOverlayState
     );
   }
 
+  /// See the fullscreen overlay's `_claim`: marks the press as belonging to a
+  /// control, so the translucent tap layer above it does not also seek or
+  /// pause the video.
+  Widget _claim(Widget child) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _tapResolver.claimPointer(e.pointer),
+      onPointerUp: (e) => _tapResolver.releasePointer(e.pointer),
+      onPointerCancel: (e) => _tapResolver.releasePointer(e.pointer),
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
@@ -7004,18 +7044,6 @@ class _PortraitPlayerOverlayState
           child: _PlayerStateOverlay(
             player: widget.player,
             seekingNotifier: widget.seekingNotifier,
-          ),
-        ),
-        // ── Tap layer: raw pointer events (no GestureDetector). See the
-        // fullscreen overlay for why a double-tap recognizer was replaced:
-        // it lost the gesture arena to the overlay's drag recognizers.
-        Positioned.fill(
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: _tapResolver.onPointerDown,
-            onPointerMove: _tapResolver.onPointerMove,
-            onPointerUp: _tapResolver.onPointerUp,
-            onPointerCancel: _tapResolver.onPointerCancel,
           ),
         ),
         // ── Skip HUD double-tap — flèches cumulées ‹ ‹‹ ‹‹‹, bien posées
@@ -7106,22 +7134,24 @@ class _PortraitPlayerOverlayState
           Positioned(
             top: safeTop + 2,
             right: 6,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _hideTimer?.cancel();
-                setState(() => _showSettingsPanel = true);
-              },
-              child: Container(
-                padding: const EdgeInsets.all(9),
-                decoration: const BoxDecoration(
-                  color: Colors.black54,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Broken.setting_2,
-                  color: Colors.white,
-                  size: 22,
+            child: _claim(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  _hideTimer?.cancel();
+                  setState(() => _showSettingsPanel = true);
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: const BoxDecoration(
+                    color: Colors.black54,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Broken.setting_2,
+                    color: Colors.white,
+                    size: 22,
+                  ),
                 ),
               ),
             ),
@@ -7132,10 +7162,11 @@ class _PortraitPlayerOverlayState
             left: 0,
             right: 0,
             bottom: 0,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {}, // absorb taps on controls area
-              child: _InlineControls(
+            child: _claim(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {}, // absorb taps on controls area
+                child: _InlineControls(
                 player: widget.player,
                 controller: widget.controller,
                 accent: widget.accent,
@@ -7152,21 +7183,37 @@ class _PortraitPlayerOverlayState
                 fallbackCoverUrl: widget.coverUrl,
                 partialPlan: widget.partialPlan,
               ),
+              ),
             ),
           ),
         // ── Réglages du lecteur (portrait) — même box glissante que le
         // panneau sous-titres, au-dessus de toutes les barres ──────────────
         if (_showSettingsPanel)
           Positioned.fill(
-            child: _PlayerSettingsPanel(
-              player: widget.player,
-              accent: widget.accent,
-              onClose: () {
-                setState(() => _showSettingsPanel = false);
-                _resetHideTimer();
-              },
+            child: _claim(
+              _PlayerSettingsPanel(
+                player: widget.player,
+                accent: widget.accent,
+                onClose: () {
+                  setState(() => _showSettingsPanel = false);
+                  _resetHideTimer();
+                },
+              ),
             ),
           ),
+
+        // ── Tap layer, topmost and translucent: same model as the fullscreen
+        // overlay, so a portrait tap and a landscape tap go through the same
+        // path. The chrome above claims the presses that belong to a control.
+        Positioned.fill(
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _tapResolver.onPointerDown,
+            onPointerMove: _tapResolver.onPointerMove,
+            onPointerUp: _tapResolver.onPointerUp,
+            onPointerCancel: _tapResolver.onPointerCancel,
+          ),
+        ),
       ],
     );
   }

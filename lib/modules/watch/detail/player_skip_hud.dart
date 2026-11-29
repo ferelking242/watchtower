@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
@@ -45,20 +47,21 @@ class SkipBurst {
   }
 }
 
-/// Skip HUD shown on a double-tap: `>` → `>>` → `>> +15`.
+/// Skip HUD shown on a double-tap, in three fixed beats: `>` → `>>` → `>> +15`.
 ///
-/// The reveal is drawn with the *single*-chevron glyph, then the *double*
-/// chevron one (`Broken.forward` / `Broken.backward` already contain two
-/// chevrons each). An earlier version stacked two `Broken.forward` icons, so a
-/// double-tap painted four chevrons — `>>>>` — and a second double-tap kept
-/// them on screen. There is exactly one icon slot now and only its glyph is
-/// swapped by stage, so the sequence cannot grow past `>>`.
+/// The beats are driven by a stage counter instead of an interpolated curve,
+/// because the arrow count is discrete: a curve-based reveal could show the
+/// label while the second chevron was still fading in, which read as "the
+/// animation never happens". Each beat pops its glyph in from 60 % scale, so
+/// the reveal is visible even on a 150 ms beat.
 ///
-/// The animation is driven by an [AnimationController] started in `initState`
-/// and the parent passes a `ValueKey(token)` so every double-tap mounts a fresh
-/// HUD. That is deliberate: `didUpdateWidget` only replays when the widget was
-/// already mounted, so a burst of taps landing while the HUD is on screen could
-/// otherwise keep the previous frame.
+/// There is exactly one arrow slot and only its glyph is swapped, so the
+/// sequence can never grow into `>>>>`: a second double-tap replays `>` then
+/// `>>` again, it does not stack two more chevrons.
+///
+/// The parent passes a `ValueKey(token)` so every double-tap mounts a fresh
+/// HUD and the sequence replays from `>` — `didUpdateWidget` alone would keep
+/// the previous frame when a second double-tap lands while the HUD is up.
 class PlayerSkipHud extends StatefulWidget {
   const PlayerSkipHud({
     super.key,
@@ -81,34 +84,54 @@ class PlayerSkipHud extends StatefulWidget {
 
 class _PlayerSkipHudState extends State<PlayerSkipHud>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+  /// 0 = `>`, 1 = `>>`, 2 = `>> +N`.
+  int _stage = 0;
+  Timer? _beat;
 
-  static const _stage = 1 / 3;
+  /// Drives the pop-in of the current beat. Restarted on every stage change so
+  /// each glyph swap is visibly animated instead of appearing as a hard cut.
+  late final AnimationController _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 160),
+    value: 1,
+  );
+
+  static const _beatDelay = Duration(milliseconds: 130);
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 520),
-    )..forward();
+    _play();
   }
 
   @override
   void didUpdateWidget(PlayerSkipHud old) {
     super.didUpdateWidget(old);
-    // Belt and braces: the parent also re-keys the HUD, but replaying on a
-    // token change keeps the reveal correct if the key is ever dropped.
-    if (widget.token != old.token ||
-        widget.isRight != old.isRight ||
-        widget.seconds != old.seconds) {
-      _ctrl.forward(from: 0);
+    if (widget.token != old.token || widget.isRight != old.isRight) {
+      _play();
     }
+  }
+
+  void _play() {
+    _beat?.cancel();
+    _stage = 0;
+    _pop.forward(from: 0);
+    _beat = Timer(_beatDelay, () {
+      if (!mounted) return;
+      setState(() => _stage = 1);
+      _pop.forward(from: 0);
+      _beat = Timer(_beatDelay, () {
+        if (!mounted) return;
+        setState(() => _stage = 2);
+        _pop.forward(from: 0);
+      });
+    });
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _beat?.cancel();
+    _pop.dispose();
     super.dispose();
   }
 
@@ -117,37 +140,31 @@ class _PlayerSkipHudState extends State<PlayerSkipHud>
     final single = widget.isRight ? Broken.arrow_right : Broken.arrow_left;
     final doubled = widget.isRight ? Broken.forward : Broken.backward;
     return AnimatedBuilder(
-      animation: _ctrl,
+      animation: _pop,
       builder: (_, _) {
-        final t = _ctrl.value;
-        final showDouble = t >= _stage;
-        final showLabel = t >= _stage * 2;
-        final glyphT = showDouble
-            ? ((t - _stage) / _stage).clamp(0.0, 1.0)
-            : (t / _stage).clamp(0.0, 1.0);
-        final labelT = ((t - _stage * 2) / _stage).clamp(0.0, 1.0);
+        final t = Curves.easeOutBack.transform(_pop.value.clamp(0.0, 1.0));
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Fixed slot, swapped glyph: the row never gains a second icon, so
-            // a repeated double-tap replays `>` then `>>` instead of `>>>>`.
+            // One fixed slot whose glyph swaps at the second beat: the row can
+            // never end up with two arrows side by side (`>>>>`).
             Opacity(
-              opacity: showDouble ? 0.4 + 0.6 * glyphT : glyphT,
+              opacity: _pop.value.clamp(0.0, 1.0),
               child: Transform.scale(
-                scale: showDouble ? 0.85 + 0.15 * glyphT : 0.7 + 0.3 * glyphT,
+                scale: 0.6 + 0.4 * t,
                 child: Icon(
-                  showDouble ? doubled : single,
+                  _stage == 0 ? single : doubled,
                   color: Colors.white,
                   size: widget.isRight ? 26 : 28,
                 ),
               ),
             ),
-            if (showLabel) ...[
+            if (_stage == 2) ...[
               const SizedBox(width: 8),
               Opacity(
-                opacity: labelT,
+                opacity: _pop.value.clamp(0.0, 1.0),
                 child: Transform.translate(
-                  offset: Offset(0, (1 - labelT) * 6),
+                  offset: Offset(0, (1 - _pop.value) * 6),
                   child: Text(
                     '${widget.isRight ? '+' : '-'}${widget.seconds.abs()}',
                     style: const TextStyle(
