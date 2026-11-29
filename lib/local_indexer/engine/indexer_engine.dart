@@ -142,14 +142,11 @@ class IndexerEngine {
       // sert que de repli (permission refusée, bridge absent, desktop/iOS) ou
       // de complément pour les formats que MediaStore n'indexe pas (.cbz…).
       final mediaStore = await _queryMediaStore(mode);
-      // With "All files access" the app can read everything a media player
-      // reads, so the walk always runs over the whole device: MediaStore only
-      // knows what Android's scanner indexed, and skipping the walk there hid
-      // every file in a `.nomedia` folder or in a format MediaStore does not
-      // track. Without that permission the walk could only list what it is
-      // allowed to read, so MediaStore alone is the fast path.
-      final hasAllFiles = await AndroidMediaStore.hasAllFilesAccess();
-      final walkRoots = mediaStore == null || hasAllFiles || !mediaStore.complete
+      // MediaStore is the same source every fast video player reads. Walking
+      // the whole device as well doubled the work and made a full scan crawl,
+      // so the walk is now only the fallback for platforms/volumes where the
+      // platform index returned nothing (and for manga, which it never holds).
+      final walkRoots = mediaStore == null || mediaStore.files.isEmpty
           ? roots
           : const <String>[];
 
@@ -425,8 +422,11 @@ class IndexerEngine {
   Future<void> _removeFile(String path) async {
     // Supprimer de l'index Isar
     await _isar.writeTxn(() async {
+      // A filter scan has no index dependency; delete events are rare, and a
+      // database migrated from an older schema used to throw `Index not found`
+      // here and abort the live update.
       final item = await _isar.localIndexedItems
-          .where()
+          .filter()
           .filePathEqualTo(path)
           .findFirst();
       if (item != null) {

@@ -349,17 +349,18 @@ Future<Map<LocalMediaKind, int>> localIndexedCountByKind(Ref ref) async {
 /// Récupère les items récemment indexés (triés par date d'indexation).
 @riverpod
 Future<List<LocalIndexedItem>> recentlyIndexed(Ref ref) async {
-  return isar.localIndexedItems
-      .where()
-      .sortByIndexedAtDesc()
-      .limit(80)
-      .findAll();
+  // `indexedAt` has no Isar index, so sortByIndexedAtDesc() throws
+  // "Index not found" on some databases. The table is small compared with the
+  // media itself; sorting in Dart is both safe and cheap.
+  final items = await isar.localIndexedItems.where().findAll();
+  items.sort((a, b) => b.indexedAt.compareTo(a.indexedAt));
+  return items.take(80).toList();
 }
 
 /// Récupère un item par chemin de fichier.
 @riverpod
 Future<LocalIndexedItem?> localItemByPath(Ref ref, String path) async {
-  return isar.localIndexedItems.where().filePathEqualTo(path).findFirst();
+  return isar.localIndexedItems.filter().filePathEqualTo(path).findFirst();
 }
 
 /// Regroupe l'index en « œuvres » — une entrée par clé canonique, par type et

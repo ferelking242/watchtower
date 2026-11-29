@@ -66,24 +66,31 @@ Future<MPages?> getPopular(
     }
 
     if (source.name == 'local' && source.lang == '') {
-      final result =
-          (await isar.mangas
-                  .filter()
-                  .itemTypeEqualTo(source.itemType)
-                  .group(
-                    (q) => q
-                        .sourceEqualTo('local')
-                        .or()
-                        .linkContains('Watchtower/local')
-                        .or()
-                        .linkContains('Watchtower\\local'),
-                  )
-                  .sortByName()
-                  .offset(max(0, page - 1) * 50)
-                  .limit(50)
-                  .findAll())
-              .map((e) => MManga(name: e.name))
-              .toList();
+      // `name` has no Isar index on Manga, so sortByName() throws
+      // "Index not found" at runtime. Sort the filtered rows in Dart.
+      final all = await isar.mangas
+          .filter()
+          .itemTypeEqualTo(source.itemType)
+          .group(
+            (q) => q
+                .sourceEqualTo('local')
+                .or()
+                .linkContains('Watchtower/local')
+                .or()
+                .linkContains('Watchtower\\local'),
+          )
+          .findAll();
+      all.sort(
+        (a, b) => (a.name ?? '').toLowerCase().compareTo(
+          (b.name ?? '').toLowerCase(),
+        ),
+      );
+      final start = max(0, page - 1) * 50;
+      final result = all
+          .skip(start)
+          .take(50)
+          .map((e) => MManga(name: e.name))
+          .toList();
       return MPages(list: result, hasNextPage: true);
     }
 

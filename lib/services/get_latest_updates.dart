@@ -64,24 +64,31 @@ Future<MPages?> getLatestUpdates(
     }
 
     if (source.name == 'local' && source.lang == '') {
-      final result =
-          (await isar.mangas
-                  .filter()
-                  .itemTypeEqualTo(source.itemType)
-                  .group(
-                    (q) => q
-                        .sourceEqualTo('local')
-                        .or()
-                        .linkContains('Watchtower/local')
-                        .or()
-                        .linkContains('Watchtower\\local'),
-                  )
-                  .sortByDateAddedDesc()
-                  .offset(max(0, page - 1) * 50)
-                  .limit(50)
-                  .findAll())
-              .map((e) => MManga(name: e.name))
-              .toList();
+      // `dateAdded` has no Isar index on Manga, so sortByDateAddedDesc()
+      // throws "Index not found" at runtime. Sort the filtered rows in Dart.
+      final all = await isar.mangas
+          .filter()
+          .itemTypeEqualTo(source.itemType)
+          .group(
+            (q) => q
+                .sourceEqualTo('local')
+                .or()
+                .linkContains('Watchtower/local')
+                .or()
+                .linkContains('Watchtower\\local'),
+          )
+          .findAll();
+      all.sort((a, b) {
+        final da = a.dateAdded ?? 0;
+        final db = b.dateAdded ?? 0;
+        return db.compareTo(da);
+      });
+      final start = max(0, page - 1) * 50;
+      final result = all
+          .skip(start)
+          .take(50)
+          .map((e) => MManga(name: e.name))
+          .toList();
       return MPages(list: result, hasNextPage: true);
     }
     return getIsolateService.get<MPages?>(

@@ -423,16 +423,16 @@ class ScanPolicy {
   ScanPolicy.videos({
     this.ignoredDirectories = _defaultIgnoredDirectories,
     this.ignoredPatterns = const [],
-    // A 0-byte stub is not a movie. 24 MB filters the thumbnails, voice notes
-    // and tiny clips that share the video container with real films.
-    this.minimumFileSize = 24 * 1024 * 1024,
-    // Below ~4 minutes a file is a clip, not a movie or an episode.
-    this.minimumDurationMs = 4 * 60 * 1000,
+    // A video player lists every video on the device: clips, trailers and
+    // short recordings included. The old 24 MB / 4-minute gates silently hid
+    // most of a real phone library, so only a zero-byte stub is rejected now.
+    this.minimumFileSize = 1,
+    this.minimumDurationMs = 0,
     this.maximumDepth,
   })  : mode = LocalScanMode.videos,
         allowedExtensions = DiscoveryStage.videoExtensions,
         includeImages = false,
-        excludedNamePatterns = _videoNoisePatterns;
+        excludedNamePatterns = const [];
 
   const ScanPolicy.manga({
     this.ignoredDirectories = _defaultIgnoredDirectories,
@@ -520,15 +520,6 @@ final _musicNoisePattern = RegExp(
   r'alert|beep|siren|message\s?tone)([\s._\-\])]|$)',
   caseSensitive: false,
 );
-
-/// File-name markers that mean "extras", not a movie or an episode. The match
-/// is anchored on a separator so a title legitimately containing the word
-/// ("The Trailer Park Boys") is not rejected.
-final _videoNoisePatterns = <RegExp>[
-  RegExp(r'(^|[\s._\-\[(])(sample|trailer|teaser|featurette|behind[\s._-]?the'
-      r'[\s._-]?scenes|deleted[\s._-]?scenes|bloopers?|outtakes?|interview|'
-      r'extras?|bonus|promo|clip)([\s._\-\])]|$)'),
-];
 
 /// Fichier découvert sur le disque (pas encore analysé).
 class DiscoveredFile {

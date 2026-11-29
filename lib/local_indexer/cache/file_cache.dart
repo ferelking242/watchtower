@@ -18,8 +18,40 @@ class FileCache {
   static const _ramCapacity = 50000;
   final _ramCache = <String, LocalFileCache>{};
   final _accessOrder = <String>[];
+  bool _ramLoaded = false;
 
   FileCache(this._isar);
+
+  /// Loads every persisted signature into RAM once.
+  ///
+  /// A scan used to query Isar for each discovery chunk. Besides being slower,
+  /// that query depends on the `filePath` index, so a database migrated from an
+  /// older schema could fail mid-scan with `Index not found` after the first
+  /// 300 files. One sequential read at startup has no index dependency and
+  /// makes the per-chunk check pure memory work.
+  Future<void> ensureLoaded() async {
+    if (_ramLoaded) return;
+    final rows = await _isar.localFileCaches.where().findAll();
+    for (final row in rows) {
+      if (_ramCache.containsKey(row.filePath)) continue;
+      _ramCache[row.filePath] = row;
+      _accessOrder.add(row.filePath);
+    }
+    while (_accessOrder.length > _ramCapacity) {
+      _ramCache.remove(_accessOrder.removeAt(0));
+    }
+    _ramLoaded = true;
+  }
+
+  /// Current RAM entry for [path], after [ensureLoaded].
+  LocalFileCache? peek(String path) => _ramCache[path];
+
+  /// Mirrors entries written by the writer stage without a second Isar write.
+  void rememberAll(Iterable<LocalFileCache> entries) {
+    for (final entry in entries) {
+      _putRam(entry.filePath, entry);
+    }
+  }
 
   // ── API publique ───────────────────────────────────────────────────────────
 
@@ -29,8 +61,8 @@ class FileCache {
   ///
   /// The scan used to call [checkSignature] once per file, i.e. one Isar
   /// round-trip per discovered file — thousands of awaited queries that made a
-  /// full scan crawl. This resolves a whole discovery batch with a single
-  /// indexed query instead.
+  /// full scan crawl. This resolves a whole discovery batch from the RAM map
+  /// loaded once by [ensureLoaded].
   Future<Set<String>> unchangedPaths({
     required List<String> paths,
     required List<int> sizes,
@@ -56,26 +88,16 @@ class FileCache {
     }
     if (toQuery.isEmpty) return unchanged;
 
-    // Tier 2 : Isar — one query for the whole batch (chunked to stay inside
-    // the expression limit on very large batches).
-    const chunk = 500;
-    for (var i = 0; i < toQuery.length; i += chunk) {
-      final slice = toQuery.sublist(
-        i,
-        i + chunk > toQuery.length ? toQuery.length : i + chunk,
-      );
-      final rows = await _isar.localFileCaches
-          .where()
-          .anyOf(slice, (q, path) => q.filePathEqualTo(path))
-          .findAll();
-      for (final row in rows) {
-        final size = sizeByPath[row.filePath];
-        final mtime = mtimeByPath[row.filePath];
-        if (size == null || mtime == null) continue;
-        if (row.isUnchanged(size, mtime)) {
-          _putRam(row.filePath, row);
-          unchanged.add(row.filePath);
-        }
+    await ensureLoaded();
+    for (final path in toQuery) {
+      final row = _ramCache[path];
+      if (row == null) continue;
+      final size = sizeByPath[path];
+      final mtime = mtimeByPath[path];
+      if (size == null || mtime == null) continue;
+      if (row.isUnchanged(size, mtime)) {
+        _touch(path);
+        unchanged.add(path);
       }
     }
     return unchanged;
@@ -113,14 +135,10 @@ class FileCache {
       return ram;
     }
 
-    // Tier 2 : Isar
-    final db = await _isar.localFileCaches
-        .where()
-        .filePathEqualTo(path)
-        .findFirst();
-
+    await ensureLoaded();
+    final db = _ramCache[path];
     if (db != null && db.isUnchanged(currentSize, currentMtime)) {
-      _putRam(path, db);
+      _touch(path);
       return db;
     }
 
@@ -129,12 +147,14 @@ class FileCache {
 
   /// Enregistre ou met à jour une entrée de cache.
   Future<void> put(LocalFileCache entry) async {
+    await ensureLoaded();
     await _isar.writeTxn(() => _isar.localFileCaches.put(entry));
     _putRam(entry.filePath, entry);
   }
 
   /// Enregistre un lot d'entrées en une seule transaction.
   Future<void> putBatch(List<LocalFileCache> entries) async {
+    await ensureLoaded();
     await _isar.writeTxn(() => _isar.localFileCaches.putAll(entries));
     for (final e in entries) {
       _putRam(e.filePath, e);
@@ -143,15 +163,12 @@ class FileCache {
 
   /// Supprime une entrée du cache (fichier supprimé du disque).
   Future<void> evict(String path) async {
-    _ramCache.remove(path);
+    await ensureLoaded();
+    final entry = _ramCache.remove(path);
     _accessOrder.remove(path);
-    await _isar.writeTxn(() async {
-      final entry = await _isar.localFileCaches
-          .where()
-          .filePathEqualTo(path)
-          .findFirst();
-      if (entry?.id != null) await _isar.localFileCaches.delete(entry!.id);
-    });
+    if (entry?.id != null) {
+      await _isar.writeTxn(() => _isar.localFileCaches.delete(entry!.id));
+    }
   }
 
   /// Supprime toutes les entrées dont le fichier n'existe plus sur le disque.

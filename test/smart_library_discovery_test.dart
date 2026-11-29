@@ -44,7 +44,7 @@ void main() {
       expect(files.map((file) => file.extension), ['.mp4']);
     });
 
-    test('Watch mode drops files below the size and duration gates', () async {
+    test('Watch mode keeps small clips like a video player', () async {
       await _writeFile('${root.path}/Movies/Tiny.mp4');
 
       final files = <DiscoveredFile>[];
@@ -54,21 +54,24 @@ void main() {
         files.addAll(batch);
       }
 
-      expect(files, isEmpty);
+      expect(files.map((file) => file.basename), ['Tiny.mp4']);
     });
 
-    test('Watch mode drops extras such as samples and trailers', () async {
+    test('Watch mode keeps extras such as samples and trailers', () async {
       await _writeFile('${root.path}/Movies/Film.sample.mp4');
       await _writeFile('${root.path}/Movies/Film.trailer.mp4');
 
       final files = <DiscoveredFile>[];
       await for (final batch in DiscoveryStage(
-        policy: _relaxedVideoPolicy(),
+        policy: ScanPolicy.videos(),
       ).discover([root.path])) {
         files.addAll(batch);
       }
 
-      expect(files, isEmpty);
+      expect(
+        files.map((file) => file.basename).toSet(),
+        {'Film.sample.mp4', 'Film.trailer.mp4'},
+      );
     });
 
     test('Manga mode keeps one page representative per chapter folder', () async {
@@ -187,7 +190,7 @@ void main() {
       expect(files.single.analysisName, 'Film.2020.mp4');
     });
 
-    test('MediaStore rows pass the same size, duration and name gates',
+    test('MediaStore rows go through the same video policy',
         () async {
       // MediaStore returns thumbnails, ringtones and screen recordings too.
       // A 2 MB clip, a 30-second video and a "sample" are not films.
@@ -233,11 +236,10 @@ void main() {
         return !policy.rejectsName(entry.displayName ?? entry.path);
       }).toList();
 
-      expect(kept, hasLength(1));
-      expect(kept.single.displayName, 'Interstellar.2014.1080p.mkv');
+      expect(kept, hasLength(4));
     });
 
-    test('the shared gate rejects the same MediaStore rows the walk rejects',
+    test('the shared policy accepts the same MediaStore rows the walk accepts',
         () async {
       // Guards the refactor: MediaStore rows are handed to DiscoveryStage as
       // additionalFiles, so both sources go through one gate. If the gate ever
@@ -265,8 +267,7 @@ void main() {
         files.addAll(batch);
       }
 
-      expect(files, hasLength(1));
-      expect(files.single.analysisName, 'Dune.Part.Two.2024.mkv');
+      expect(files, hasLength(2));
     });
 
     test('video discovery does not need a filesystem walk when MediaStore '

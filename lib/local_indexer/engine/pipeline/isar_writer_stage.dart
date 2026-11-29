@@ -138,16 +138,22 @@ class IsarWriterStage {
 
     if (newItems.isEmpty) return 0;
 
+    // One sequential read instead of two indexed lookups per file. Besides
+    // being faster on a big batch, it keeps a database migrated from an older
+    // schema from failing mid-scan with `Index not found`.
+    await _cache.ensureLoaded();
+    final persistedItems = await _isar.localIndexedItems.where().findAll();
+    final existingByPath = {
+      for (final item in persistedItems) item.filePath: item,
+    };
+
     // ── Écriture Isar en une seule transaction ─────────────────────────────
     await _isar.writeTxn(() async {
       // Preserve the stable local identity when a file is modified.  An
       // auto-increment object with a unique filePath would otherwise create a
       // second logical entry or fail on the unique index.
       for (var i = 0; i < newItems.length; i++) {
-        final existing = await _isar.localIndexedItems
-            .where()
-            .filePathEqualTo(newItems[i].filePath)
-            .findFirst();
+        final existing = existingByPath[newItems[i].filePath];
         if (existing != null) {
           newItems[i].id = existing.id;
           newItems[i].duplicateIds = List<int>.from(existing.duplicateIds);
@@ -168,10 +174,7 @@ class IsarWriterStage {
               ..userLocked = true;
           }
         }
-        final existingCache = await _isar.localFileCaches
-            .where()
-            .filePathEqualTo(cacheEntries[i].filePath)
-            .findFirst();
+        final existingCache = _cache.peek(cacheEntries[i].filePath);
         if (existingCache != null) {
           cacheEntries[i].id = existingCache.id;
           cacheEntries[i].scanCount = existingCache.scanCount + 1;
@@ -190,9 +193,10 @@ class IsarWriterStage {
       // Upsert du cache
       await _isar.localFileCaches.putAll(cacheEntries);
     });
+    _cache.rememberAll(cacheEntries);
 
     // ── Post-déduplication : relier les doublons ───────────────────────────
-    await _linkDuplicates(newItems);
+    await _linkDuplicates(newItems, persistedItems);
 
     // ── Mettre à jour l'index de recherche en mémoire ─────────────────────
     _searchEngine.upsertAll(newItems);
@@ -219,22 +223,24 @@ class IsarWriterStage {
   }
 
   /// Relie les entrées doublons entre elles via [LocalIndexedItem.duplicateIds].
-  Future<void> _linkDuplicates(List<LocalIndexedItem> items) async {
+  Future<void> _linkDuplicates(
+    List<LocalIndexedItem> items,
+    Iterable<LocalIndexedItem> persisted,
+  ) async {
     // Include items already persisted in previous scans.  Linking only the
     // current batch would make duplicate/version detection order-dependent.
-    final groups = <String, List<LocalIndexedItem>>{};
     final keys = items.map(_itemEpisodeKey).toSet();
-    for (final key in keys) {
-      final canonical = key.split('_').first;
-      final persisted = await _isar.localIndexedItems
-          .where()
-          .canonicalKeyEqualTo(canonical)
-          .findAll();
-      for (final item in persisted) {
-        if (_itemEpisodeKey(item) == key) {
-          (groups[key] ??= []).add(item);
-        }
-      }
+    final allById = <int, LocalIndexedItem>{};
+    for (final item in persisted) {
+      allById[item.id] = item;
+    }
+    for (final item in items) {
+      allById[item.id] = item;
+    }
+    final groups = <String, List<LocalIndexedItem>>{};
+    for (final item in allById.values) {
+      final key = _itemEpisodeKey(item);
+      if (keys.contains(key)) (groups[key] ??= []).add(item);
     }
 
     // Pour les groupes avec plusieurs éléments, relier les IDs
