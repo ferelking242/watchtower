@@ -113,6 +113,9 @@ jobs:
       - name: Run chapter progress tests
         run: flutter test test/chapter_progress_test.dart
 
+      - name: Run chapter sheet tests
+        run: flutter test test/chapter_sheet_test.dart
+
       - name: Run gallery, layout and widget tests
         run: |
           flutter test \
