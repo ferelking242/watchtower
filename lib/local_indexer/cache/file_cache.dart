@@ -33,9 +33,10 @@ class FileCache {
     if (_ramLoaded) return;
     final rows = await _isar.localFileCaches.where().findAll();
     for (final row in rows) {
-      if (_ramCache.containsKey(row.filePath)) continue;
-      _ramCache[row.filePath] = row;
-      _accessOrder.add(row.filePath);
+      final key = _key(row.filePath);
+      if (_ramCache.containsKey(key)) continue;
+      _ramCache[key] = row;
+      _accessOrder.add(key);
     }
     while (_accessOrder.length > _ramCapacity) {
       _ramCache.remove(_accessOrder.removeAt(0));
@@ -44,7 +45,29 @@ class FileCache {
   }
 
   /// Current RAM entry for [path], after [ensureLoaded].
-  LocalFileCache? peek(String path) => _ramCache[path];
+  LocalFileCache? peek(String path) => _ramCache[_key(path)];
+
+  /// Returns the persisted entry for [path], falling back to an indexed Isar
+  /// lookup when the LRU has evicted it.
+  ///
+  /// The writer needs the existing row id to upsert instead of inserting a
+  /// second row for the same `filePath`; a full library can exceed the RAM
+  /// capacity, and `peek` alone would then return null and trigger the unique
+  /// index violation.
+  Future<LocalFileCache?> find(String path) async {
+    final key = _key(path);
+    final ram = _ramCache[key];
+    if (ram != null) return ram;
+    await ensureLoaded();
+    final loaded = _ramCache[key];
+    if (loaded != null) return loaded;
+    final row = await _isar.localFileCaches
+        .where()
+        .filePathEqualTo(path)
+        .findFirst();
+    if (row != null) _putRam(row.filePath, row);
+    return row;
+  }
 
   /// Mirrors entries written by the writer stage without a second Isar write.
   void rememberAll(Iterable<LocalFileCache> entries) {
@@ -78,9 +101,9 @@ class FileCache {
       final path = paths[i];
       sizeByPath[path] = sizes[i];
       mtimeByPath[path] = modifiedAts[i];
-      final ram = _ramCache[path];
+      final ram = _ramCache[_key(path)];
       if (ram != null && ram.isUnchanged(sizes[i], modifiedAts[i])) {
-        _touch(path);
+        _touch(_key(path));
         unchanged.add(path);
       } else {
         toQuery.add(path);
@@ -90,13 +113,13 @@ class FileCache {
 
     await ensureLoaded();
     for (final path in toQuery) {
-      final row = _ramCache[path];
+      final row = _ramCache[_key(path)];
       if (row == null) continue;
       final size = sizeByPath[path];
       final mtime = mtimeByPath[path];
       if (size == null || mtime == null) continue;
       if (row.isUnchanged(size, mtime)) {
-        _touch(path);
+        _touch(_key(path));
         unchanged.add(path);
       }
     }
@@ -129,16 +152,16 @@ class FileCache {
     final currentMtime = modifiedAt;
 
     // Tier 1 : RAM
-    final ram = _ramCache[path];
+    final ram = _ramCache[_key(path)];
     if (ram != null && ram.isUnchanged(currentSize, currentMtime)) {
-      _touch(path);
+      _touch(_key(path));
       return ram;
     }
 
     await ensureLoaded();
-    final db = _ramCache[path];
+    final db = _ramCache[_key(path)];
     if (db != null && db.isUnchanged(currentSize, currentMtime)) {
-      _touch(path);
+      _touch(_key(path));
       return db;
     }
 
@@ -164,8 +187,9 @@ class FileCache {
   /// Supprime une entrée du cache (fichier supprimé du disque).
   Future<void> evict(String path) async {
     await ensureLoaded();
-    final entry = _ramCache.remove(path);
-    _accessOrder.remove(path);
+    final key = _key(path);
+    final entry = _ramCache.remove(key);
+    _accessOrder.remove(key);
     if (entry?.id != null) {
       await _isar.writeTxn(() => _isar.localFileCaches.delete(entry!.id));
     }
@@ -188,8 +212,9 @@ class FileCache {
       // enough for Android to kill it mid-scan.
       if (!await File(e.filePath).exists()) {
         toDelete.add(e.id);
-        _ramCache.remove(e.filePath);
-        _accessOrder.remove(e.filePath);
+        final key = _key(e.filePath);
+        _ramCache.remove(key);
+        _accessOrder.remove(key);
       }
     }
 
@@ -247,8 +272,9 @@ class FileCache {
       );
       if (!stale) continue;
       toDelete.add(entry.id);
-      _ramCache.remove(entry.filePath);
-      _accessOrder.remove(entry.filePath);
+      final key = _key(entry.filePath);
+      _ramCache.remove(key);
+      _accessOrder.remove(key);
     }
     if (toDelete.isEmpty) return 0;
     await _isar.writeTxn(() => _isar.localFileCaches.deleteAll(toDelete));
@@ -266,18 +292,24 @@ class FileCache {
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  /// Isar's `filePath` indexes are case-insensitive; the RAM map must use the
+  /// same identity or an update can miss the persisted row and insert a
+  /// duplicate that the unique index then rejects.
+  static String _key(String path) => path.toLowerCase();
+
   void _putRam(String path, LocalFileCache entry) {
-    if (!_ramCache.containsKey(path)) {
+    final key = _key(path);
+    if (!_ramCache.containsKey(key)) {
       if (_ramCache.length >= _ramCapacity) _evictLru();
-      _accessOrder.add(path);
+      _accessOrder.add(key);
     }
-    _ramCache[path] = entry;
-    _touch(path);
+    _ramCache[key] = entry;
+    _touch(key);
   }
 
-  void _touch(String path) {
-    _accessOrder.remove(path);
-    _accessOrder.add(path);
+  void _touch(String key) {
+    _accessOrder.remove(key);
+    _accessOrder.add(key);
   }
 
   void _evictLru() {

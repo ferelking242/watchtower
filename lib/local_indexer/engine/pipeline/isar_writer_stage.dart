@@ -24,10 +24,11 @@ class IsarWriterStage {
 
   final List<AnalysisResult> _buffer = [];
   Timer? _flushTimer;
+  Future<void> _flushChain = Future<void>.value();
 
   // Statistiques de session
   int _written = 0;
-  int _skipped = 0;
+  final int _skipped = 0;
   int _duplicates = 0;
 
   IsarWriterStage({
@@ -69,7 +70,21 @@ class IsarWriterStage {
   }
 
   /// Force l'écriture immédiate du buffer dans Isar.
-  Future<int> flush() async {
+  ///
+  /// Flushes are serialized: the periodic timer, the batch threshold and the
+  /// live watcher can all request one at the same time, and two overlapping
+  /// transactions would both read the same pre-write state and then collide on
+  /// the unique `filePath` indexes.
+  Future<int> flush() {
+    final result = _flushChain.then((_) => _flush());
+    _flushChain = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {},
+    );
+    return result;
+  }
+
+  Future<int> _flush() async {
     if (_buffer.isEmpty) return 0;
 
     final toWrite = List<AnalysisResult>.from(_buffer);
@@ -81,10 +96,20 @@ class IsarWriterStage {
     final newItems = <LocalIndexedItem>[];
     final cacheEntries = <LocalFileCache>[];
 
+    // The unique filePath index is case-insensitive, so two paths that only
+    // differ by case are the same row for Isar. Collapse them before building
+    // auto-increment objects: two inserts with the same path abort the whole
+    // scan with `Unique index violated`.
+    final uniqueResults = <String, AnalysisResult>{};
+    for (final result in toWrite) {
+      uniqueResults[_pathKey(result.discoveredFile.path)] = result;
+    }
+    _duplicates += toWrite.length - uniqueResults.length;
+
     // Map canonique+episode → item pour la déduplication dans ce batch
     final episodeMap = <String, LocalIndexedItem>{};
 
-    for (final r in toWrite) {
+    for (final r in uniqueResults.values) {
       final file = r.discoveredFile;
 
       final item = LocalIndexedItem()
@@ -144,8 +169,12 @@ class IsarWriterStage {
     await _cache.ensureLoaded();
     final persistedItems = await _isar.localIndexedItems.where().findAll();
     final existingByPath = {
-      for (final item in persistedItems) item.filePath: item,
+      for (final item in persistedItems) _pathKey(item.filePath): item,
     };
+    final existingCache = <int, LocalFileCache?>{};
+    for (var i = 0; i < cacheEntries.length; i++) {
+      existingCache[i] = await _cache.find(cacheEntries[i].filePath);
+    }
 
     // ── Écriture Isar en une seule transaction ─────────────────────────────
     await _isar.writeTxn(() async {
@@ -153,7 +182,7 @@ class IsarWriterStage {
       // auto-increment object with a unique filePath would otherwise create a
       // second logical entry or fail on the unique index.
       for (var i = 0; i < newItems.length; i++) {
-        final existing = existingByPath[newItems[i].filePath];
+        final existing = existingByPath[_pathKey(newItems[i].filePath)];
         if (existing != null) {
           newItems[i].id = existing.id;
           newItems[i].duplicateIds = List<int>.from(existing.duplicateIds);
@@ -174,10 +203,10 @@ class IsarWriterStage {
               ..userLocked = true;
           }
         }
-        final existingCache = _cache.peek(cacheEntries[i].filePath);
-        if (existingCache != null) {
-          cacheEntries[i].id = existingCache.id;
-          cacheEntries[i].scanCount = existingCache.scanCount + 1;
+        final cacheRow = existingCache[i];
+        if (cacheRow != null) {
+          cacheEntries[i].id = cacheRow.id;
+          cacheEntries[i].scanCount = cacheRow.scanCount + 1;
         }
       }
 
@@ -213,6 +242,9 @@ class IsarWriterStage {
       );
 
   // ── Privé ──────────────────────────────────────────────────────────────────
+
+  /// Mirrors Isar's case-insensitive `filePath` unique index.
+  static String _pathKey(String path) => path.toLowerCase();
 
   String _episodeKey(AnalysisResult r) {
     final parts = [r.canonicalKey];

@@ -427,7 +427,7 @@ class IndexerEngine {
       // here and abort the live update.
       final item = await _isar.localIndexedItems
           .filter()
-          .filePathEqualTo(path)
+          .filePathEqualTo(path, caseSensitive: false)
           .findFirst();
       if (item != null) {
         await _isar.localIndexedItems.delete(item.id);
