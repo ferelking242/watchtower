@@ -8,13 +8,14 @@ import 'package:watchtower/eval/model/m_chapter.dart';
 import 'package:watchtower/models/chapter.dart' as db_chapter;
 import 'package:watchtower/models/manga.dart' as db_manga;
 import 'package:watchtower/models/source.dart';
-import 'package:watchtower/modules/media/app_ui_components.dart'
-    show AppShimmerBlock;
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart'
     show QualityFallback;
 import 'package:watchtower/modules/media/extension_image_headers.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/media/widgets/bulk_download_formats.dart';
+import 'package:watchtower/modules/media/widgets/catalog_bulk_filter_menu.dart';
 import 'package:watchtower/modules/media/widgets/download_unit.dart';
 import 'package:watchtower/modules/more/download_queue/moviebox_card_widgets.dart';
 import 'package:watchtower/modules/watch/home/extension_collection_route.dart';
@@ -24,6 +25,7 @@ import 'package:watchtower/services/isolate_service.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:watchtower/models/video.dart';
 import 'package:watchtower/utils/cached_network.dart';
+import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/concurrency.dart';
 import 'package:watchtower/utils/cover_url.dart';
 
@@ -248,11 +250,13 @@ class _ResolvedVideo {
   /// Season label picked for this series (`S01`, …), or null for "Toutes".
   String? season;
   List<String> seasons = const [];
-  bool loading = true;
+
+  /// Duration read from the catalogue entry (no request spent on it).
+  Duration? duration;
   String? error;
 
-  /// Set once [getDetail] was attempted, so the resolve loop can tell a row
-  /// that was just appended from one already handled.
+  /// Set once the formats of the entry were asked for, so the resolve loop can
+  /// tell a row that was just appended from one already handled.
   bool resolved = false;
 
   /// Whether the row's episode list is unfolded (drives the chevron).
@@ -323,6 +327,11 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   String? _bulkLanguage;
   String? _bulkSeason;
 
+  /// Search text and narrowing rules of the visible rows.
+  final TextEditingController _searchCtl = TextEditingController();
+  bool _searching = false;
+  CatalogBulkFilter _filter = const CatalogBulkFilter();
+
   /// True while the remaining catalogue pages are still being fetched.
   bool _draining = false;
   CatalogueDrain? _drain;
@@ -378,10 +387,21 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   /// boxes are hidden and the rows keep only the chapter list.
   bool get _isMangaLike => widget.source.itemType == db_manga.ItemType.manga;
 
+  /// Whether a catalogue entry is its own playable episode (the video
+  /// pipelines). A gallery, an album, a novel or a game lists children first, so
+  /// its entry has no stream of its own: those still need `getDetail`.
+  bool get _isSingleVideoEntry => switch (widget.source.itemType) {
+    db_manga.ItemType.manga ||
+    db_manga.ItemType.novel ||
+    db_manga.ItemType.music ||
+    db_manga.ItemType.game => false,
+    _ => true,
+  };
+
   @override
   void initState() {
     super.initState();
-    _rows = [for (final item in widget.items) _ResolvedVideo(item)];
+    _rows = [for (final item in widget.items) _newRow(item)];
     unawaited(_resolveAll());
     if (widget.loadMore != null) unawaited(_drainCatalogue());
   }
@@ -389,6 +409,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   @override
   void dispose() {
     _drain?.stop();
+    _searchCtl.dispose();
     unawaited(
       WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
         items: _rows.length,
@@ -402,6 +423,38 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   /// Keeps resolving rows until the drain is over, so pages appended while the
   /// sheet is open are resolved as they arrive instead of waiting for a second
   /// pass at the end.
+  /// What filtering and sorting look at, for one row.
+  BulkFilterFacts _factsFor(_ResolvedVideo row) => BulkFilterFacts(
+    name: row.item.name ?? '',
+    duration: row.duration,
+    perVideoBytes: _selectedSizeBytes(row),
+    chapters: row.chapters.length,
+    selected: row.selected.length,
+    qualities: {...row.qualities, ..._qualitiesFor(row)},
+    downloaded: row.downloadedKeys.isNotEmpty,
+    failed: row.error != null,
+  );
+
+  /// Rows the list shows, after the search text and the filters.
+  List<_ResolvedVideo> get _visibleRows =>
+      applyCatalogBulkFilter(_rows, _factsFor, _filter);
+
+  void _selectAllRows() {
+    setState(() {
+      for (final row in _visibleRows) {
+        row.selected = {...row.visibleIndices};
+      }
+    });
+  }
+
+  void _clearSelection() {
+    setState(() {
+      for (final row in _visibleRows) {
+        row.selected = {};
+      }
+    });
+  }
+
   Future<void> _resolveAll() async {
     // Each extension runtime is non-reentrant. Pin independent catalogue
     // entries to separate isolates so their getDetail/getVideoList calls can
@@ -446,7 +499,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       onPage: (fresh, pages) {
         _drainedPages = pages;
         if (mounted) {
-          setState(() => _rows.addAll(fresh.map(_ResolvedVideo.new)));
+          setState(() => _rows.addAll(fresh.map(_newRow)));
         }
         unawaited(_publishCatalogueNotice());
       },
@@ -469,6 +522,63 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     }
   }
 
+  /// Builds a row from the catalogue data alone.
+  ///
+  /// Name, cover and duration are already in the page the drain fetched, so a
+  /// row is complete before any request. A video entry is its own single
+  /// episode (its page *is* the stream page); a manga entry has no chapter
+  /// until `getDetail` answers, and a series announces itself by publishing no
+  /// stream at all (see [_resolveOne]).
+  _ResolvedVideo _newRow(MManga item) {
+    final row = _ResolvedVideo(item);
+    row.duration = bulkDurationOf(item);
+    final listed = [
+      for (final chapter in item.chapters ?? const <MChapter>[])
+        if ((chapter.url ?? '').trim().isNotEmpty) chapter,
+    ];
+    final link = item.link?.trim() ?? '';
+    if (listed.isNotEmpty) {
+      row.chapters = listed;
+    } else if (_isSingleVideoEntry && link.isNotEmpty) {
+      row.chapters = [
+        MChapter(
+          name: item.name ?? link,
+          url: link,
+          duration: row.duration == null ? null : _durationText(row.duration!),
+        ),
+      ];
+    }
+    row.seasons = _seasonsOf(row.chapters);
+    row.selected = {for (var i = 0; i < row.chapters.length; i++) i};
+    return row;
+  }
+
+  /// Catalogue entry promoted to a detail record, for the rows that never
+  /// needed `getDetail` (a single-video entry publishes its own stream page).
+  MManga _catalogueDetail(_ResolvedVideo row) {
+    final item = row.item;
+    return MManga(
+      name: item.name,
+      link: item.link,
+      imageUrl: item.imageUrl,
+      previewUrl: item.previewUrl,
+      description: item.description,
+      author: item.author,
+      artist: item.artist,
+      collectionId: item.collectionId,
+      genre: item.genre,
+      badges: item.badges,
+      status: item.status,
+      chapters: row.chapters,
+    );
+  }
+
+  static String _durationText(Duration duration) {
+    final minutes = duration.inMinutes;
+    final seconds = duration.inSeconds % 60;
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
   Future<void> _publishCatalogueNotice() =>
       WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
         items: _rows.length,
@@ -476,45 +586,78 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
         finished: false,
       );
 
+  /// Fills one row.
+  ///
+  /// The catalogue page the drain already fetched carries the name, the cover
+  /// and, for most video sources, the duration, so a row is readable the
+  /// instant the sheet opens — no request. The remaining cost is one extension
+  /// call per entry for its format list, and a second one only for a series,
+  /// whose episode list has to be read before its formats.
   Future<void> _resolveOne(_ResolvedVideo row) async {
     try {
       final url = row.item.link?.trim();
       if (url == null || url.isEmpty) {
-        row
-          ..loading = false
-          ..error = 'Lien manquant';
+        row.error = 'Lien manquant';
         return;
       }
-      try {
-        final detail = await widget.ref.read(
-          getDetailProvider(url: url, source: widget.source).future,
-        );
-        final chapters = [
-          for (final c in detail.chapters ?? const <MChapter>[])
-            if ((c.url ?? '').trim().isNotEmpty) c,
-        ];
-        row.detail = detail;
-        row.chapters = chapters;
-        row.seasons = _seasonsOf(chapters);
-        row.selected = {for (var i = 0; i < chapters.length; i++) i};
-        row.season = _bulkSeason;
-        row.selected = {...row.visibleIndices};
-        row.loading = false;
-        if (mounted) setState(() {});
-        await _loadVideoOptions(row, detail);
-      } catch (e) {
-        row
-          ..loading = false
-          ..error = e.toString();
+      if (_isMangaLike) {
+        // A manga entry is a gallery: its chapters only exist in getDetail.
+        await _loadDetail(row, url);
+        return;
       }
+      if (!_isSingleVideoEntry) {
+        // An album/novel/game entry lists its children first.
+        await _loadDetail(row, url);
+        await _loadFormats(row);
+        return;
+      }
+      await _loadFormats(row);
+      if (row.qualities.isNotEmpty || row.detail != null) return;
+      // No stream published by this URL: it is a series page, so read its
+      // episodes and ask the first one for formats.
+      await _loadDetail(row, url);
+      if (row.chapters.isEmpty) {
+        row.error = 'Format indisponible';
+        return;
+      }
+      await _loadFormats(row);
+    } catch (e) {
+      row.error = e.toString();
     } finally {
       row.resolved = true;
-      row.loading = false;
+      row.formatsLoading = false;
       if (mounted) setState(() {});
     }
   }
 
-  Future<void> _loadVideoOptions(_ResolvedVideo row, MManga detail) async {
+  /// Season/episode list of one entry (one request). Only needed for manga
+  /// (pages) and for series, whose catalogue page publishes no stream.
+  Future<void> _loadDetail(_ResolvedVideo row, String url) async {
+    try {
+      final detail = await widget.ref.read(
+        getDetailProvider(url: url, source: widget.source).future,
+      );
+      final chapters = [
+        for (final c in detail.chapters ?? const <MChapter>[])
+          if ((c.url ?? '').trim().isNotEmpty) c,
+      ];
+      row.detail = detail;
+      if (chapters.isNotEmpty) {
+        row.chapters = chapters;
+        row.seasons = _seasonsOf(chapters);
+        row.season = _bulkSeason;
+        row.selected = {...row.visibleIndices};
+        row.duration ??= bulkDurationOf(chapters.first);
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      row.error ??= e.toString();
+    }
+  }
+
+  /// One extension call per entry: the formats it publishes (plus their
+  /// languages), then the weights in the background.
+  Future<void> _loadFormats(_ResolvedVideo row) async {
     if (row.chapters.isEmpty) return;
     // A manga chapter resolves to page images at download time; probing a
     // "video list" would call the extension once per title for nothing, which
@@ -524,6 +667,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     if (mounted) setState(() {});
     try {
       final first = row.chapters.first;
+      final detail = row.detail ?? row.item;
       final manga = db_manga.Manga(
         source: widget.source.name ?? '',
         author: detail.author ?? '',
@@ -568,8 +712,6 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       if (qualities.isNotEmpty) {
         row.qualities = qualities.toList()
           ..sort((a, b) => _resRank(a).compareTo(_resRank(b)));
-      } else {
-        row.qualities = _qualitiesFor(row);
       }
       row.languages = languages.toList()..sort();
       row.videosByResolution = {
@@ -623,7 +765,8 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       // dozens of videos are probed together instead of one after another.
       unawaited(_probeRowSizes(row, videos));
     } catch (_) {
-      row.qualities = _qualitiesFor(row);
+      // A refused format list must not fail the row: the download itself
+      // re-asks the extension, so the row stays downloadable as "Auto".
     } finally {
       row.formatsLoading = false;
       if (mounted) setState(() {});
@@ -802,8 +945,9 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     // Stop paginating: the plan only carries rows that are already resolved.
     _drain?.stop();
     final items = <BulkDownloadItem>[];
-    for (final row in _rows) {
-      if (row.detail == null) continue;
+    // Only the rows the user can see: with a search or a filter active, the
+    // batch is what is on screen, not the whole catalogue.
+    for (final row in _visibleRows) {
       final chapters = [
         for (var i = 0; i < row.chapters.length; i++)
           if (row.selected.contains(i)) row.chapters[i],
@@ -812,7 +956,11 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       items.add(
         BulkDownloadItem(
           item: row.item,
-          detail: row.detail!,
+          // A row the sheet never had to ask `getDetail` for (a single video)
+          // carries its own episode, so the plan is built from the catalogue
+          // entry. That is what keeps "Tout télécharger" to one request per
+          // entry instead of one detail call plus one format call.
+          detail: row.detail ?? _catalogueDetail(row),
           chapters: chapters,
           quality: row.quality,
           language: row.language,
@@ -843,35 +991,135 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       child: Column(
         children: [
           _header(cs),
-          Expanded(
-            child: _rows.isEmpty
-                ? Center(
-                    child: Text(
-                      context.l10n.media_no_video_selected,
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                  )
-                : ReorderableListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                    // The card itself is the long-press handle: the queue order
-                    // is the download order, so moving an entry up starts it
-                    // sooner.
-                    buildDefaultDragHandles: false,
-                    itemCount: _rows.length,
-                    onReorderItem: _reorderRows,
-                    itemBuilder: (context, i) {
-                      final row = _rows[i];
-                      return ReorderableDelayedDragStartListener(
-                        key: ObjectKey(row),
-                        index: i,
-                        child: _swipeableRowCard(row, cs),
-                      );
-                    },
-                  ),
-          ),
+          Expanded(child: _list(cs)),
           _footer(cs),
         ],
       ),
+    );
+  }
+
+  Widget _titleBlock(ColorScheme cs) {
+    final count = _rows.length;
+    return Column(
+      key: const ValueKey('bulk-title'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          context.l10n.media_bulk_sheet_title,
+          style: TextStyle(
+            color: cs.onSurface,
+            fontSize: 19,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.2,
+          ),
+        ),
+        Text(
+          _filter.hasFilters
+              ? '${_visibleRows.length} sur $count'
+              : context.l10n.media_download_n_items(
+                  count,
+                  catalogEntryUnitLabel(
+                    context.l10n,
+                    widget.source.itemType,
+                    count,
+                  ),
+                ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: cs.onSurfaceVariant,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _closeSearch() {
+    _searchCtl.clear();
+    setState(() {
+      _searching = false;
+      _filter = _filter.copyWith(query: '');
+    });
+  }
+
+  /// Filter panel, same drill-down as the library's "Filter & Sort".
+  Widget _filterButton(ColorScheme cs) {
+    return AdaptiveOverlayMenuButton(
+      menuWidth: 252,
+      trigger: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Badge(
+          isLabelVisible: _filter.activeCount > 0,
+          label: Text('${_filter.activeCount}'),
+          child: Icon(
+            Broken.slider_horizontal,
+            size: 19,
+            color: _filter.hasFilters
+                ? cs.primary
+                : cs.onSurface.withValues(alpha: 0.55),
+          ),
+        ),
+      ),
+      contentBuilder: (close) => CatalogBulkFilterMenu(
+        filter: _filter,
+        formats: _formats,
+        onChanged: (next) => setState(() => _filter = next),
+        onSelectAll: _selectAllRows,
+        onClearSelection: _clearSelection,
+      ),
+    );
+  }
+
+  Widget _kebab(ColorScheme cs) {
+    return AdaptiveOverlayMenu<int>(
+      icon: Icon(Broken.more_2, color: cs.onSurfaceVariant),
+      menuWidth: 240,
+      itemBuilder: (context) => [
+        PopupMenuItem<int>(
+          value: 0,
+          child: Row(
+            children: [
+              const Icon(Broken.tick_circle, size: 18),
+              const SizedBox(width: 10),
+              Text(context.l10n.select_all),
+            ],
+          ),
+        ),
+        PopupMenuItem<int>(
+          value: 1,
+          child: Row(
+            children: [
+              const Icon(Broken.close_circle, size: 18),
+              const SizedBox(width: 10),
+              Text(context.l10n.media_deselect_all),
+            ],
+          ),
+        ),
+        if (_filter.hasFilters)
+          PopupMenuItem<int>(
+            value: 2,
+            child: Row(
+              children: [
+                const Icon(Broken.refresh, size: 18),
+                const SizedBox(width: 10),
+                const Text('Réinitialiser les filtres'),
+              ],
+            ),
+          ),
+      ],
+      onSelected: (value) {
+        switch (value) {
+          case 0:
+            _selectAllRows();
+          case 1:
+            _clearSelection();
+          case 2:
+            setState(() => _filter = _filter.withoutFilters());
+        }
+      },
     );
   }
 
@@ -883,44 +1131,66 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
         children: [
           Row(
             children: [
+              // Search opens with the same fade-and-slide the library uses, so
+              // the two surfaces answer the icon the same way.
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      context.l10n.media_bulk_sheet_title,
-                      style: TextStyle(
-                        color: cs.onSurface,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.2,
-                      ),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SizeTransition(
+                      sizeFactor: animation,
+                      axis: Axis.horizontal,
+                      alignment: Alignment.centerLeft,
+                      child: child,
                     ),
-                    Text(
-                      context.l10n.media_download_n_items(
-                        _rows.length,
-                        catalogEntryUnitLabel(
-                          context.l10n,
-                          widget.source.itemType,
-                          _rows.length,
-                        ),
-                      ),
-                      style: TextStyle(
-                        color: cs.onSurfaceVariant,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                  ),
+                  child: _searching
+                      ? SeachFormTextField(
+                          key: const ValueKey('bulk-search-field'),
+                          controller: _searchCtl,
+                          onChanged: (value) => setState(
+                            () => _filter = _filter.copyWith(query: value),
+                          ),
+                          onPressed: _closeSearch,
+                          onSuffixPressed: () {
+                            _searchCtl.clear();
+                            setState(() => _filter = _filter.copyWith(query: ''));
+                          },
+                          filterButton: _filterButton(cs),
+                        )
+                      : _titleBlock(cs),
                 ),
               ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(Icons.close_rounded, color: cs.onSurfaceVariant),
-              ),
+              if (!_searching)
+                IconButton(
+                  key: const ValueKey('bulk-search-button'),
+                  splashRadius: 20,
+                  tooltip: context.l10n.search,
+                  onPressed: () => setState(() => _searching = true),
+                  icon: const Icon(Broken.search_normal_1),
+                ),
+              if (!_searching) _filterButton(cs),
+              _kebab(cs),
             ],
           ),
+          if (_searching)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_visibleRows.length} sur ${_rows.length}',
+                  style: TextStyle(
+                    color: cs.onSurfaceVariant,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
           if (_draining) _catalogueLoadingBanner(cs),
           // Manga chapters carry neither a quality, a fallback language nor a
           // season; the four boxes only add noise. Everything is already
@@ -1057,58 +1327,59 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     );
   }
 
-  Widget _skeletonRow(ColorScheme cs) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          const SizedBox(
-            width: 48,
-            height: 68,
-            child: AppShimmerBlock(radius: 8),
+  Widget _list(ColorScheme cs) {
+    final visible = _visibleRows;
+    if (visible.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            _rows.isEmpty
+                ? context.l10n.media_no_video_selected
+                : 'Aucun résultat',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: cs.onSurfaceVariant),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(
-                  height: 14,
-                  width: double.infinity,
-                  child: AppShimmerBlock(radius: 5),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  height: 11,
-                  width: MediaQuery.sizeOf(context).width * 0.36,
-                  child: const AppShimmerBlock(radius: 5),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          const SizedBox(
-            width: 70,
-            height: 34,
-            child: AppShimmerBlock(radius: 9),
-          ),
-        ],
-      ),
+        ),
+      );
+    }
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      // The card itself is the long-press handle: the queue order is the
+      // download order, so moving an entry up starts it sooner.
+      buildDefaultDragHandles: false,
+      itemCount: visible.length,
+      onReorderItem: _reorderRows,
+      itemBuilder: (context, i) {
+        final row = visible[i];
+        return ReorderableDelayedDragStartListener(
+          key: ObjectKey(row),
+          index: i,
+          child: _swipeableRowCard(row, cs),
+        );
+      },
     );
   }
 
-  /// Moves a row up or down. The order is the enqueue order, so it is also the
-  /// order the downloads start in. `onReorderItem` already accounts for the
-  /// removed item, so [newIndex] is used as is.
+  /// Moves a row up or down among the rows currently shown. The order is the
+  /// enqueue order, so it is also the order the downloads start in.
+  ///
+  /// The list may be filtered, so the move is expressed as "put this row where
+  /// that one is" rather than as a raw index in [_rows]. `onReorderItem`
+  /// already accounts for the removed item.
   void _reorderRows(int oldIndex, int newIndex) {
+    final visible = _visibleRows;
+    if (oldIndex < 0 || oldIndex >= visible.length) return;
+    final row = visible[oldIndex];
     setState(() {
-      final row = _rows.removeAt(oldIndex);
-      _rows.insert(newIndex, row);
+      _rows.remove(row);
+      if (newIndex >= visible.length) {
+        _rows.add(row);
+        return;
+      }
+      final target = visible[newIndex];
+      final at = _rows.indexOf(target);
+      _rows.insert(at == -1 ? _rows.length : at, row);
     });
   }
 
@@ -1187,18 +1458,21 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   }
 
   Widget _rowCard(_ResolvedVideo row, ColorScheme cs) {
-    if (row.loading) return _skeletonRow(cs);
     final isSeries = row.chapters.length > 1;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
+    // A [Material] rather than a decorated [Container]: the tile paints its
+    // ink on the nearest Material, and a sibling decoration would swallow it.
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
         color: cs.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.22)),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.22)),
+        ),
+        child: Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
           tilePadding: const EdgeInsets.fromLTRB(10, 2, 14, 2),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           onExpansionChanged: (value) => setState(() => row.expanded = value),
@@ -1231,7 +1505,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
               const SizedBox(width: 3),
               Expanded(
                 child: Text(
-                  row.loading || row.formatsLoading
+                  row.formatsLoading
                       ? context.l10n.media_formats_loading
                       : row.error != null
                       ? context.l10n.media_format_unavailable
@@ -1359,6 +1633,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
                 ),
             ],
           ],
+          ),
         ),
       ),
     );
@@ -1381,6 +1656,15 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
         ? l10n.media_n_items_ratio(row.selected.length, row.chapters.length, unit)
         : unit;
     final parts = <String>[base];
+    // Read from the catalogue page, so it is there before any request.
+    final duration = row.duration;
+    if (duration != null) {
+      final minutes = duration.inMinutes;
+      final seconds = duration.inSeconds % 60;
+      parts.add(minutes > 0
+          ? '$minutes min ${seconds.toString().padLeft(2, '0')}'
+          : '${duration.inSeconds} s');
+    }
     final perVideo = _selectedSizeBytes(row);
     // Exact weight of the measured stream; a row whose stream could not be
     // weighed simply shows no number.
@@ -1435,7 +1719,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     bool showQuality = true,
   }) {
     final cs = Theme.of(context).colorScheme;
-    if (row.loading || row.error != null) {
+    if (row.error != null) {
       return isSeries
           ? Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant)
           : const SizedBox.shrink();
