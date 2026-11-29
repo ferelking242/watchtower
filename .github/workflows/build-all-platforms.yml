@@ -1124,13 +1124,31 @@ jobs:
 
   # Android TV ships real, installable APKs (not a renamed archive): a
   # sideloadable APK is what a TV/box user expects, and one APK per TV ABI lets
-  # both 64-bit boxes and x86_64 emulators install directly. The manifest keeps
-  # LEANBACK_LAUNCHER plus optional leanback/touchscreen, so the same source
-  # yields a phone APK and a TV APK without a second divergent flavor.
+  # 32-bit boxes, 64-bit boxes and x86_64 emulators install directly. The
+  # manifest keeps LEANBACK_LAUNCHER plus optional leanback/touchscreen, so the
+  # same source yields a phone APK and a TV APK without a second divergent
+  # flavor.
+  #
+  # The universal entry exists because a TV does not advertise its ABI anywhere
+  # in its settings: without it, a 32-bit box rejects the arm64 APK with
+  # "incompatible with this device" and the user has no way to tell why.
   build-android-tv:
-    name: Android TV (APK)
+    name: Android TV (${{ matrix.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: armeabi-v7a
+            target: android-arm
+          - label: arm64-v8a
+            target: android-arm64
+          - label: x86_64
+            target: android-x64
+          - label: universal
+            target: android-arm,android-arm64,android-x64
+            allAbis: true
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1172,7 +1190,7 @@ jobs:
       - name: Install Rust Android cross targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: armv7-linux-androideabi,aarch64-linux-android,x86_64-linux-android
 
       - name: Cache Rust (Android TV)
         uses: actions/cache@v5
@@ -1204,47 +1222,71 @@ jobs:
       # splits.abi stays disabled, so --split-per-abi can never emit per-ABI
       # APKs; the app's build.gradle selects the ABIs with the watchtowerCiAbi
       # gradle property (ORG_GRADLE_PROJECT_* exports it).
-      - name: Build TV APK (arm64-v8a)
+      - name: Build TV APK (${{ matrix.label }})
+        if: ${{ !matrix.allAbis }}
         env:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
+          ORG_GRADLE_PROJECT_watchtowerCiAbi: ${{ matrix.label }}
         run: |
           flutter build apk \
             --release \
-            --target-platform android-arm64 \
-            --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
-            --tree-shake-icons
-          mkdir -p build/tv
-          cp build/app/outputs/flutter-apk/app-release.apk \
-            build/tv/watchtower-tv-arm64.apk
-
-      - name: Build TV APK (x86_64)
-        env:
-          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
-          ORG_GRADLE_PROJECT_watchtowerCiAbi: x86_64
-        run: |
-          rm -f build/app/outputs/flutter-apk/app-release.apk
-          flutter build apk \
-            --release \
-            --target-platform android-x64 \
+            --target-platform ${{ matrix.target }} \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             --tree-shake-icons
           test -f build/app/outputs/flutter-apk/app-release.apk \
-            || { echo 'x86_64 APK was not produced'; exit 1; }
+            || { echo '${{ matrix.label }} APK was not produced'; exit 1; }
+          mkdir -p build/tv
           cp build/app/outputs/flutter-apk/app-release.apk \
-            build/tv/watchtower-tv-x86_64.apk
+            build/tv/watchtower-tv-${{ matrix.label }}.apk
 
-      - name: Verify TV APKs
+      - name: Build TV APK (universal)
+        if: ${{ matrix.allAbis }}
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
+          ORG_GRADLE_PROJECT_watchtowerCiAllAbis: 'true'
         run: |
+          flutter build apk \
+            --release \
+            --target-platform ${{ matrix.target }} \
+            --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
+            --tree-shake-icons
+          test -f build/app/outputs/flutter-apk/app-release.apk \
+            || { echo 'universal TV APK was not produced'; exit 1; }
+          mkdir -p build/tv
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            build/tv/watchtower-tv-universal.apk
+
+      # An APK that ships without its native libraries installs but crashes on
+      # launch, so every artifact is checked for the ABI it claims to carry.
+      - name: Verify TV APK
+        run: |
+          set -euo pipefail
           ls -lh build/tv
+          check_abi() {
+            local apk="$1" abi="$2"
+            if ! unzip -l "$apk" | grep -q "lib/$abi/libflutter.so"; then
+              echo "ERROR: $apk has no lib/$abi/libflutter.so"
+              unzip -l "$apk" | grep 'lib/' | head -20 || true
+              exit 1
+            fi
+            echo "  ok: $apk carries $abi"
+          }
+          if [ "${{ matrix.allAbis }}" = "true" ]; then
+            check_abi build/tv/watchtower-tv-universal.apk armeabi-v7a
+            check_abi build/tv/watchtower-tv-universal.apk arm64-v8a
+            check_abi build/tv/watchtower-tv-universal.apk x86_64
+          else
+            check_abi build/tv/watchtower-tv-${{ matrix.label }}.apk ${{ matrix.label }}
+          fi
           for apk in build/tv/*.apk; do
             echo "=== $apk ==="
             "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools/" | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | head -3
           done
 
-      - name: Upload Android TV artifacts
+      - name: Upload Android TV artifact
         uses: actions/upload-artifact@v5
         with:
-          name: android-tv-universal
+          name: android-tv-${{ matrix.label }}
           path: build/tv/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -1305,7 +1347,10 @@ jobs:
           SRC_android_arm64="artifacts/android-arm64-v8a"
           SRC_android_x86_64="artifacts/android-x86_64"
           SRC_android_universal="artifacts/android-universal"
-          SRC_android_tv="artifacts/android-tv-universal"
+          SRC_android_tv_armv7a="artifacts/android-tv-armeabi-v7a"
+          SRC_android_tv_arm64="artifacts/android-tv-arm64-v8a"
+          SRC_android_tv_x86_64="artifacts/android-tv-x86_64"
+          SRC_android_tv_universal="artifacts/android-tv-universal"
           SRC_linux="artifacts/linux-x64"
           SRC_macos="artifacts/macos"
           SRC_windows="artifacts/windows-x64"
@@ -1334,8 +1379,10 @@ jobs:
           copy "$SRC_android_arm64"  "Watchtower-${V}-android-arm64.apk"
           copy "$SRC_android_x86_64" "Watchtower-${V}-android-x86_64.apk"
           copy "$SRC_android_universal" "Watchtower-${V}-android-universal.apk"
-          copy_named "$SRC_android_tv" "watchtower-tv-arm64.apk"  "Watchtower-${V}-android-tv-arm64.apk"
-          copy_named "$SRC_android_tv" "watchtower-tv-x86_64.apk" "Watchtower-${V}-android-tv-x86_64.apk"
+          copy "$SRC_android_tv_armv7a"  "Watchtower-${V}-android-tv-armv7a.apk"
+          copy "$SRC_android_tv_arm64"   "Watchtower-${V}-android-tv-arm64.apk"
+          copy "$SRC_android_tv_x86_64"  "Watchtower-${V}-android-tv-x86_64.apk"
+          copy "$SRC_android_tv_universal" "Watchtower-${V}-android-tv-universal.apk"
           copy_named "$SRC_linux" "watchtower-linux-x64.7z"     "Watchtower-${V}-linux-x64.7z"
           copy_named "$SRC_linux" "watchtower-linux-x64.tar.gz" "Watchtower-${V}-linux-x64.tar.gz"
           copy_named "$SRC_linux" "watchtower-linux-x64.zip"    "Watchtower-${V}-linux-x64.zip"
@@ -1363,6 +1410,8 @@ jobs:
           add "Android arm64"         "Watchtower-${V}-android-arm64.apk"
           add "Android x86_64"        "Watchtower-${V}-android-x86_64.apk"
           add "Android universal"     "Watchtower-${V}-android-universal.apk"
+          add "Android TV universal (APK)" "Watchtower-${V}-android-tv-universal.apk"
+          add "Android TV armv7a 32-bit (APK)" "Watchtower-${V}-android-tv-armv7a.apk"
           add "Android TV arm64 (APK)"  "Watchtower-${V}-android-tv-arm64.apk"
           add "Android TV x86_64 (APK)" "Watchtower-${V}-android-tv-x86_64.apk"
           add "Linux x64 (7z)"        "Watchtower-${V}-linux-x64.7z"

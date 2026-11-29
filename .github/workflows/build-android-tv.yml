@@ -21,9 +21,9 @@ jobs:
   build-tv:
     name: Build Android TV (Leanback) APK
     runs-on: ubuntu-latest
-    # Two sequential Gradle builds (one per TV ABI) plus cold Rust compiles
-    # can take well over 20 minutes.
-    timeout-minutes: 60
+    # Four sequential Gradle builds (three per-ABI APKs plus one universal)
+    # plus cold Rust compiles can take well over an hour.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -66,11 +66,16 @@ jobs:
           key: rust-android-multi-${{ runner.os }}-${{ hashFiles('rust/**', '**/Cargo.toml', '**/Cargo.lock') }}
           restore-keys: rust-android-multi-${{ runner.os }}-
 
-      # Pre-install both targets serially: cargokit runs `rustup target add`
+      # Pre-install every target serially: cargokit runs `rustup target add`
       # once per ABI and parallel invocations race on the rustup downloads
       # directory, which intermittently fails the Gradle build.
+      #
+      # armv7 is not optional: most cheap Android TV boxes run a 32-bit
+      # userspace (A53 cores, 1 GB RAM) even on Android 13/14, so an
+      # arm64-only APK is rejected by the installer as incompatible.
       - name: Pre-install Rust Android targets
         run: |
+          rustup target add armv7-linux-androideabi
           rustup target add aarch64-linux-android
           rustup target add x86_64-linux-android
           rustup target list --installed | grep linux-android
@@ -113,6 +118,24 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk \
             build/tv/watchtower-tv-arm64.apk
 
+      # A53 TV boxes commonly run a 32-bit userspace: without this APK the
+      # installer answers "incompatible with this device" for arm64 and x86_64.
+      - name: Build TV APK (armeabi-v7a)
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
+          ORG_GRADLE_PROJECT_watchtowerCiAbi: armeabi-v7a
+        run: |
+          rm -f build/app/outputs/flutter-apk/app-release.apk
+          flutter build apk \
+            --release \
+            --target-platform android-arm \
+            --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
+            --tree-shake-icons
+          test -f build/app/outputs/flutter-apk/app-release.apk \
+            || { echo 'armeabi-v7a APK was not produced'; exit 1; }
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            build/tv/watchtower-tv-armv7a.apk
+
       - name: Build TV APK (x86_64)
         env:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
@@ -129,9 +152,45 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk \
             build/tv/watchtower-tv-x86_64.apk
 
+      # One APK with every TV ABI inside: the answer to "which one do I
+      # install?" when the device does not say whether it is 32 or 64-bit.
+      - name: Build TV APK (universal)
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
+          ORG_GRADLE_PROJECT_watchtowerCiAllAbis: 'true'
+        run: |
+          rm -f build/app/outputs/flutter-apk/app-release.apk
+          flutter build apk \
+            --release \
+            --target-platform android-arm,android-arm64,android-x64 \
+            --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
+            --tree-shake-icons
+          test -f build/app/outputs/flutter-apk/app-release.apk \
+            || { echo 'universal TV APK was not produced'; exit 1; }
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            build/tv/watchtower-tv-universal.apk
+
+      # An APK that ships without its native libraries installs but crashes on
+      # launch, so every artifact is checked for the ABI it claims to carry.
       - name: Verify TV APKs
         run: |
+          set -euo pipefail
           ls -lh build/tv
+          check_abi() {
+            local apk="$1" abi="$2"
+            if ! unzip -l "$apk" | grep -q "lib/$abi/libflutter.so"; then
+              echo "ERROR: $apk has no lib/$abi/libflutter.so"
+              unzip -l "$apk" | grep 'lib/' | head -20 || true
+              exit 1
+            fi
+            echo "  ok: $apk carries $abi"
+          }
+          check_abi build/tv/watchtower-tv-armv7a.apk armeabi-v7a
+          check_abi build/tv/watchtower-tv-arm64.apk arm64-v8a
+          check_abi build/tv/watchtower-tv-x86_64.apk x86_64
+          check_abi build/tv/watchtower-tv-universal.apk armeabi-v7a
+          check_abi build/tv/watchtower-tv-universal.apk arm64-v8a
+          check_abi build/tv/watchtower-tv-universal.apk x86_64
           for apk in build/tv/*.apk; do
             echo "=== $apk ==="
             $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools/ | sort -V | tail -1)/apksigner verify --print-certs "$apk" | head -3
@@ -159,18 +218,31 @@ jobs:
               -c user.email=github-actions@users.noreply.github.com \
               tag -a android-tv-latest -m "Android TV rolling release"
           git push origin android-tv-latest
+          ARM32=build/tv/watchtower-tv-armv7a.apk
           ARM64=build/tv/watchtower-tv-arm64.apk
           X86=build/tv/watchtower-tv-x86_64.apk
-          sha256sum "$ARM64" > "$ARM64.sha256"
-          sha256sum "$X86"   > "$X86.sha256"
+          UNIVERSAL=build/tv/watchtower-tv-universal.apk
+          for apk in "$ARM32" "$ARM64" "$X86" "$UNIVERSAL"; do
+            sha256sum "$apk" > "$apk.sha256"
+          done
           NOTES=$(mktemp)
           printf 'APK Android TV (Leanback) auto depuis "main".\n\n' > "$NOTES"
-          printf -- '- `watchtower-tv-arm64.apk` — TV / box Android 64-bit (recommandé)\n' >> "$NOTES"
-          printf -- '- `watchtower-tv-x86_64.apk` — émulateurs et box x86_64\n\n' >> "$NOTES"
-          printf 'SHA-256 arm64 : %s\n' "$(cut -d" " -f1 "$ARM64.sha256")" >> "$NOTES"
-          printf 'Taille arm64  : %s octets\n' "$(stat -c %s "$ARM64")" >> "$NOTES"
+          printf 'Quel fichier installer ?\n\n' >> "$NOTES"
+          printf -- '- `watchtower-tv-universal.apk` — marche sur toutes les TV (32 et 64-bit). À prendre en cas de doute, ou si un autre APK répond "incompatible avec cet appareil".\n' >> "$NOTES"
+          printf -- '- `watchtower-tv-armv7a.apk` — TV / box 32-bit (A53, 1 Go de RAM, la plupart des box bon marché).\n' >> "$NOTES"
+          printf -- '- `watchtower-tv-arm64.apk` — TV / box 64-bit.\n' >> "$NOTES"
+          printf -- '- `watchtower-tv-x86_64.apk` — émulateurs et box x86_64.\n\n' >> "$NOTES"
+          printf 'Pour connaître l architecture : Paramètres > À propos > Version du noyau, ou installer un APK de test `uname -m`.\n\n' >> "$NOTES"
+          for apk in "$ARM32" "$ARM64" "$X86" "$UNIVERSAL"; do
+            printf '%s : %s octets, SHA-256 %s\n' \
+              "$(basename "$apk")" "$(stat -c %s "$apk")" \
+              "$(cut -d" " -f1 "$apk.sha256")" >> "$NOTES"
+          done
           gh release create android-tv-latest \
-            "$ARM64" "$ARM64.sha256" "$X86" "$X86.sha256" \
+            "$ARM32" "$ARM32.sha256" \
+            "$ARM64" "$ARM64.sha256" \
+            "$X86" "$X86.sha256" \
+            "$UNIVERSAL" "$UNIVERSAL.sha256" \
             --title "Watchtower Android TV (latest)" \
             --notes-file "$NOTES" \
             --prerelease

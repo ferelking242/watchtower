@@ -96,11 +96,29 @@ watchtower/
 | Platform | How to get |
 |---|---|
 | **Android** (arm64) | [Actions → Build Debug APK](https://github.com/ferelking242/watchtower/actions/workflows/build-debug.yml) |
+| **Android TV** | [Release `android-tv-latest`](https://github.com/ferelking242/watchtower/releases/tag/android-tv-latest) — prendre `watchtower-tv-universal.apk` en cas de doute |
 | **Android** (profile) | [Actions → Build Profile APK](https://github.com/ferelking242/watchtower/actions/workflows/build-profile.yml) |
 | **Android** (release) | [Actions → Build Release APK](https://github.com/ferelking242/watchtower/actions/workflows/build-release.yml) |
 | **Windows** x64 | [Actions → Build Windows x64](https://github.com/ferelking242/watchtower/actions/workflows/build-windows-x64.yml) |
 | **Linux headless** | `watchtower-linux-x64-headless.7z` via GitHub Actions |
 | **Web** | [watchtower-website-zeta.vercel.app/download](https://watchtower-website-zeta.vercel.app/download/) |
+
+### Quel APK Android TV installer ?
+
+Une TV n'indique jamais son architecture dans ses réglages, et un APK arm64 est
+refusé par l'installeur d'une TV 32-bit avec le message « incompatible avec cet
+appareil ».
+
+| Fichier | Pour |
+|---|---|
+| `watchtower-tv-universal.apk` | Toutes les TV (32-bit et 64-bit). Le choix sûr. |
+| `watchtower-tv-armv7a.apk` | TV / box 32-bit (A53, 1 Go de RAM, box bon marché). |
+| `watchtower-tv-arm64.apk` | TV / box 64-bit. |
+| `watchtower-tv-x86_64.apk` | Émulateurs et box x86_64. |
+
+Si l'installeur répond « incompatible avec cet appareil » sur tous les autres,
+c'est que la TV est 32-bit : prendre `watchtower-tv-armv7a.apk` ou
+`watchtower-tv-universal.apk`.
 
 ---
 
