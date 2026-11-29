@@ -1311,9 +1311,6 @@ jobs:
       - build-android-tv
     permissions:
       contents: write
-      # The release tag is pushed over a range of commits that edit workflow
-      # files; without this the push is rejected and no asset is published.
-      workflows: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -1443,13 +1440,10 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ steps.ver.outputs.tag }}"
+          # `gh release create` creates the tag over the API. Pushing it with
+          # git fails whenever the tag range touches .github/workflows, and the
+          # step then aborted before any asset was uploaded.
           gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
-          git tag -d "$TAG" 2>/dev/null || true
-          git push origin ":refs/tags/$TAG" 2>/dev/null || true
-          git -c user.name=github-actions \
-              -c user.email=github-actions@users.noreply.github.com \
-              tag -a "$TAG" -m "Watchtower ${{ steps.ver.outputs.name }}"
-          git push origin "$TAG"
           gh release create "$TAG" dist/* \
             --title "Watchtower ${{ steps.ver.outputs.name }}" \
             --notes-file RELEASE_NOTES.md
