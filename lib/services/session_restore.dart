@@ -137,6 +137,16 @@ class SessionRestore {
     _scheduleFlush();
   }
 
+  /// Drops the in-memory state. Tests only: a real launch builds a fresh
+  /// singleton, these tests share one.
+  @visibleForTesting
+  void resetForTest() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    _snapshot = null;
+    _tab = '/Library';
+  }
+
   /// Forget everything: used when the screen could not be reopened anyway.
   void clear() {
     _snapshot = SessionSnapshot(
