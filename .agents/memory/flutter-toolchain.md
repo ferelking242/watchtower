@@ -14,3 +14,10 @@ For Android builds using `flutter_new_pipe_extractor`, JitPack requires the arti
 **Why:** A Gradle resolution override lowercased the artifact and caused the release build to fail, while the uppercase JitPack URL resolved successfully.
 
 **How to apply:** Preserve `com.github.teamnewpipe:NewPipeExtractor:<version>` when adding or changing Android Gradle resolution rules.
+**2026-11-26 — Flutter 3.50.1 also works.** Installed at `/tmp/sdk/flutter`. It
+resolves, analyses and tests the repo with 0 errors, but every
+`package:flutter/material.dart` import becomes an info ("deprecated, use
+material_ui") and `flutter pub get` rewrites `linux/`, `windows/`, `macos/`
+`generated_plugin*` files by reordering plugin lists. Revert those generated
+files (`git checkout -- linux/flutter/generated_plugin_registrant.cc ...`) so the
+commit stays about the code change.

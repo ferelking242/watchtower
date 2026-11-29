@@ -16,3 +16,4 @@
 - [Widget-test l10n harness](2026-11-15.md) — tout widget lisant `context.l10n` exige `localizationsDelegates` + `locale` dans son harnais de test, sinon `AppLocalizations.of(this)!` lève et la suite ne compile pas.
 - [Manga home stack](manga-home-stack.md) — la pile manga par défaut ouvre sur `spotlight` (comme toute extension); les mocks manga-spotlight/banner/resume sont `selectable:false`; jamais de valeur inventée; section genres = rail horizontal. Pas de SDK Dart dans ce workspace.
 - [Reader volume-key routing](reader-volume-keys.md) — claim Android volume keys as soon as the reader opts in; do not rely on focus or an attached Dart sink.
+- [Music UI surface map](2026-11-26.md) — the old `watchtower_home_screen.dart` is gone; the music hub home (`lib/modules/music/pages/home/home.dart`) already carries the avatar-left + unfolding `MusicFilterBar`, and the design tokens live in `lib/modules/music/design/`.
