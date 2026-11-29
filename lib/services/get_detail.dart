@@ -6,6 +6,7 @@ import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/remote/remote_web_sync.dart';
+import 'package:watchtower/services/extension_page_cache.dart';
 import 'package:watchtower/services/isolate_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'get_detail.g.dart';
@@ -16,6 +17,13 @@ Future<MManga> getDetail(
   required String url,
   required Source source,
 }) async {
+  // Opening a title, backing out and coming back used to re-run getDetail —
+  // a full extension call plus a fresh chapter list. Keep the result for the
+  // same window as a shelf page so a detour does not reload it.
+  final keepAlive = ref.keepAlive();
+  final cacheTimer = Timer(extensionPageKeepAlive, keepAlive.close);
+  ref.onDispose(cacheTimer.cancel);
+
   // ── Web: route through remote server ────────────────────────────────────
   if (kIsWeb && source.id != null) {
     try {
