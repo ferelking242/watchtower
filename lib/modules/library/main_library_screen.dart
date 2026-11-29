@@ -13,6 +13,7 @@ import 'package:watchtower/models/category.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/modules/library/library_screen.dart';
+import 'package:watchtower/modules/library/local_source_reassignment_screen.dart';
 import 'package:watchtower/modules/library/providers/isar_providers.dart';
 import 'package:watchtower/modules/library/providers/library_filter_provider.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
@@ -1201,6 +1202,20 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
                     ),
                     message: (added) => addDownloadedToastMessage(l10n, added),
                   ),
+                ),
+                _LibraryMenuItem(
+                  icon: Broken.link_2,
+                  label: l10n.local_link_action,
+                  subtitle: l10n.local_link_action_desc,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => LocalSourceReassignmentScreen(
+                          itemType: _currentType,
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 _LibraryMenuItem(
                   icon: Broken.trash,

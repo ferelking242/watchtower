@@ -563,6 +563,60 @@ abstract class AppLocalizations {
   /// **'Mass migration'**
   String get mass_migration_title;
 
+  /// No description provided for @local_link_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Link to an extension'**
+  String get local_link_action;
+
+  /// No description provided for @local_link_action_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch the cover and details from an extension and move the downloads into its folder'**
+  String get local_link_action_desc;
+
+  /// No description provided for @local_link_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Link local entries'**
+  String get local_link_title;
+
+  /// No description provided for @local_link_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'Select local videos or manga, then choose the extension that should provide their cover, description and details. Downloaded files are moved into that extension\'s folder.'**
+  String get local_link_intro;
+
+  /// No description provided for @local_link_choose_source.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose an extension'**
+  String get local_link_choose_source;
+
+  /// No description provided for @local_link_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Link {count} item(s) to {source}? Downloaded files will be moved into its folder.'**
+  String local_link_confirm(int count, String source);
+
+  /// No description provided for @local_link_no_items.
+  ///
+  /// In en, this message translates to:
+  /// **'No local entry to link.'**
+  String get local_link_no_items;
+
+  /// No description provided for @local_link_result.
+  ///
+  /// In en, this message translates to:
+  /// **'{success} linked, {failed} failed'**
+  String local_link_result(int success, int failed);
+
+  /// No description provided for @local_link_more_failures.
+  ///
+  /// In en, this message translates to:
+  /// **'And {count} more...'**
+  String local_link_more_failures(int count);
+
   /// No description provided for @mass_migration_preview_items.
   ///
   /// In en, this message translates to:

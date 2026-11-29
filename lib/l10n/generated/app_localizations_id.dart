@@ -247,6 +247,41 @@ class AppLocalizationsId extends AppLocalizations {
   String get mass_migration_title => 'Migrasi massal';
 
   @override
+  String get local_link_action => 'Link to an extension';
+
+  @override
+  String get local_link_action_desc =>
+      'Fetch the cover and details from an extension and move the downloads into its folder';
+
+  @override
+  String get local_link_title => 'Link local entries';
+
+  @override
+  String get local_link_intro =>
+      'Select local videos or manga, then choose the extension that should provide their cover, description and details. Downloaded files are moved into that extension\'s folder.';
+
+  @override
+  String get local_link_choose_source => 'Choose an extension';
+
+  @override
+  String local_link_confirm(int count, String source) {
+    return 'Link $count item(s) to $source? Downloaded files will be moved into its folder.';
+  }
+
+  @override
+  String get local_link_no_items => 'No local entry to link.';
+
+  @override
+  String local_link_result(int success, int failed) {
+    return '$success linked, $failed failed';
+  }
+
+  @override
+  String local_link_more_failures(int count) {
+    return 'And $count more...';
+  }
+
+  @override
   String get mass_migration_preview_items => 'Pratinjau item';
 
   @override

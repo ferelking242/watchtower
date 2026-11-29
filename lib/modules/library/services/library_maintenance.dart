@@ -168,6 +168,16 @@ Future<int> addDownloadedToLibrary({
     for (final m in existing)
       if ((m.link ?? '').trim().isNotEmpty) p.normalize(m.link!): m,
   };
+  // A series linked to an extension stores the provider URL in `link`, so its
+  // local folder is only findable through the same source/lang/name layout the
+  // downloader uses. Without this, the next "add missing downloads" run would
+  // import the same folder a second time as a local duplicate.
+  final storage = StorageProvider();
+  final existingByFolder = <String, Manga>{};
+  for (final manga in existing) {
+    final dir = await storage.getMangaMainDirectoryFor(manga);
+    if (dir != null) existingByFolder[p.normalize(dir.path)] = manga;
+  }
 
   final folders = await _collectSeriesFolders(root);
   final total = folders.length;
@@ -179,7 +189,8 @@ Future<int> addDownloadedToLibrary({
     onProgress?.call(processed, total);
 
     final folderPath = p.normalize(folder.path);
-    final alreadyImported = existingByLink[folderPath];
+    final alreadyImported =
+        existingByLink[folderPath] ?? existingByFolder[folderPath];
     if (alreadyImported != null) {
       // The series is already in the library: repair its cover/origin instead
       // of leaving the old white card behind.
@@ -453,7 +464,9 @@ Future<CoverRefreshResult> refreshLibraryCovers({
       onProgress?.call(done, total);
       continue;
     }
-    final folder = manga.isLocalArchive == true ? manga.link : null;
+    final folder = manga.isLocalArchive == true
+        ? await _seriesFolderPath(manga)
+        : null;
     if (folder != null && folder.isNotEmpty) {
       final hadCover =
           manga.customCoverImage != null && manga.customCoverImage!.isNotEmpty;
@@ -519,6 +532,16 @@ Future<CoverRefreshResult> refreshLibraryCovers({
 }
 
 /// Cover bytes for a series: stored cover, sidecar cover, then cache/network.
+/// Resolves the on-disk folder even after a local series was linked to an
+/// extension: `link` then holds the provider URL, while the downloader keeps
+/// using `download/<source> (<lang>)/<name>`.
+Future<String?> _seriesFolderPath(Manga manga) async {
+  final link = (manga.link ?? '').trim();
+  if (link.isNotEmpty && await Directory(link).exists()) return link;
+  final dir = await StorageProvider().getMangaMainDirectoryFor(manga);
+  return dir?.path;
+}
+
 Future<Uint8List?> _seriesCoverBytes(
   Manga manga, {
   String? folderPath,
@@ -670,10 +693,13 @@ Future<int> _promoteDownloadedRecords(ItemType? itemType) async {
       await _repairSeries(manga, dl, found.seriesDir);
     } else if ((manga.imageUrl ?? '').isEmpty &&
         (dl.posterUrl ?? '').isNotEmpty) {
+      final folder = manga.isLocalArchive == true
+          ? await _seriesFolderPath(manga)
+          : null;
       await _setCoverAndMetadata(
         manga,
         dl.posterUrl!,
-        folderPath: manga.isLocalArchive == true ? manga.link : null,
+        folderPath: folder,
       );
     }
 

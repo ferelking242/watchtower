@@ -81,6 +81,32 @@
   "extensions": "Extensions",
   "migrate": "Migrate",
   "mass_migration_title": "Mass migration",
+  "local_link_action": "Link to an extension",
+  "local_link_action_desc": "Fetch the cover and details from an extension and move the downloads into its folder",
+  "local_link_title": "Link local entries",
+  "local_link_intro": "Select local videos or manga, then choose the extension that should provide their cover, description and details. Downloaded files are moved into that extension's folder.",
+  "local_link_choose_source": "Choose an extension",
+  "local_link_confirm": "Link {count} item(s) to {source}? Downloaded files will be moved into its folder.",
+  "@local_link_confirm": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "source": {"type": "String"}
+    }
+  },
+  "local_link_no_items": "No local entry to link.",
+  "local_link_result": "{success} linked, {failed} failed",
+  "local_link_more_failures": "And {count} more...",
+  "@local_link_more_failures": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "@local_link_result": {
+    "placeholders": {
+      "success": {"type": "int"},
+      "failed": {"type": "int"}
+    }
+  },
   "mass_migration_preview_items": "Preview items",
   "mass_migration_destination_source": "Destination source",
   "mass_migration_no_library_items": "No library items are available for mass migration.",

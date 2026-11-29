@@ -247,6 +247,41 @@ class AppLocalizationsFr extends AppLocalizations {
   String get mass_migration_title => 'Migration massive';
 
   @override
+  String get local_link_action => 'Relier à une extension';
+
+  @override
+  String get local_link_action_desc =>
+      'Récupère la cover et les infos d\'une extension et déplace les téléchargements dans son dossier';
+
+  @override
+  String get local_link_title => 'Relier les entrées locales';
+
+  @override
+  String get local_link_intro =>
+      'Sélectionne des vidéos ou mangas locaux, puis choisis l\'extension qui doit fournir la cover, la description et les infos. Les fichiers téléchargés sont déplacés dans son dossier.';
+
+  @override
+  String get local_link_choose_source => 'Choisir l\'extension';
+
+  @override
+  String local_link_confirm(int count, String source) {
+    return 'Relier $count élément(s) à $source ? Les fichiers téléchargés seront déplacés dans son dossier.';
+  }
+
+  @override
+  String get local_link_no_items => 'Aucun élément local à relier.';
+
+  @override
+  String local_link_result(int success, int failed) {
+    return '$success relié(s), $failed échec(s)';
+  }
+
+  @override
+  String local_link_more_failures(int count) {
+    return 'Et $count autre(s)…';
+  }
+
+  @override
   String get mass_migration_preview_items => 'Aperçu des éléments';
 
   @override
