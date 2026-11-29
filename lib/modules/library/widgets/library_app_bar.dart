@@ -12,7 +12,6 @@ import 'package:watchtower/modules/library/providers/isar_providers.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
 import 'package:watchtower/modules/library/widgets/library_dialogs.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
-import 'package:watchtower/modules/library/widgets/library_settings_sheet.dart';
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
 import 'package:watchtower/modules/widgets/error_text.dart';
@@ -48,7 +47,6 @@ class LibraryAppBar extends ConsumerStatefulWidget
   final VoidCallback onSearchToggle;
   final VoidCallback onSearchClear;
   final ValueChanged<bool> onIgnoreFiltersChanged;
-  final TickerProvider vsync;
 
   const LibraryAppBar({
     super.key,
@@ -66,7 +64,6 @@ class LibraryAppBar extends ConsumerStatefulWidget
     required this.onSearchToggle,
     required this.onSearchClear,
     required this.onIgnoreFiltersChanged,
-    required this.vsync,
   });
 
   @override
@@ -121,19 +118,29 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
       );
     }
 
-    // ── Filter button embedded in the search field ─────────────────────────
+    // ── Filter box ─────────────────────────────────────────────────────────
+    // One glass panel holds sort, filter and display; it is anchored to a
+    // toolbar button so the page never has to slide a sheet over the grid.
+    Widget filterTrigger({double size = 22}) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Icon(
+            Broken.slider_horizontal,
+            size: size,
+            color: widget.isNotFiltering
+                ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45)
+                : Theme.of(context).colorScheme.primary,
+          ),
+        );
+
     final filterBtn = AdaptiveOverlayMenuButton(
       menuWidth: 250,
-      trigger: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Icon(
-          Broken.slider_horizontal,
-          size: 18,
-          color: widget.isNotFiltering
-              ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45)
-              : Theme.of(context).colorScheme.primary,
-        ),
-      ),
+      trigger: filterTrigger(size: 18),
+      contentBuilder: _buildFilterOverlayContent,
+    );
+
+    final filterBoxButton = AdaptiveOverlayMenuButton(
+      menuWidth: 300,
+      trigger: filterTrigger(),
       contentBuilder: _buildFilterOverlayContent,
     );
 
@@ -166,6 +173,9 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
               ],
             ),
       actions: [
+        // ── 0. Filter box (always reachable, no bottom sheet) ──────────────
+        if (!widget.isSearch) filterBoxButton,
+
         // ── 1. Search ──────────────────────────────────────────────────────
         // The field used to appear instantly and vanish instantly when the
         // back arrow was tapped. An [AnimatedSwitcher] plays the same
@@ -271,16 +281,6 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                 ],
               ),
             ),
-            PopupMenuItem<int>(
-              value: 4,
-              child: Row(
-                children: [
-                  const Icon(Broken.slider_horizontal, size: 18),
-                  const SizedBox(width: 10),
-                  Text(l10n.filter),
-                ],
-              ),
-            ),
             if (widget.itemType == ItemType.anime)
               PopupMenuItem<int>(
                 value: 3,
@@ -322,14 +322,6 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
               showImportLocalDialog(context, widget.itemType);
             } else if (value == 3 && widget.itemType == ItemType.anime) {
               addTorrent(context);
-            } else if (value == 4) {
-              showLibrarySettingsSheet(
-                context: context,
-                vsync: widget.vsync,
-                settings: widget.settings,
-                itemType: widget.itemType,
-                entries: widget.entries,
-              );
             }
           },
         ),

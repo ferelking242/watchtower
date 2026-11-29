@@ -10,7 +10,7 @@ import 'package:watchtower/modules/calendar/widgets/upcoming_calendar.dart';
 import 'package:watchtower/modules/calendar/widgets/upcoming_item.dart'
     as widgets;
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
-import 'package:watchtower/modules/widgets/progress_center.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/fetch_interval.dart';
@@ -148,7 +148,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             ),
           );
         },
-        loading: () => const ProgressCenter(),
+        loading: () => const AppListRowsShimmer(rowCount: 6),
       ),
     );
   }

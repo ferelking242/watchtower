@@ -31,7 +31,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 /// - [LibraryAppBar] — search, selection, popup menu
 /// - [LibraryBody] — filtered/sorted manga grid or list per category
 /// - [CategoryBadge] — tab badge with item count
-/// - [showLibrarySettingsSheet] — filter/sort/display bottom sheet
+/// - [LibraryFilterSortMenu] — filter/sort/display glass box
 /// - [showDeleteMangaDialog] — bulk delete dialog
 /// - [showImportLocalDialog] — import local files dialog
 /// - [filteredLibraryMangaProvider] — cached filter+sort (S8)
@@ -320,7 +320,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             onSearchClear: () => setState(() {}),
                             onIgnoreFiltersChanged: (val) =>
                                 setState(() => _ignoreFiltersOnSearch = val),
-                            vsync: this,
                           ),
                     body: bodyForCategory(),
                   );
@@ -402,7 +401,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 onSearchClear: () => setState(() {}),
                 onIgnoreFiltersChanged: (val) =>
                     setState(() => _ignoreFiltersOnSearch = val),
-                vsync: this,
               ),
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

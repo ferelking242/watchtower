@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:auto_size_text/auto_size_text.dart';
@@ -328,10 +330,14 @@ class _Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final side = (width - MusicSpace.gutter * 4)
-        .clamp(160.0, MusicSizes.artworkMax)
+    final media = MediaQuery.sizeOf(context);
+    // The cover shares the viewport with the transport: on a short screen a
+    // width-only size pushed the play row below the fold.
+    final side = math
+        .min(media.width - MusicSpace.gutter * 4, media.height * 0.34)
+        .clamp(140.0, MusicSizes.artworkMax)
         .toDouble();
+    final radius = BorderRadius.circular(MusicRadius.large);
 
     return Center(
       child: Hero(
@@ -343,17 +349,20 @@ class _Artwork extends StatelessWidget {
             height: side,
             width: side,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(MusicRadius.artwork),
+              borderRadius: radius,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.08),
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.4),
-                  blurRadius: 32,
-                  offset: const Offset(0, 12),
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: 40,
+                  offset: const Offset(0, 16),
                 ),
               ],
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(MusicRadius.artwork),
+              borderRadius: radius,
               child: UniversalImage(
                 path: albumArt,
                 placeholder: Assets.images.albumPlaceholder.path,

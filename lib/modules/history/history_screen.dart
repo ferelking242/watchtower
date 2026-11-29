@@ -16,6 +16,7 @@ import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/history.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/history/providers/isar_providers.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/manga/detail/manga_detail_main.dart'
     show MangaDetailArgs;
 import 'package:watchtower/services/watch_resume_store.dart'
@@ -29,7 +30,6 @@ import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/modules/widgets/error_text.dart';
-import 'package:watchtower/modules/widgets/progress_center.dart';
 
 // ── Layout mode for the history list ─────────────────────────────────────────
 enum _HistoryLayout { list, grid }
@@ -488,7 +488,7 @@ class _HistoryTabState extends ConsumerState<HistoryTab>
         );
       },
       error: (Object error, StackTrace stackTrace) => ErrorText(error),
-      loading: () => const ProgressCenter(),
+      loading: () => const AppListRowsShimmer(),
     );
   }
 

@@ -1309,10 +1309,8 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
   }
 
   void _showManageCategories(BuildContext context, List<Category> cats) {
-    showModalBottomSheet(
+    showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
       builder: (_) => _ManageCategoriesSheet(itemType: _currentType),
     );
   }
@@ -1360,18 +1358,17 @@ class _ManageCategoriesSheetState
     final cs = Theme.of(context).colorScheme;
     final nameCtrl = TextEditingController(text: cat.name ?? '');
 
-    showModalBottomSheet(
+    showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.45,
-        minChildSize: 0.3,
-        maxChildSize: 0.7,
-        builder: (_, sc) => Container(
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 48),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440, maxHeight: 560),
+          child: Container(
           decoration: BoxDecoration(
             color: cs.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            borderRadius: BorderRadius.circular(24),
           ),
           child: Column(
             children: [
@@ -1425,7 +1422,6 @@ class _ManageCategoriesSheetState
               // Content
               Expanded(
                 child: ListView(
-                  controller: sc,
                   padding: const EdgeInsets.all(16),
                   children: [
                     // Name field
@@ -1556,6 +1552,7 @@ class _ManageCategoriesSheetState
             ],
           ),
         ),
+        ),
       ),
     );
   }
@@ -1566,14 +1563,15 @@ class _ManageCategoriesSheetState
     final catsAsync = ref.watch(
       getMangaCategorieStreamProvider(itemType: widget.itemType),
     );
-    return DraggableScrollableSheet(
-      initialChildSize: 0.6,
-      minChildSize: 0.4,
-      maxChildSize: 0.9,
-      builder: (_, sc) => Container(
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+        child: Container(
         decoration: BoxDecoration(
           color: cs.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          borderRadius: BorderRadius.circular(24),
         ),
         child: Column(
           children: [
@@ -1648,7 +1646,6 @@ class _ManageCategoriesSheetState
             Expanded(
               child: catsAsync.when(
                 data: (cats) => ListView(
-                  controller: sc,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
                     for (int ci = 0; ci < cats.length; ci++)
@@ -1746,6 +1743,7 @@ class _ManageCategoriesSheetState
             ),
           ],
         ),
+      ),
       ),
     );
   }

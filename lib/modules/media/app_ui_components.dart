@@ -950,6 +950,168 @@ class AppHeroShimmer extends StatelessWidget {
   }
 }
 
+/// Vertical list placeholder that mirrors a thumbnail-plus-two-lines row, as
+/// used by history, downloads and schedules. Same colours as [AppHeroShimmer]
+/// so every loading surface in the app shimmers alike.
+class AppListRowsShimmer extends StatelessWidget {
+  const AppListRowsShimmer({
+    this.rowCount = 8,
+    this.thumbSize = 56,
+    this.padding,
+    super.key,
+  });
+
+  final int rowCount;
+  final double thumbSize;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppLoadingColors.of(context);
+    return Shimmer.fromColors(
+      baseColor: colors.shimmerBase,
+      highlightColor: colors.shimmerHighlight,
+      child: ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: padding ??
+            EdgeInsets.symmetric(
+              horizontal: AppUI.pagePadding(context),
+              vertical: 12,
+            ),
+        itemCount: rowCount,
+        separatorBuilder: (_, _) => const SizedBox(height: 14),
+        itemBuilder: (_, _) => Row(
+          children: [
+            _ShimmerBlock(
+              width: thumbSize,
+              height: thumbSize,
+              color: colors.shimmerBase,
+              radius: 10,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FractionallySizedBox(
+                    widthFactor: .62,
+                    child: _ShimmerBlock(
+                      width: double.infinity,
+                      height: 13,
+                      color: colors.shimmerBase,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FractionallySizedBox(
+                    widthFactor: .38,
+                    child: _ShimmerBlock(
+                      width: double.infinity,
+                      height: 11,
+                      color: colors.shimmerBase,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Detail-page placeholder: poster, title block, chips and chapter rows. Used
+/// while a detail screen is still resolving its source, so the page never
+/// opens as a blank surface with a lone spinner.
+class AppDetailShimmer extends StatelessWidget {
+  const AppDetailShimmer({this.posterWidth = 108, super.key});
+
+  final double posterWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppLoadingColors.of(context);
+    final pad = AppUI.pagePadding(context);
+    return Shimmer.fromColors(
+      baseColor: colors.shimmerBase,
+      highlightColor: colors.shimmerHighlight,
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(pad, 20, pad, 24),
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _ShimmerBlock(
+                width: posterWidth,
+                height: posterWidth * 1.5,
+                color: colors.shimmerBase,
+                radius: AppUI.cardRadius,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ShimmerBlock(
+                      width: double.infinity,
+                      height: 18,
+                      color: colors.shimmerBase,
+                    ),
+                    const SizedBox(height: 10),
+                    FractionallySizedBox(
+                      widthFactor: .6,
+                      child: _ShimmerBlock(
+                        width: double.infinity,
+                        height: 12,
+                        color: colors.shimmerBase,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    FractionallySizedBox(
+                      widthFactor: .85,
+                      child: _ShimmerBlock(
+                        width: double.infinity,
+                        height: 34,
+                        color: colors.shimmerBase,
+                        radius: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          Row(
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                _ShimmerBlock(
+                  width: 74,
+                  height: 30,
+                  color: colors.shimmerBase,
+                  radius: 999,
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+          const SizedBox(height: 26),
+          for (var i = 0; i < 6; i++) ...[
+            _ShimmerBlock(
+              width: double.infinity,
+              height: 46,
+              color: colors.shimmerBase,
+              radius: 12,
+            ),
+            const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class AppMediaRowShimmer extends StatelessWidget {
   const AppMediaRowShimmer({this.itemWidth, super.key});
 

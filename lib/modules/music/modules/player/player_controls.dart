@@ -78,7 +78,7 @@ class PlayerControls extends HookConsumerWidget {
                           width: mediaQuery.xlAndUp ? 600 : 500,
                           child: SliderTheme(
                             data: SliderTheme.of(context).copyWith(
-                              trackHeight: MusicSizes.sliderTrack,
+                              trackHeight: MusicSizes.sliderTrack + 1.5,
                               activeTrackColor: MusicColors.accent,
                               inactiveTrackColor: MusicColors.hairline,
                               secondaryActiveTrackColor: MusicColors.pressOverlay,
@@ -86,13 +86,14 @@ class PlayerControls extends HookConsumerWidget {
                               overlayColor:
                                   MusicColors.accent.withValues(alpha: 0.12),
                               thumbShape: const RoundSliderThumbShape(
-                                enabledThumbRadius: 6,
+                                enabledThumbRadius: 5,
                                 pressedElevation: 0,
                               ),
                               overlayShape: const RoundSliderOverlayShape(
                                 overlayRadius: 14,
                               ),
                               trackShape: const RoundedRectSliderTrackShape(),
+                              showValueIndicator: ShowValueIndicator.never,
                             ),
                             child: Slider(
                               secondaryTrackValue: bufferProgress.toDouble(),
@@ -248,7 +249,9 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
         scale: _pressed ? 0.92 : 1,
         duration: MusicMotion.fast,
         curve: MusicMotion.emphasized,
-        child: Container(
+        child: AnimatedContainer(
+          duration: MusicMotion.normal,
+          curve: MusicMotion.emphasized,
           height: MusicSizes.playButton,
           width: MusicSizes.playButton,
           decoration: BoxDecoration(
@@ -257,6 +260,14 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
                 ? scheme.onSurface
                 : scheme.onSurface.withValues(alpha: 0.3),
             boxShadow: [
+              // Static accent halo instead of a looping pulse: a repeating
+              // animation here would keep `pumpAndSettle` spinning forever.
+              if (widget.playing)
+                BoxShadow(
+                  color: MusicColors.accent.withValues(alpha: 0.45),
+                  blurRadius: 34,
+                  spreadRadius: 2,
+                ),
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.25),
                 blurRadius: 18,

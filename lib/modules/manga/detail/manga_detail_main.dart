@@ -10,7 +10,7 @@ import 'package:watchtower/modules/manga/detail/providers/update_manga_detail_pr
 import 'package:watchtower/modules/manga/detail/providers/isar_providers.dart';
 import 'package:watchtower/modules/watch/detail/watch_detail_view.dart';
 import 'package:watchtower/modules/widgets/error_text.dart';
-import 'package:watchtower/modules/widgets/progress_center.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/utils.dart';
 
@@ -285,9 +285,7 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
         error: (Object error, StackTrace stackTrace) {
           return ErrorText(error);
         },
-        loading: () {
-          return const ProgressCenter();
-        },
+        loading: () => const AppDetailShimmer(),
       ),
     );
   }
