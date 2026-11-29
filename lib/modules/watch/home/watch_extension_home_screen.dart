@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/eval/model/m_chapter.dart';
 import 'package:watchtower/eval/model/m_manga.dart';
+import 'package:watchtower/eval/model/m_pages.dart';
 import 'package:watchtower/models/layout_component_registry.dart';
 import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/models/source.dart';
@@ -18,6 +19,7 @@ import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/modules/media/media_home_widgets.dart';
 import 'package:watchtower/modules/media/media_content_sections.dart';
+import 'package:watchtower/modules/media/media_section_skeletons.dart';
 import 'package:watchtower/modules/manga/home/widgets/manga_home_card_adapter.dart';
 import 'package:watchtower/modules/watch/home/extension_episode_card_adapter.dart';
 import 'package:watchtower/modules/watch/home/extension_chapter_card_adapter.dart';
@@ -645,6 +647,21 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
     super.dispose();
   }
 
+  /// Watches the page provider a declared section reads, using the same list
+  /// id the section itself uses so both share one call.
+  AsyncValue<MPages?> _watchSectionPage(UiSection section) =>
+      switch (section.params['dataSource'] ?? section.id) {
+        'popular' => ref.watch(getPopularProvider(source: source, page: 1)),
+        'latest' => ref.watch(getLatestUpdatesProvider(source: source, page: 1)),
+        _ => ref.watch(
+          getCustomListProvider(
+            source: source,
+            listId: extensionSectionListId(section),
+            page: 1,
+          ),
+        ),
+      };
+
   @override
   Widget build(BuildContext context) {
     // The local Smart Library is not an installed extension and has no
@@ -771,59 +788,56 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
 
     final sections = _layout.home.sections;
     final hasDeclaredSections = sections.isNotEmpty;
-    // A declarative home owns its data requests section by section. Watching
-    // Popular/Latest here as well caused duplicate extension calls and made a
-    // custom home wait for unrelated built-in rails.
-    final sectionAsyncValues = [
-      for (final section in sections)
-        switch (section.params['dataSource'] ?? section.id) {
-          'popular' => ref.watch(getPopularProvider(source: source, page: 1)),
-          'latest' => ref.watch(getLatestUpdatesProvider(source: source, page: 1)),
-          _ => ref.watch(getCustomListProvider(source: source, listId: section.id, page: 1)),
-        },
-    ];
-    Object? sectionError;
-    for (var index = 0; index < sectionAsyncValues.length; index++) {
-      final result = sectionAsyncValues[index];
-      if (!result.hasError) continue;
-      final error = result.error;
-      sectionError ??= error;
-      _logRequestFailure(sections[index].id, error);
+    // A declarative home loads section by section, and the feed owns the
+    // per-section skeletons. Watching *every* section here started all of the
+    // extension calls at once: the runtime serves one call at a time per
+    // source, so the shelves filled in slowly from the top while the user had
+    // already scrolled past them. Only the first section — the one on screen
+    // at open — is inspected here; the rest start when they near the viewport.
+    final firstSection = sections.isEmpty ? null : sections.first;
+    final firstSectionAsync = firstSection == null
+        ? null
+        : _watchSectionPage(firstSection);
+    final firstSectionError = firstSectionAsync?.hasError == true
+        ? firstSectionAsync!.error
+        : null;
+    if (firstSectionError != null && firstSection != null) {
+      _logRequestFailure(firstSection.id, firstSectionError);
     }
-    final hasSectionContent = sectionAsyncValues.any(
-      (value) => value.value?.list.isNotEmpty == true,
-    );
-    final isLoadingSections = sectionAsyncValues.any((value) => value.isLoading);
-    // Keep the previous failure across the retry that clears the AsyncError,
-    // so the build returns the same empty state instead of bouncing to the
-    // full-screen shimmer. Every bounce remounted the inline challenge WebView
-    // and reloaded it, which is the loop the user sees. A settled call clears
-    // the retained error so a later plain-empty state is not mislabelled.
-    final Object? retainedSectionError;
-    if (sectionError != null) {
-      retainedSectionError = sectionError;
-    } else if (isLoadingSections) {
-      retainedSectionError = _lastSectionError;
-    } else {
-      retainedSectionError = null;
+    // A section's page may still be in the cache while its provider is
+    // disposed or reloading; that counts as content, otherwise the whole feed
+    // is replaced by a shimmer over cards the app already has.
+    final hasSectionContent =
+        firstSectionAsync?.value?.list.isNotEmpty == true ||
+        sections.any((section) {
+          final pages = extensionPageCache.peek(
+            extensionSectionCacheKey(source, section),
+          );
+          return pages != null && pages.list.isNotEmpty;
+        });
+    if (firstSectionError != null) {
+      _lastSectionError = firstSectionError;
+    } else if (hasSectionContent) {
+      _lastSectionError = null;
     }
-    _lastSectionError = retainedSectionError;
     if (hasDeclaredSections && !widget.layoutEditorMode && !hasSectionContent) {
-      if (sectionError == null &&
-          retainedSectionError == null &&
-          isLoadingSections) {
-        return _ExtensionHomeLoading(
+      final retainedError = firstSectionError ?? _lastSectionError;
+      if (retainedError != null) {
+        // Keep the empty/challenge surface mounted across a retry: swapping it
+        // for a shimmer remounted the inline bypass WebView and reloaded it.
+        return _ExtensionEmpty(
           source: source,
-          onSearch: () => setState(() => _isSearching = true),
           onRefresh: _refresh,
+          error: retainedError,
         );
       }
-      if (sectionError == null && retainedSectionError == null) {
+      // Nothing cached, nothing failed, and the first shelf has settled empty:
+      // the extension really has nothing to show for this home.
+      if (firstSectionAsync?.isLoading != true && sections.length <= 1) {
         return _ExtensionEmpty(source: source, onRefresh: _refresh);
       }
-      // Keep the declared feed mounted when a section fails. Each section
-      // renders its own error and retry, so healthy and failed rails retain
-      // their place instead of replacing the entire home screen.
+      // Otherwise fall through: the feed draws its skeletons immediately and
+      // each shelf loads progressively.
     }
 
     final popularAsync = hasDeclaredSections
@@ -1137,6 +1151,36 @@ class _ExtensionFeed extends StatelessWidget {
     );
   }
 
+  /// Fallback shelves for a source that declares no `home.sections`. They are
+  /// split out so the sliver can build them lazily like declared sections.
+  Widget _defaultPopularRail(BuildContext context) => MediaPosterRail(
+    title: context.l10n.popular,
+    leadingIcon: Broken.flash,
+    items: popular.map(ContentItem.fromManga).toList(growable: false),
+    onOpen: (index) => onOpen(popular[index]),
+    onSeeAll: () => _openSection(
+      context,
+      source: source,
+      id: 'popular',
+      title: context.l10n.popular,
+      initialItems: popular,
+    ),
+  );
+
+  Widget _defaultLatestRail(BuildContext context) => MediaPosterRail(
+    title: context.l10n.latest,
+    leadingIcon: Broken.clock,
+    items: latest.map(ContentItem.fromManga).toList(growable: false),
+    onOpen: (index) => onOpen(latest[index]),
+    onSeeAll: () => _openSection(
+      context,
+      source: source,
+      id: 'latest',
+      title: context.l10n.latest,
+      initialItems: latest,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final all = combined;
@@ -1181,72 +1225,55 @@ class _ExtensionFeed extends StatelessWidget {
                     ),
                   ),
                 ),
+              // Lazy: a section only mounts — and therefore only starts its
+              // extension call — when it nears the viewport. The extension
+              // runtime serves one call at a time per source, so building all
+              // seven shelves at once queued seven network round-trips and the
+              // feed filled in one section per second, top to bottom, after
+              // the user had already scrolled past.
               SliverList(
-                delegate: SliverChildListDelegate.fixed(
-                  hasDeclaredSections
-                      ? List<Widget>.generate(sections.length, (index) {
-                          final section = sections[index];
-                          final rendered = _ExtensionLayoutSection(
-                            source: source,
-                            section: section,
-                            onSearch: onSearch,
-                            onOpen: onOpen,
-                          );
-                          if (!layoutEditorMode) return rendered;
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onLongPress: () =>
-                                _showSectionActions(context, index, section, sections.length),
-                            child: Stack(
-                              children: [
-                                rendered,
-                                Positioned(
-                                  right: 14,
-                                  top: 8,
-                                  child: IgnorePointer(
-                                    child: Tooltip(
-                                      message: context.l10n.watch_home_hold_to_edit,
-                                      child: const Icon(
-                                        Icons.edit_rounded,
-                                        size: 17,
-                                        color: Colors.white70,
-                                      ),
-                                    ),
-                                  ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    if (!hasDeclaredSections) {
+                      if (index == 0) return _defaultPopularRail(context);
+                      return _defaultLatestRail(context);
+                    }
+                    final section = sections[index];
+                    final rendered = _ExtensionLayoutSection(
+                      source: source,
+                      section: section,
+                      onSearch: onSearch,
+                      onOpen: onOpen,
+                    );
+                    if (!layoutEditorMode) return rendered;
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onLongPress: () =>
+                          _showSectionActions(context, index, section, sections.length),
+                      child: Stack(
+                        children: [
+                          rendered,
+                          Positioned(
+                            right: 14,
+                            top: 8,
+                            child: IgnorePointer(
+                              child: Tooltip(
+                                message: context.l10n.watch_home_hold_to_edit,
+                                child: const Icon(
+                                  Icons.edit_rounded,
+                                  size: 17,
+                                  color: Colors.white70,
                                 ),
-                              ],
-                            ),
-                          );
-                        })
-                      : [
-                          MediaPosterRail(
-                            title: context.l10n.popular,
-                            leadingIcon: Broken.flash,
-                            items: popular.map(ContentItem.fromManga).toList(growable: false),
-                            onOpen: (index) => onOpen(popular[index]),
-                            onSeeAll: () => _openSection(
-                              context,
-                              source: source,
-                              id: 'popular',
-                              title: context.l10n.popular,
-                              initialItems: popular,
-                            ),
-                          ),
-                          if (latest.isNotEmpty)
-                            MediaPosterRail(
-                              title: context.l10n.latest,
-                              leadingIcon: Broken.clock,
-                              items: latest.map(ContentItem.fromManga).toList(growable: false),
-                              onOpen: (index) => onOpen(latest[index]),
-                              onSeeAll: () => _openSection(
-                                context,
-                                source: source,
-                                id: 'latest',
-                                title: context.l10n.latest,
-                                initialItems: latest,
                               ),
                             ),
+                          ),
                         ],
+                      ),
+                    );
+                  },
+                  childCount: hasDeclaredSections
+                      ? sections.length
+                      : (latest.isNotEmpty ? 2 : 1),
                 ),
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 112)),
@@ -1464,6 +1491,48 @@ void _openSection(
   );
 }
 
+/// List id an extension expects for [section], including the month selector's
+/// prefix. The home screen and the section widget must agree on this: a
+/// mismatch makes them watch two providers, and therefore run two extension
+/// calls for the same shelf.
+String extensionSectionListId(UiSection section) {
+  final selector = section.monthSelector;
+  if (selector == null) return section.id;
+  final latest = DateTime(DateTime.now().year, DateTime.now().month - 1, 1);
+  final configured = selector.initialMonth;
+  final parsed = configured == null ? null : DateTime.tryParse('$configured-01');
+  final month = parsed != null && !parsed.isAfter(latest) ? parsed : latest;
+  return '${selector.listIdPrefix}'
+      '${month.year}-${month.month.toString().padLeft(2, '0')}';
+}
+
+/// Cache key of the page a section reads. Mirrors the provider switch in
+/// [_ExtensionLayoutSectionState].
+ExtensionPageCacheKey extensionSectionCacheKey(
+  Source source,
+  UiSection section, {
+  String? listId,
+}) {
+  return switch (section.params['dataSource'] ?? section.id) {
+    'popular' => ExtensionPageCacheKey.forSource(
+      source: source,
+      service: 'popular',
+      page: 1,
+    ),
+    'latest' => ExtensionPageCacheKey.forSource(
+      source: source,
+      service: 'latest',
+      page: 1,
+    ),
+    _ => ExtensionPageCacheKey.forSource(
+      source: source,
+      service: 'custom',
+      listId: listId ?? extensionSectionListId(section),
+      page: 1,
+    ),
+  };
+}
+
 class _ExtensionLayoutSection extends ConsumerStatefulWidget {
   final Source source;
   final UiSection section;
@@ -1481,9 +1550,16 @@ class _ExtensionLayoutSection extends ConsumerStatefulWidget {
   ConsumerState<_ExtensionLayoutSection> createState() => _ExtensionLayoutSectionState();
 }
 
-class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection> {
+class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection>
+    with AutomaticKeepAliveClientMixin {
   String? _selectedMonth;
   Object? _lastError;
+
+  /// Once a shelf has been built it stays alive: scrolling it out of view and
+  /// back must not restart its extension call or reset its month selector.
+  /// Laziness only decides *when* a shelf first loads.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
@@ -1539,6 +1615,12 @@ class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection
     if (selector == null) return widget.section.id;
     return '${selector.listIdPrefix}${_selectedMonth ?? _initialMonth()}';
   }
+
+  /// Cache key matching the provider this section watches. `peek` on it
+  /// returns the last page the extension served, without touching the
+  /// runtime.
+  ExtensionPageCacheKey get _pageCacheKey =>
+      extensionSectionCacheKey(widget.source, widget.section, listId: _listId);
 
   String get _title {
     final base = widget.section.title?.trim().isNotEmpty == true
@@ -1640,6 +1722,7 @@ class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final content = switch (widget.section.params['dataSource'] ?? widget.section.id) {
       'popular' => ref.watch(getPopularProvider(source: widget.source, page: 1)),
       'latest' => ref.watch(getLatestUpdatesProvider(source: widget.source, page: 1)),
@@ -1659,6 +1742,17 @@ class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection
       return _withMonthSelector(context, _buildSection(context, cachedItems));
     }
 
+    // The provider is resolving (fresh screen, or its keep-alive window
+    // expired). Paint the last page the extension returned instead of a
+    // skeleton: coming back from search or from another extension must show
+    // the same shelves, not a reload.
+    if (content.isLoading && content.hasValue == false) {
+      final peeked = extensionPageCache.peek(_pageCacheKey)?.list;
+      if (peeked != null && peeked.isNotEmpty) {
+        return _withMonthSelector(context, _buildSection(context, peeked));
+      }
+    }
+
     final error = content.hasError
         ? content.error
         : content.isLoading
@@ -1676,7 +1770,7 @@ class _ExtensionLayoutSectionState extends ConsumerState<_ExtensionLayoutSection
         : content.when(
             loading: () => _ExtensionLayoutSectionLoading(
               title: _title,
-              component: widget.section.component,
+              section: widget.section,
             ),
             error: (error, _) => _ExtensionLayoutSectionError(
               title: _title,
@@ -2215,15 +2309,57 @@ class _ExtensionChapterCardItem {
 
 class _ExtensionLayoutSectionLoading extends StatelessWidget {
   final String title;
-  final String component;
+  final UiSection section;
 
-  const _ExtensionLayoutSectionLoading({required this.title, required this.component});
+  const _ExtensionLayoutSectionLoading({required this.title, required this.section});
 
   @override
   Widget build(BuildContext context) {
-    final preview =
-        LayoutComponentRegistry.resolve(component)?.loadingPreview ??
-        LayoutComponentLoadingPreview.row;
+    final definition = LayoutComponentRegistry.resolve(section.component);
+    // Curated gallery components ship their own preview, but everything the
+    // generic renderer draws uses a placeholder built from the *same*
+    // geometry as the real widget. A section that arrives 40 px shorter than
+    // its skeleton shifts the whole feed under the finger.
+    if (definition == null || definition.galleryFamily == null) {
+      return switch (definition?.renderer) {
+        null => MediaPosterRailSkeleton(title: title),
+        LayoutComponentRenderer.spotlight => const MediaHeroSkeleton(),
+        LayoutComponentRenderer.banner => MediaBannerRailSkeleton(title: title),
+        LayoutComponentRenderer.ranked => MediaRankedRailSkeleton(title: title),
+        LayoutComponentRenderer.landscape =>
+          MediaLandscapeRailSkeleton(title: title),
+        LayoutComponentRenderer.grid => MediaGridSectionSkeleton(
+          title: title,
+          columns: section.columns,
+          rows: section.rows,
+          scrollDirection: section.scrollDirection,
+          cardStyle: section.cardStyle,
+          cardWidth: switch (section.params['cardWidth']) {
+            final num value => value.toDouble(),
+            final value => double.tryParse(value?.toString() ?? ''),
+          },
+          mainAxisSpacing: switch (section.params['mainAxisSpacing']) {
+            final num value => value.toDouble(),
+            final value => double.tryParse(value?.toString() ?? ''),
+          },
+          crossAxisSpacing: switch (section.params['crossAxisSpacing']) {
+            final num value => value.toDouble(),
+            final value => double.tryParse(value?.toString() ?? ''),
+          },
+        ),
+        LayoutComponentRenderer.collections => _ExtensionSkeletonSection(
+          titleWidth: title.length.clamp(86, 180).toDouble(),
+          child: const ExtensionCollectionCardShimmer(),
+        ),
+        LayoutComponentRenderer.posterRail ||
+        LayoutComponentRenderer.mangaFeaturedCard ||
+        LayoutComponentRenderer.mangaChapterCard ||
+        LayoutComponentRenderer.homeEpisodeCard ||
+        LayoutComponentRenderer.chapterCard => MediaPosterRailSkeleton(title: title),
+      };
+    }
+
+    final preview = definition.loadingPreview;
     final titleWidth = title.length.clamp(86, 180).toDouble();
 
     return switch (preview) {

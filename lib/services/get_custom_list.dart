@@ -22,7 +22,7 @@ Future<MPages?> getCustomList(
   final keepAlive = isLiveSearch ? null : ref.keepAlive();
   final cacheTimer = isLiveSearch
       ? null
-      : Timer(const Duration(minutes: 2), keepAlive!.close);
+      : Timer(extensionPageKeepAlive, keepAlive!.close);
   if (cacheTimer != null) ref.onDispose(cacheTimer.cancel);
 
   Future<MPages?> load() async {

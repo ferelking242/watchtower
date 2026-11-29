@@ -89,6 +89,54 @@ void main() {
       expect(loads, 5);
     });
 
+    test('keeps a page across a ten minute detour without reloading', () async {
+      var now = DateTime.utc(2026, 1, 1, 9);
+      final cache = ExtensionPageCache(clock: () => now);
+      var loads = 0;
+
+      await cache.getOrLoad(_key('source-a'), () async {
+        loads++;
+        return _pages('Home');
+      });
+      // User leaves for search and another extension, then comes back.
+      now = now.add(const Duration(minutes: 10));
+      final result = await cache.getOrLoad(
+        _key('source-a'),
+        () => throw StateError('a ten minute detour must not refetch'),
+      );
+      expect(result!.list.single.name, 'Home');
+      expect(loads, 1);
+    });
+
+    test('peek exposes the cached page without loading it', () async {
+      final cache = ExtensionPageCache();
+      final key = _key('source-a');
+      expect(cache.peek(key), isNull);
+
+      var loads = 0;
+      await cache.getOrLoad(key, () async {
+        loads++;
+        return _pages('Cached');
+      });
+      final peeked = cache.peek(key);
+      expect(peeked!.list.single.name, 'Cached');
+      expect(loads, 1);
+      // A peek must hand out a copy: the widget tree mutates list items.
+      peeked.list.single.name = 'Changed';
+      expect(cache.peek(key)!.list.single.name, 'Cached');
+    });
+
+    test('peek ignores an expired entry', () async {
+      var now = DateTime.utc(2026, 1, 1);
+      final cache = ExtensionPageCache(
+        ttl: const Duration(minutes: 1),
+        clock: () => now,
+      );
+      await cache.getOrLoad(_key('source-a'), () async => _pages('Old'));
+      now = now.add(const Duration(minutes: 2));
+      expect(cache.peek(_key('source-a')), isNull);
+    });
+
     test('invalidating a source prevents stale in-flight data being cached',
         () async {
       final cache = ExtensionPageCache();

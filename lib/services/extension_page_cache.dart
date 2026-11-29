@@ -55,9 +55,18 @@ String extensionSourceCacheKey(Source source) {
       '${source.baseUrl ?? ''}:${source.sourceCode ?? ''}';
 }
 
+/// How long a home-section provider stays alive after its last listener.
+/// Matched to [ExtensionPageCache.ttl]: data that is still cached must still
+/// be watched, otherwise the screen pays a dispose/rebuild round-trip on the
+/// way back from search.
+const extensionPageKeepAlive = Duration(minutes: 30);
+
 class ExtensionPageCache {
   ExtensionPageCache({
-    this.ttl = const Duration(minutes: 5),
+    // Long enough that a detour through search, another extension or the
+    // player never costs a refetch: the user comes back to the cards they
+    // left. A pull-to-refresh still invalidates explicitly.
+    this.ttl = const Duration(minutes: 30),
     this.maxEntries = 96,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now {
@@ -79,6 +88,19 @@ class ExtensionPageCache {
   final Map<ExtensionPageCacheKey, Future<MPages?>> _inFlight = {};
 
   int get length => _entries.length;
+
+  /// Cached page for [key], or null when absent or expired.
+  ///
+  /// Lets a section paint its real cards on the first frame while the
+  /// provider is still resolving, so returning to a screen never flashes a
+  /// skeleton over content the app already has.
+  MPages? peek(ExtensionPageCacheKey key) {
+    final cached = _entries.remove(key);
+    if (cached == null) return null;
+    if (!cached.expiresAt.isAfter(_clock())) return null;
+    _entries[key] = cached;
+    return _copyPages(cached.pages);
+  }
 
   Future<MPages?> getOrLoad(
     ExtensionPageCacheKey key,

@@ -20,7 +20,7 @@ Future<MPages?> getLatestUpdates(
   required int page,
 }) async {
   final keepAlive = ref.keepAlive();
-  final cacheTimer = Timer(const Duration(minutes: 2), keepAlive.close);
+  final cacheTimer = Timer(extensionPageKeepAlive, keepAlive.close);
   ref.onDispose(cacheTimer.cancel);
 
   final cacheKey = ExtensionPageCacheKey.forSource(
