@@ -132,6 +132,12 @@ Future<(List<Video>, bool, List<String>, Directory?)> getVideoList(
     final isLocalArchive =
         (epManga.isLocalArchive ?? false) &&
         epManga.source != "torrent";
+    // A linked entry is provider-backed (`isLocalArchive == false`) but its
+    // chapter still points at the downloaded file. Check `archivePath` on its
+    // own so linking a local series does not break playback.
+    final archivePath = (episode.archivePath ?? '').trim();
+    final hasArchiveFile =
+        archivePath.isNotEmpty && await File(archivePath).exists();
     // Without a resolvable title there is no download folder to look in; skip
     // the on-disk check rather than crashing on a null path.
     final mp4animePath = mangaDirectory == null
@@ -144,21 +150,24 @@ Future<(List<Video>, bool, List<String>, Directory?)> getVideoList(
 
     // ── Local file path — no extension call needed ────────────────────────
     if ((mp4animePath != null && await File(mp4animePath).exists()) ||
+        hasArchiveFile ||
         isLocalArchive) {
+      final resolvedLocalPath = hasArchiveFile
+          ? archivePath
+          : (isLocalArchive ? episode.archivePath : mp4animePath);
       AppLogger.log(
-        '[$epLabel] getVideoList LOCAL FILE  path=${isLocalArchive ? episode.archivePath : mp4animePath}',
+        '[$epLabel] getVideoList LOCAL FILE  path=$resolvedLocalPath',
         logLevel: LogLevel.debug,
         tag: LogTag.watch,
       );
-      final animeDir =
-          episode.archivePath != null && epManga.source == "local"
-          ? Directory(p.dirname(episode.archivePath!))
+      final animeDir = hasArchiveFile
+          ? Directory(p.dirname(archivePath))
           : null;
       final chapterDirectory = (await storageProvider.getMangaChapterDirectory(
         episode,
         mangaMainDirectory: animeDir ?? mangaDirectory,
       ))!;
-      final path = isLocalArchive ? episode.archivePath : mp4animePath;
+      final path = resolvedLocalPath;
       if (path == null) {
         AppLogger.log(
           '[$epLabel] getVideoList local archive has no resolvable path, '

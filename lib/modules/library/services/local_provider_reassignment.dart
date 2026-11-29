@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path/path.dart' as p;
+import 'package:watchtower/eval/model/m_chapter.dart';
 import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
@@ -89,10 +90,12 @@ List<Source> localReassignmentSources(ItemType itemType) {
 
 /// Links [manga] to [destination].
 ///
-/// The row keeps `isLocalArchive` because its chapters still point at files on
-/// disk, but its source, cover, description and provider link come from the
-/// extension. The series folder is moved under the destination extension's
-/// directory and every `archivePath`/download path is rewritten.
+/// The row becomes a normal provider-backed library entry: `isLocalArchive`
+/// is cleared so the grid, detail screen and updater treat it as the extension
+/// entry. Chapters and `Download` rows keep their `archivePath`/`filePath`, so
+/// the downloaded files stay readable locally. The series folder is moved
+/// under the destination extension's directory and every local path is
+/// rewritten.
 Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
   required WidgetRef ref,
   required Manga manga,
@@ -152,7 +155,7 @@ Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
       ..sourceId = destination.id
       ..lang = destination.lang
       ..itemType = destination.itemType
-      ..isLocalArchive = true
+      ..isLocalArchive = false
       ..customCoverFromTracker = null
       ..lastUpdate = now
       ..updatedAt = now
@@ -196,9 +199,64 @@ Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
         .mangaIdEqualTo(manga.id!)
         .findAll();
 
+    // Keep the provider chapter list, but reuse the local rows when they map to
+    // the same chapter number. That preserves `archivePath`, reading progress,
+    // bookmarks and the Download row while the entry becomes provider-backed.
+    final previewChapters = (preview.chapters?.isNotEmpty ?? false)
+        ? preview.chapters!
+        : (selected.chapters ?? const <MChapter>[]);
+    final providerByKey = <String, MChapter>{};
+    for (final previewChapter in previewChapters) {
+      final key = _chapterMatchKey(previewChapter.name, previewChapter.url);
+      if (key != null) providerByKey.putIfAbsent(key, () => previewChapter);
+    }
+
     await isar.writeTxn(() async {
       await isar.mangas.put(manga);
+      final matchedKeys = <String>{};
       for (final chapter in chapters) {
+        final key = _chapterMatchKey(chapter.name, chapter.url);
+        final providerChapter = key == null ? null : providerByKey[key];
+        if (providerChapter != null) {
+          matchedKeys.add(key!);
+          chapter
+            ..name =
+                _firstNonEmpty([providerChapter.name, chapter.name]) ??
+                chapter.name
+            ..url =
+                _firstNonEmpty([providerChapter.url, chapter.url]) ??
+                chapter.url
+            ..dateUpload =
+                _firstNonEmpty([
+                  providerChapter.dateUpload,
+                  chapter.dateUpload,
+                ]) ??
+                chapter.dateUpload
+            ..scanlator =
+                _firstNonEmpty([
+                  providerChapter.scanlator,
+                  chapter.scanlator,
+                ]) ??
+                chapter.scanlator
+            ..isFiller = providerChapter.isFiller ?? chapter.isFiller
+            ..thumbnailUrl = _firstNonEmpty([
+              providerChapter.thumbnailUrl,
+              chapter.thumbnailUrl,
+            ])
+            ..description = _firstNonEmpty([
+              providerChapter.description,
+              chapter.description,
+            ])
+            ..downloadSize = _firstNonEmpty([
+              providerChapter.downloadSize,
+              chapter.downloadSize,
+            ])
+            ..duration = _firstNonEmpty([
+              providerChapter.duration,
+              chapter.duration,
+            ])
+            ..updatedAt = now;
+        }
         if (moved && oldPrefix != null && newPrefix != null) {
           chapter.archivePath = _rewritePath(
             chapter.archivePath,
@@ -222,6 +280,26 @@ Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
         }
         if ((imageUrl ?? '').isNotEmpty) download.posterUrl = imageUrl;
         await isar.downloads.put(download);
+      }
+
+      for (final entry in providerByKey.entries) {
+        if (matchedKeys.contains(entry.key)) continue;
+        final providerChapter = entry.value;
+        final chapter = Chapter(
+          name: providerChapter.name ?? '',
+          url: providerChapter.url ?? '',
+          dateUpload: providerChapter.dateUpload ?? now.toString(),
+          scanlator: providerChapter.scanlator ?? '',
+          mangaId: manga.id!,
+          updatedAt: now,
+          isFiller: providerChapter.isFiller,
+          thumbnailUrl: providerChapter.thumbnailUrl,
+          description: providerChapter.description,
+          downloadSize: providerChapter.downloadSize,
+          duration: providerChapter.duration,
+        )..manga.value = manga;
+        await isar.chapters.put(chapter);
+        await chapter.manga.save();
       }
     });
 
@@ -324,6 +402,43 @@ String? _rewritePath(String? path, String oldPrefix, String newPrefix) {
 String _withSeparator(String path) => path.endsWith(Platform.pathSeparator)
     ? path
     : '$path${Platform.pathSeparator}';
+
+String? _chapterMatchKey(String? name, String? url) {
+  final text = (name ?? '').trim();
+  final number = _chapterNumber(text);
+  if (number != null) return 'n:$number';
+  final normalized = text
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+  if (normalized.isNotEmpty) return 's:$normalized';
+  final urlText = (url ?? '').trim();
+  if (urlText.isNotEmpty) {
+    final base = p
+        .basename(urlText)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim();
+    if (base.isNotEmpty) return 'u:$base';
+  }
+  return null;
+}
+
+String? _chapterNumber(String text) {
+  final seasonEpisode = RegExp(
+    r's\d+\s*e(\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (seasonEpisode != null) return seasonEpisode.group(1);
+  final named = RegExp(
+    r'(?:chapter|chapitre|episode|ep|ch)\s*\.?\s*(\d+(?:\.\d+)?)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (named != null) return named.group(1);
+  final decimal = RegExp(r'(\d+\.\d+)').firstMatch(text);
+  if (decimal != null) return decimal.group(1);
+  return RegExp(r'(\d+)').firstMatch(text)?.group(1);
+}
 
 String? _firstNonEmpty(List<String?> values) {
   for (final value in values) {

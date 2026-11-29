@@ -61,8 +61,9 @@ class Manga {
 
   /// True when the row has no real provider, only the local/archive fallback.
   ///
-  /// A downloaded series keeps `isLocalArchive` for its files, but its source
-  /// is restored from the sidecar so the UI credits the real extension.
+  /// A linked or imported series can keep local files in `chapter.archivePath`
+  /// while its `source` points at the real extension, so this is about the
+  /// provider identity rather than where the bytes live.
   bool get hasRealProvider =>
       (source ?? '').isNotEmpty &&
       source != 'local' &&

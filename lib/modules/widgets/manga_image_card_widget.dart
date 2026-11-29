@@ -454,6 +454,9 @@ Future<void> pushToMangaReaderDetail({
   // `customCoverImage` blob included — on the UI isolate. That is the
   // multi-second stall felt when opening a title.
   int? resolvedId = knownMangaId;
+  if (resolvedId == null && (mangaM?.id ?? 0) > 0) {
+    resolvedId = mangaM!.id;
+  }
 
   // Resolve a local-archive entry by name only when the caller did not hand us
   // an id; keep this off the fast path.

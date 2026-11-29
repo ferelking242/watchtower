@@ -311,6 +311,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
                   archiveId: randomManga.isLocalArchive ?? false
                       ? randomManga.id
                       : null,
+                  knownMangaId: randomManga.id,
                   context: context,
                   lang: randomManga.lang!,
                   mangaM: randomManga,

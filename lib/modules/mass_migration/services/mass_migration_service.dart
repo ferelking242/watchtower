@@ -15,6 +15,8 @@ import 'package:watchtower/modules/mass_migration/models/mass_migration_models.d
 import 'package:watchtower/modules/manga/detail/providers/isar_providers.dart';
 import 'package:watchtower/modules/more/settings/sync/providers/sync_providers.dart';
 import 'package:watchtower/services/get_detail.dart';
+import 'package:watchtower/services/get_latest_updates.dart';
+import 'package:watchtower/services/get_popular.dart';
 import 'package:watchtower/services/search_.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 
@@ -267,7 +269,72 @@ Future<MassMigrationSearchResult> findBestMassMigrationMatch({
     );
   }
 
+  // Some extension search endpoints miss titles that are present in their
+  // catalogue. Fall back to the popular/latest feeds before declaring "No
+  // match found".
+  final catalogCandidates = await _catalogCandidates(ref, destinationSource);
+  if (catalogCandidates.isNotEmpty) {
+    _selectBestCandidate(
+      manga: manga,
+      queries: queries,
+      candidates: catalogCandidates,
+    );
+    final shortlist = catalogCandidates
+        .where(
+          (candidate) =>
+              _scoreCandidate(
+                manga: manga,
+                queries: queries,
+                candidate: candidate,
+              ) >=
+              55,
+        )
+        .take(5)
+        .toList();
+    if (shortlist.isNotEmpty) {
+      return MassMigrationSearchResult(
+        queries: queries,
+        usedQuery: queries.isEmpty ? null : queries.first,
+        candidates: shortlist,
+        selected: shortlist.first,
+      );
+    }
+  }
+
   return MassMigrationSearchResult(queries: queries, candidates: const []);
+}
+
+Future<List<MManga>> _catalogCandidates(
+  WidgetRef ref,
+  Source source,
+) async {
+  final seenLinks = <String>{};
+  final result = <MManga>[];
+
+  void add(List<MManga>? items) {
+    for (final item in items ?? const <MManga>[]) {
+      final link = (item.link ?? '').trim();
+      if (link.isEmpty || !seenLinks.add(link)) continue;
+      result.add(item);
+    }
+  }
+
+  for (final page in const [1, 2, 3]) {
+    try {
+      final popular = await ref.read(
+        getPopularProvider(source: source, page: page).future,
+      );
+      add(popular?.list);
+    } catch (_) {}
+    try {
+      final latest = await ref.read(
+        getLatestUpdatesProvider(source: source, page: page).future,
+      );
+      add(latest?.list);
+    } catch (_) {}
+    if (result.length >= 150) break;
+  }
+  return result;
 }
 
 Future<MassMigrationResolvedItem> resolveMassMigrationItem({
@@ -361,33 +428,100 @@ MassMigrationResolvedItem _buildErroredResolvedItem({
 
 List<String> buildMassMigrationQueries(Manga manga) {
   final queries = <String>{};
-
-  void addQuery(String? value) {
-    final cleaned = value?.trim();
-    if (cleaned == null || cleaned.isEmpty) return;
-    queries.add(cleaned);
-  }
-
-  addQuery(manga.name);
+  _addQuery(queries, manga.name);
   for (final track
       in isar.tracks.where().mangaIdEqualTo(manga.id).findAllSync()) {
-    addQuery(track.title);
+    _addQuery(queries, track.title);
   }
-
-  final name = manga.name?.trim();
-  if (name != null && name.isNotEmpty) {
-    addQuery(name.split(RegExp(r'\s*[:\-|/]\s*')).first);
-    final beforeParenthesis = name.split('(').first.trim();
-    if (beforeParenthesis.isNotEmpty && beforeParenthesis != name) {
-      addQuery(beforeParenthesis);
-    }
-    final matches = RegExp(r'\(([^)]+)\)').allMatches(name);
-    for (final match in matches) {
-      addQuery(match.group(1));
-    }
-  }
-
+  queries.addAll(buildMassMigrationQueriesForTitle(manga.name));
   return queries.toList();
+}
+
+/// Search variants for one title, independent of Isar so it can be tested.
+List<String> buildMassMigrationQueriesForTitle(String? title) {
+  final queries = <String>{};
+  final rawName = title?.trim();
+  if (rawName != null && rawName.isNotEmpty) {
+    // Split before underscores are turned into spaces: a folder like
+    // "Monster Musume_ Everyday Life..." still needs the short "Monster Musume"
+    // query.
+    for (final part in rawName.split(RegExp(r'\s*[:\-|/–—_]\s*'))) {
+      _addQuery(queries, part);
+      _addQuery(queries, part, removeApostrophes: true);
+    }
+  }
+
+  final name = _cleanSearchTitle(title);
+  if (name.isEmpty) return queries.toList();
+
+  // Extension searches are often literal. Add the punctuation variants a
+  // provider is likely to store, instead of sending the raw folder name.
+  _addQuery(queries, name);
+  _addQuery(queries, name, removeApostrophes: true);
+  _addQuery(queries, name, stripTrailingPunctuation: true);
+  _addQuery(
+    queries,
+    name,
+    removeApostrophes: true,
+    stripTrailingPunctuation: true,
+  );
+  _addQuery(queries, name.toLowerCase());
+  final punctuationSpaced = name
+      .replaceAll(RegExp(r'''[!?.,;:'"’`()\[\]{}]'''), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  _addQuery(queries, punctuationSpaced);
+
+  for (final part in name.split(RegExp(r'\s*[:\-|/–—_]\s*'))) {
+    _addQuery(queries, part);
+    _addQuery(queries, part, removeApostrophes: true);
+  }
+  final beforeParenthesis = name.split('(').first.trim();
+  if (beforeParenthesis.isNotEmpty && beforeParenthesis != name) {
+    _addQuery(queries, beforeParenthesis);
+  }
+  final matches = RegExp(r'\(([^)]+)\)').allMatches(name);
+  for (final match in matches) {
+    _addQuery(queries, match.group(1));
+  }
+
+  // Long provider titles are frequently shortened in search indexes. Try
+  // progressively shorter prefixes only after the full title failed.
+  final words = name.split(' ').where((word) => word.isNotEmpty).toList();
+  for (final count in const [8, 6, 4, 3]) {
+    if (words.length <= count) continue;
+    final prefix = words.take(count).join(' ');
+    _addQuery(queries, prefix);
+    _addQuery(queries, prefix, removeApostrophes: true);
+  }
+  return queries.toList();
+}
+
+void _addQuery(
+  Set<String> queries,
+  String? value, {
+  bool removeApostrophes = false,
+  bool stripTrailingPunctuation = false,
+}) {
+  var cleaned = _cleanSearchTitle(value);
+  if (removeApostrophes) {
+    cleaned = cleaned.replaceAll(RegExp(r"['’`]"), '');
+  }
+  if (stripTrailingPunctuation) {
+    cleaned = cleaned.replaceAll(RegExp(r'[!?.,;:]+$'), '').trim();
+  }
+  if (cleaned.isEmpty) return;
+  queries.add(cleaned);
+}
+
+String _cleanSearchTitle(String? value) {
+  return value
+          ?.replaceAll('_', ' ')
+          .replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '')
+          .replaceAll(RegExp(r'[\r\n\t]+'), ' ')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim() ??
+      '';
 }
 
 String? extractMigrationChapterNumber(String chapterName) {

@@ -445,6 +445,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
     pushToMangaReaderDetail(
       ref: ref,
       archiveId: randomManga.isLocalArchive ?? false ? randomManga.id : null,
+      knownMangaId: randomManga.id,
       context: context,
       lang: randomManga.lang!,
       mangaM: randomManga,

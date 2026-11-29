@@ -19,6 +19,7 @@ class FileCache {
   final _ramCache = <String, LocalFileCache>{};
   final _accessOrder = <String>[];
   bool _ramLoaded = false;
+  bool _pathIndexAvailable = true;
 
   FileCache(this._isar);
 
@@ -61,10 +62,26 @@ class FileCache {
     await ensureLoaded();
     final loaded = _ramCache[key];
     if (loaded != null) return loaded;
-    final row = await _isar.localFileCaches
-        .where()
-        .filePathEqualTo(path)
-        .findFirst();
+    LocalFileCache? row;
+    if (_pathIndexAvailable) {
+      try {
+        row = await _isar.localFileCaches
+            .where()
+            .filePathEqualTo(path)
+            .findFirst();
+      } on IsarError {
+        // A database migrated from an older schema may not have the index yet.
+        // The scan must keep going, so switch to a filter scan for the rest of
+        // the session instead of failing with `Index could not be found`.
+        _pathIndexAvailable = false;
+      }
+    }
+    if (!_pathIndexAvailable) {
+      row = await _isar.localFileCaches
+          .filter()
+          .filePathEqualTo(path, caseSensitive: false)
+          .findFirst();
+    }
     if (row != null) _putRam(row.filePath, row);
     return row;
   }

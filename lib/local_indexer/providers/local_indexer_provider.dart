@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
@@ -14,6 +13,7 @@ import 'package:watchtower/local_indexer/notifications/local_indexer_notificatio
 import 'package:watchtower/local_indexer/search/search_engine.dart';
 import 'package:watchtower/local_indexer/search/search_result.dart';
 import 'package:watchtower/main.dart' show isar;
+import 'package:watchtower/utils/log/logger.dart';
 
 part 'local_indexer_provider.g.dart';
 
@@ -155,6 +155,11 @@ class LocalIndexerScan extends _$LocalIndexerScan {
     if (state.isBusy) return;
     final notifications = LocalIndexerNotificationService.instance;
     final engine = ref.read(localIndexerEngineProvider);
+    AppLogger.log(
+      'Smart Library scan START  mode=${mode.name}  roots=${roots.length}',
+      logLevel: LogLevel.info,
+      tag: LogTag.maintenance,
+    );
 
     state = const SmartLibraryScanState(phase: SmartLibraryScanPhase.discovering);
     await notifications.start(mode, locale);
@@ -227,7 +232,23 @@ class LocalIndexerScan extends _$LocalIndexerScan {
         resolved: summary?.resolved ?? 0,
         unmatched: summary?.unmatched ?? 0,
       );
-    } catch (error) {
+      AppLogger.log(
+        'Smart Library scan DONE  mode=${mode.name}  '
+        'discovered=${stats?.discovered ?? state.discovered}  '
+        'analyzed=${stats?.analyzed ?? state.processed}  '
+        'resolved=${summary?.resolved ?? 0}  '
+        'unmatched=${summary?.unmatched ?? 0}',
+        logLevel: LogLevel.info,
+        tag: LogTag.maintenance,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.log(
+        'Smart Library scan FAILED  mode=${mode.name}: $error',
+        logLevel: LogLevel.error,
+        tag: LogTag.maintenance,
+        error: error,
+        stackTrace: stackTrace,
+      );
       state = state.copyWith(
         phase: SmartLibraryScanPhase.error,
         error: '$error',
@@ -292,8 +313,14 @@ class LocalIndexerScan extends _$LocalIndexerScan {
       );
       ref.invalidate(localWorksProvider);
       return summary;
-    } catch (error) {
-      debugPrint('[LocalIndexerScan] metadata enrichment failed: $error');
+    } catch (error, stackTrace) {
+      AppLogger.log(
+        'Smart Library metadata enrichment FAILED: $error',
+        logLevel: LogLevel.error,
+        tag: LogTag.maintenance,
+        error: error,
+        stackTrace: stackTrace,
+      );
       return null;
     }
   }

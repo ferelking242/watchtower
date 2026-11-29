@@ -159,11 +159,11 @@ Future<int> addDownloadedToLibrary({
     if (path != null && path.isNotEmpty) tracked.add(p.normalize(path));
   }
 
-  // Imported series keep `isLocalArchive` for their files even after the
-  // sidecar restores the real extension as `source`.
-  final existing = (await isar.mangas.where().findAll())
-      .where((m) => m.isLocalArchive == true)
-      .toList();
+  // Include provider-backed rows too: a local series linked to an extension
+  // now has `isLocalArchive == false` but still owns its folder on disk. It
+  // must be in this map or the next import run would create a second local row
+  // for the same folder.
+  final existing = await isar.mangas.where().findAll();
   final existingByLink = {
     for (final m in existing)
       if ((m.link ?? '').trim().isNotEmpty) p.normalize(m.link!): m,
@@ -729,6 +729,28 @@ Future<_FoundFile?> _locateChapterFile(
   StorageProvider? storage,
 }) async {
   final provider = storage ?? StorageProvider();
+  // A linked provider row can still point at the exact file/folder it kept on
+  // disk. Trust that first: the folder was moved and its path rewritten, so it
+  // is more reliable than rebuilding the name/source directory.
+  final archivedPath = (chapter.archivePath ?? '').trim();
+  if (archivedPath.isNotEmpty) {
+    final type = FileSystemEntity.typeSync(archivedPath);
+    if (type == FileSystemEntityType.file) {
+      final size = (await File(archivedPath).length() / 1024).ceil();
+      return _FoundFile(archivedPath, size, Directory(p.dirname(archivedPath)));
+    }
+    if (type == FileSystemEntityType.directory) {
+      final count = await _countImages(Directory(archivedPath));
+      if (count > 0) {
+        return _FoundFile(
+          archivedPath,
+          count,
+          Directory(p.dirname(archivedPath)),
+        );
+      }
+    }
+  }
+
   Directory? mangaDir;
   final localPath = (manga.link ?? '').trim();
   if (manga.isLocalArchive == true && localPath.isNotEmpty) {

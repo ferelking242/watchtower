@@ -127,9 +127,11 @@ class LocalRenameService {
       ..rawFilename = plan.targetName;
     await isar.writeTxn(() async {
       await isar.localIndexedItems.put(updated);
+      // Filter, not an index lookup: a database migrated from an older schema
+      // may not have the unique `filePath` index yet.
       final cache = await isar.localFileCaches
-          .where()
-          .filePathEqualTo(originalPath)
+          .filter()
+          .filePathEqualTo(originalPath, caseSensitive: false)
           .findFirst();
       if (cache != null) {
         cache.filePath = plan.targetPath;
