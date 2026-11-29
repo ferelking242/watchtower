@@ -123,15 +123,15 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                               // Null-safe: `isLocalArchive` is nullable and the
                               // old `!` crashed the whole grid with a null-check
                               // error as soon as one local entry lacked the flag.
-                              headers: (entry.isLocalArchive ?? false)
-                                  ? null
-                                  : ref.watch(
+                              headers: entry.hasRealProvider
+                                  ? ref.watch(
                                       headersProvider(
                                         source: entry.source!,
                                         lang: entry.lang!,
                                         sourceId: entry.sourceId,
                                       ),
-                                    ),
+                                    )
+                                  : null,
                             ),
                       onTap: () async {
                         final selecting =
@@ -185,7 +185,8 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (widget.localSource && isLocalArchive)
+                                      if (widget.localSource &&
+                                          !entry.hasRealProvider)
                                         Container(
                                           decoration: BoxDecoration(
                                             borderRadius:

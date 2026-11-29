@@ -218,7 +218,7 @@ class LibraryListViewWidget extends ConsumerWidget {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      if (localSource && isLocalArchive)
+                                      if (localSource && !entry.hasRealProvider)
                                         Container(
                                           decoration: BoxDecoration(
                                             borderRadius:

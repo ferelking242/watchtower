@@ -1228,6 +1228,8 @@ class _VideoListTileState extends State<_VideoListTile> {
 }
 
 
+final _seriesMetadataWritesInFlight = <int>{};
+
 /// Remembers the original extension and cover next to the downloaded files.
 ///
 /// The local import path cannot recover them from a folder once the app is
@@ -1237,9 +1239,14 @@ void _rememberSeriesMetadata(Chapter chapter) {
   final manga = chapter.manga.value;
   if (manga == null) return;
   var changed = false;
-  if ((manga.imageUrl ?? '').isEmpty &&
-      (chapter.thumbnailUrl ?? '').isNotEmpty) {
-    manga.imageUrl = chapter.thumbnailUrl;
+  final poster = chapter.id == null
+      ? null
+      : isar.downloads.getSync(chapter.id!)?.posterUrl;
+  final cover = (chapter.thumbnailUrl ?? '').trim().isNotEmpty
+      ? chapter.thumbnailUrl
+      : ((poster ?? '').trim().isNotEmpty ? poster : null);
+  if ((manga.imageUrl ?? '').isEmpty && (cover ?? '').isNotEmpty) {
+    manga.imageUrl = cover;
     changed = true;
   }
   if (changed) {
@@ -1247,7 +1254,21 @@ void _rememberSeriesMetadata(Chapter chapter) {
       isar.writeTxnSync(() => isar.mangas.putSync(manga));
     } catch (_) {}
   }
-  unawaited(writeSeriesMetadata(manga));
+  // This embeds the poster bytes in the sidecar, so a later local import has
+  // the real cover even when the extension CDN URL has expired. A batch queue
+  // would otherwise fetch the same series cover once per chapter.
+  final mangaId = manga.id;
+  if (mangaId == null) {
+    unawaited(writeSeriesMetadata(manga, fallbackCoverUrl: poster));
+    return;
+  }
+  if (!_seriesMetadataWritesInFlight.add(mangaId)) return;
+  unawaited(
+    writeSeriesMetadata(
+      manga,
+      fallbackCoverUrl: poster,
+    ).whenComplete(() => _seriesMetadataWritesInFlight.remove(mangaId)),
+  );
 }
 
 /// Persist the download row and its IsarLink in the same transaction.
@@ -2326,6 +2347,9 @@ Future<void> downloadChapter(
             // Notification d'achèvement : on ne fait pas planter la fin du
             // téléchargement pour une entrée mal désérialisée.
           }
+          // Retry the sidecar now that the file exists: the queue-time write
+          // may have failed before the poster could be fetched.
+          _rememberSeriesMetadata(chapter);
           if (progress.itemType == ItemType.anime) {
             // Cache the episode's comments next to the file: the comment tab
             // fetches through the extension runtime, which needs the network,

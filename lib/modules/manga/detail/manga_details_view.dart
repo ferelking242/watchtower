@@ -299,6 +299,7 @@ class _MangaDetailsViewState extends ConsumerState<MangaDetailsView> {
   Widget build(BuildContext context) {
     final l10n = l10nLocalizations(context)!;
     bool? isLocalArchive = widget.manga.isLocalArchive ?? false;
+    final showProvider = !isLocalArchive || widget.manga.hasRealProvider;
     return Scaffold(
       floatingActionButton: Consumer(
         builder: (context, ref, child) {
@@ -413,9 +414,9 @@ class _MangaDetailsViewState extends ConsumerState<MangaDetailsView> {
                   )
                 else ...[
                   Text(getMangaStatusName(widget.manga.status, context)),
-                  if (!isLocalArchive) const Text(' • '),
-                  if (!isLocalArchive) Text(widget.manga.source!),
-                  if (!isLocalArchive && widget.manga.lang != null) ...[
+                  if (showProvider) const Text(' • '),
+                  if (showProvider) Text(widget.manga.source!),
+                  if (showProvider && widget.manga.lang != null) ...[
                     const SizedBox(width: 4),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -452,7 +453,7 @@ class _MangaDetailsViewState extends ConsumerState<MangaDetailsView> {
                       ),
                     ),
                   ],
-                  if (!isLocalArchive && !widget.sourceExist)
+                  if (showProvider && !widget.sourceExist)
                     const Padding(
                       padding: EdgeInsets.all(3),
                       child: Icon(

@@ -1,5 +1,6 @@
 import 'dart:io'
     if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
+import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
 import 'package:isar_community/isar.dart';
@@ -15,6 +16,7 @@ import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
 import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:watchtower/services/download_series_metadata.dart';
+import 'package:watchtower/services/video_cover_extractor.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 
 typedef MaintenanceProgress = void Function(int done, int total);
@@ -157,10 +159,14 @@ Future<int> addDownloadedToLibrary({
     if (path != null && path.isNotEmpty) tracked.add(p.normalize(path));
   }
 
-  final existing = await isar.mangas.filter().sourceEqualTo('local').findAll();
-  final existingLinks = {
+  // Imported series keep `isLocalArchive` for their files even after the
+  // sidecar restores the real extension as `source`.
+  final existing = (await isar.mangas.where().findAll())
+      .where((m) => m.isLocalArchive == true)
+      .toList();
+  final existingByLink = {
     for (final m in existing)
-      if ((m.link ?? '').trim().isNotEmpty) p.normalize(m.link!),
+      if ((m.link ?? '').trim().isNotEmpty) p.normalize(m.link!): m,
   };
 
   final folders = await _collectSeriesFolders(root);
@@ -173,7 +179,13 @@ Future<int> addDownloadedToLibrary({
     onProgress?.call(processed, total);
 
     final folderPath = p.normalize(folder.path);
-    if (existingLinks.contains(folderPath)) continue;
+    final alreadyImported = existingByLink[folderPath];
+    if (alreadyImported != null) {
+      // The series is already in the library: repair its cover/origin instead
+      // of leaving the old white card behind.
+      await _repairLocalSeries(alreadyImported, folderPath);
+      continue;
+    }
     // A Download row already points inside this folder: the original source
     // entry exists (or was promoted above), so a local duplicate would only
     // split the series in two.
@@ -213,6 +225,12 @@ Future<int> addDownloadedToLibrary({
     if ((manga.imageUrl ?? '').isEmpty) {
       manga.imageUrl = await _posterForFolder(folderPath);
     }
+    final coverBytes = await _seriesCoverBytes(
+      manga,
+      folderPath: folderPath,
+      metadata: metadata,
+    );
+    if (coverBytes != null) manga.customCoverImage = coverBytes;
 
     try {
       final chapters = <Chapter>[];
@@ -249,9 +267,13 @@ Future<int> addDownloadedToLibrary({
         await isar.chapters.putAll(chapters);
       });
       added++;
-      if (!await File(p.join(folderPath, kSeriesMetadataFile)).exists()) {
-        await writeSeriesMetadata(manga, folderPath: folderPath);
-      }
+      // Always rewrite: an older sidecar only had the remote URL, and this
+      // pass adds the embedded cover bytes plus the full origin metadata.
+      await writeSeriesMetadata(
+        manga,
+        folderPath: folderPath,
+        coverBytes: coverBytes,
+      );
     } catch (_) {}
   }
   return added;
@@ -431,19 +453,49 @@ Future<CoverRefreshResult> refreshLibraryCovers({
       onProgress?.call(done, total);
       continue;
     }
-    if ((manga.imageUrl ?? '').trim().isEmpty) {
-      final folder = manga.isLocalArchive == true ? manga.link : null;
-      var poster = '';
-      if (folder != null && folder.isNotEmpty) {
-        poster =
-            (await readSeriesMetadata(folder))?.imageUrl ??
-            await _posterForFolder(folder);
-      } else {
-        poster = await _posterFromDownloads(manga.id!);
+    final folder = manga.isLocalArchive == true ? manga.link : null;
+    if (folder != null && folder.isNotEmpty) {
+      final hadCover =
+          manga.customCoverImage != null && manga.customCoverImage!.isNotEmpty;
+      final metadata = await readSeriesMetadata(folder);
+      if (metadata != null) metadata.applyTo(manga, keepLink: true);
+      if ((manga.imageUrl ?? '').trim().isEmpty) {
+        final poster = (metadata?.imageUrl ?? '').trim().isNotEmpty
+            ? metadata!.imageUrl!.trim()
+            : await _posterForFolder(folder);
+        if (poster.isNotEmpty) {
+          manga.imageUrl = poster;
+          restored++;
+        }
       }
-      if (poster.isNotEmpty) {
-        manga.imageUrl = poster;
-        restored++;
+      final bytes = await _seriesCoverBytes(
+        manga,
+        folderPath: folder,
+        metadata: metadata,
+      );
+      if (bytes != null) {
+        manga.customCoverImage = bytes;
+        if (!hadCover) restored++;
+      }
+      await writeSeriesMetadata(manga, folderPath: folder, coverBytes: bytes);
+    } else {
+      var poster = '';
+      if ((manga.imageUrl ?? '').trim().isEmpty) {
+        poster = await _posterFromDownloads(manga.id!);
+        if (poster.isNotEmpty) {
+          manga.imageUrl = poster;
+          restored++;
+        }
+      }
+      // Only fill from a download row when the entry had no cover at all;
+      // fetching bytes for every remote entry would turn a refresh into a
+      // full-library download.
+      if (poster.isNotEmpty && (manga.customCoverImage ?? const []).isEmpty) {
+        final bytes = await _seriesCoverBytes(manga, fallbackUrl: poster);
+        if (bytes != null) {
+          manga.customCoverImage = bytes;
+          restored++;
+        }
       }
     }
     manga.updatedAt = DateTime.now().millisecondsSinceEpoch;
@@ -464,6 +516,120 @@ Future<CoverRefreshResult> refreshLibraryCovers({
     ..clear()
     ..clearLiveImages();
   return CoverRefreshResult(total: total, restored: restored);
+}
+
+/// Cover bytes for a series: stored cover, sidecar cover, then cache/network.
+Future<Uint8List?> _seriesCoverBytes(
+  Manga manga, {
+  String? folderPath,
+  String? fallbackUrl,
+  SeriesMetadata? metadata,
+}) async {
+  final local = manga.customCoverImage;
+  if (local != null && local.isNotEmpty) {
+    return local is Uint8List ? local : Uint8List.fromList(local);
+  }
+  final meta =
+      metadata ??
+      (folderPath != null && folderPath.isNotEmpty
+          ? await readSeriesMetadata(folderPath)
+          : null);
+  final sidecarCover = meta?.coverBytes;
+  if (sidecarCover != null && sidecarCover.isNotEmpty) return sidecarCover;
+
+  final urls = <String>{
+    if ((manga.imageUrl ?? '').trim().isNotEmpty) manga.imageUrl!.trim(),
+    if ((meta?.imageUrl ?? '').trim().isNotEmpty) meta!.imageUrl!.trim(),
+    if ((fallbackUrl ?? '').trim().isNotEmpty) fallbackUrl!.trim(),
+  };
+  for (final url in urls) {
+    final bytes = await loadSeriesCoverBytes(
+      url,
+      source: meta?.hasOrigin == true ? meta!.source : manga.source,
+      lang: meta?.lang ?? manga.lang,
+      sourceId: meta?.sourceId ?? manga.sourceId,
+    );
+    if (bytes != null) return bytes;
+  }
+  if (folderPath != null && folderPath.isNotEmpty) {
+    final video = await _firstVideoFile(folderPath);
+    if (video != null) {
+      final frame = await extractVideoCover(video.path);
+      if (frame != null) return frame;
+    }
+    // A manga folder has no poster of its own; use its first page so the card
+    // is never blank. A root-level `cover.jpg` wins because it is listed first.
+    final image = await _firstImageFile(folderPath);
+    if (image != null) return _readCoverImage(image);
+  }
+  return null;
+}
+
+Future<Uint8List?> _readCoverImage(File file) async {
+  try {
+    final length = await file.length();
+    if (length < 32 || length > 5 * 1024 * 1024) return null;
+    return await file.readAsBytes();
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<File?> _firstImageFile(String folderPath) async {
+  final folder = Directory(folderPath);
+  try {
+    final direct =
+        (await folder.list(followLinks: false).toList())
+            .whereType<File>()
+            .where((f) => _isImagePath(f.path))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    if (direct.isNotEmpty) return direct.first;
+  } catch (_) {}
+  for (final chapter in await _imageChapterDirs(folder)) {
+    try {
+      final images =
+          (await chapter.list(followLinks: false).toList())
+              .whereType<File>()
+              .where((f) => _isImagePath(f.path))
+              .toList()
+            ..sort((a, b) => a.path.compareTo(b.path));
+      if (images.isNotEmpty) return images.first;
+    } catch (_) {}
+  }
+  return null;
+}
+
+Future<File?> _firstVideoFile(String folderPath) async {
+  final files = await _seriesFiles(Directory(folderPath));
+  for (final file in files) {
+    if (DiscoveryStage.videoExtensions.contains(
+      p.extension(file.path).toLowerCase(),
+    )) {
+      return file;
+    }
+  }
+  return null;
+}
+
+/// Repairs an already-imported local series from its sidecar, including the
+/// real extension origin and the embedded cover bytes.
+Future<void> _repairLocalSeries(Manga manga, String folderPath) async {
+  final metadata = await readSeriesMetadata(folderPath);
+  if (metadata != null) metadata.applyTo(manga, keepLink: true);
+  if ((manga.imageUrl ?? '').trim().isEmpty) {
+    final poster = await _posterForFolder(folderPath);
+    if (poster.isNotEmpty) manga.imageUrl = poster;
+  }
+  final bytes = await _seriesCoverBytes(
+    manga,
+    folderPath: folderPath,
+    metadata: metadata,
+  );
+  if (bytes != null) manga.customCoverImage = bytes;
+  manga.updatedAt = DateTime.now().millisecondsSinceEpoch;
+  await isar.writeTxn(() => isar.mangas.put(manga));
+  await writeSeriesMetadata(manga, folderPath: folderPath, coverBytes: bytes);
 }
 
 Future<String> _posterFromDownloads(int mangaId) async {
@@ -654,10 +820,19 @@ Future<void> _repairSeries(
         (download.posterUrl ?? '').isNotEmpty) {
       manga.imageUrl = download.posterUrl;
     }
+    final bytes = await _seriesCoverBytes(
+      manga,
+      folderPath: seriesDir.path,
+      fallbackUrl: download.posterUrl,
+      metadata: metadata,
+    );
+    if (bytes != null) manga.customCoverImage = bytes;
     await isar.writeTxn(() => isar.mangas.put(manga));
-    if (!await File(p.join(seriesDir.path, kSeriesMetadataFile)).exists()) {
-      await writeSeriesMetadata(manga, folderPath: seriesDir.path);
-    }
+    await writeSeriesMetadata(
+      manga,
+      folderPath: seriesDir.path,
+      coverBytes: bytes,
+    );
     return;
   }
   if ((manga.imageUrl ?? '').isEmpty && (download.posterUrl ?? '').isNotEmpty) {
@@ -677,8 +852,14 @@ Future<void> _setCoverAndMetadata(
   String? folderPath,
 }) async {
   manga.imageUrl = cover;
+  final bytes = await _seriesCoverBytes(
+    manga,
+    folderPath: folderPath,
+    fallbackUrl: cover,
+  );
+  if (bytes != null) manga.customCoverImage = bytes;
   await isar.writeTxn(() => isar.mangas.put(manga));
-  await writeSeriesMetadata(manga, folderPath: folderPath);
+  await writeSeriesMetadata(manga, folderPath: folderPath, coverBytes: bytes);
 }
 
 /// Creates rows for chapters whose file exists but that have no completed row,

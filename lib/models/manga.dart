@@ -59,6 +59,16 @@ class Manga {
   @Backlink(to: "manga")
   final chapters = IsarLinks<Chapter>();
 
+  /// True when the row has no real provider, only the local/archive fallback.
+  ///
+  /// A downloaded series keeps `isLocalArchive` for its files, but its source
+  /// is restored from the sidecar so the UI credits the real extension.
+  bool get hasRealProvider =>
+      (source ?? '').isNotEmpty &&
+      source != 'local' &&
+      source != 'archive' &&
+      source != 'autre';
+
   Manga({
     this.id = Isar.autoIncrement,
     required this.source,
