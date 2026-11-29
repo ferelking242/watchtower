@@ -324,6 +324,36 @@ jobs:
           cp .github/web_stubs/desktop_webview_window.dart \
              web_stubs/desktop_webview_window/lib/desktop_webview_window.dart
 
+      # The restored stub types `stream.log` as `Stream<List<int>>`, but the
+      # player reads media_kit's real PlayerLog fields (level/prefix/text) off
+      # every mpv log line, so dart2js failed on members that do not exist.
+      - name: Patch media_kit web stub log stream
+        run: |
+          python3 << 'PYEOF'
+          from pathlib import Path
+
+          stub = Path('web_stubs/media_kit/lib/media_kit.dart')
+          text = stub.read_text(encoding='utf-8')
+          old = 'final Stream<List<int>> log = const Stream.empty();'
+          new = 'final Stream<PlayerLog> log = const Stream.empty();'
+          if old not in text:
+              raise SystemExit('media_kit stub changed: log stream not found')
+          text = text.replace(old, new, 1)
+          if 'class PlayerLog' not in text:
+              text += '''
+          /// Stand-in for media_kit's PlayerLog: the player reads these three
+          /// fields on every log line, so the web stub has to expose them.
+          class PlayerLog {
+            const PlayerLog({this.prefix = '', this.level = '', this.text = ''});
+            final String prefix;
+            final String level;
+            final String text;
+          }
+          '''
+          stub.write_text(text, encoding='utf-8')
+          print('patched media_kit web stub log stream')
+          PYEOF
+
       - name: Stub native-only Dart pub-cache files
         run: |
           python3 << 'PYEOF'
