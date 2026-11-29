@@ -128,6 +128,14 @@ String? _nonEmptyImageUrl(String? value) {
 enum ContentCardVariant { poster, landscape, ranked, tag }
 
 /// The shared poster card used by Films, Séries, AniList and extensions.
+/// Shape of a wide catalogue cell's cover.
+///
+/// Landscape, and close to the covers extension sources actually serve: MissAV
+/// ships 330x248 (1.33) and 330x222 (1.49). A 16:9 box would pillarbox those,
+/// so the image would sit in a band of empty margins instead of filling the
+/// cell; 3:2 keeps the margins under ~10% while staying clearly landscape.
+const double kLandscapeCoverAspectRatio = 3 / 2;
+
 class PosterCard extends StatelessWidget {
   const PosterCard({
     super.key,
@@ -139,6 +147,7 @@ class PosterCard extends StatelessWidget {
     this.showMediaMetadata = true,
     this.titleOnCover = false,
     this.showTitle = true,
+    this.landscapeCover = false,
   });
 
   final ContentItem item;
@@ -152,6 +161,15 @@ class PosterCard extends StatelessWidget {
   /// Masque entièrement le titre (au-dessus comme sous la vignette) pour le
   /// mode « Grille avec seulement la couverture ».
   final bool showTitle;
+
+  /// Dessine la vignette en rectangle paysage, image entièrement visible.
+  ///
+  /// Activé quand la carte occupe une cellule large (grille à une colonne). Une
+  /// couverture paysage — celles de MissAV font 330x248 — placée dans une boîte
+  /// 2:3 en `BoxFit.cover` était rognée de moitié puis agrandie, d'où l'image
+  /// floue et coupée. Ici la boîte suit la forme de la source et `BoxFit.contain`
+  /// la montre en entier, centrée, sans zoom.
+  final bool landscapeCover;
 
   @override
   Widget build(BuildContext context) {
@@ -175,13 +193,29 @@ class PosterCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(radius),
               child: AspectRatio(
-                aspectRatio: 2 / 3,
+                // A single-column cell is wide, so a portrait box would make the
+                // card taller than the screen; the cover is shown as a landscape
+                // rectangle there (see [landscapeCover]).
+                aspectRatio: landscapeCover ? kLandscapeCoverAspectRatio : 2 / 3,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
+                    // `contain` letterboxes the cover inside the wide box; a
+                    // neutral backdrop keeps the empty margins looking
+                    // deliberate instead of showing the page through them.
+                    if (landscapeCover)
+                      ColoredBox(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
+                      ),
                     Hero(
                       tag: heroTag ?? 'content-${item.key}',
-                      child: ContentImage(url: item.posterUrl, radius: radius),
+                      child: ContentImage(
+                        url: item.posterUrl,
+                        radius: radius,
+                        fit: landscapeCover ? BoxFit.contain : BoxFit.cover,
+                      ),
                     ),
                     if (rating != null && rating > 0)
                       Positioned(top: 7, right: 7, child: _RatingPill(rating: rating)),

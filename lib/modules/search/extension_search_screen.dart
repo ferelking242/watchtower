@@ -1120,6 +1120,15 @@ class _ExtensionResultsGrid extends StatelessWidget {
     this.columns = 0,
   });
 
+  /// Width of one grid cell, used to derive the cell's aspect ratio.
+  double _cellWidth(BuildContext context, int count, EdgeInsets padding) {
+    final usable =
+        MediaQuery.sizeOf(context).width -
+        padding.horizontal -
+        AppUI.mediaGridCrossAxisSpacing * (count - 1);
+    return usable <= 0 ? 1.0 : usable / count;
+  }
+
   @override
   Widget build(BuildContext context) {
     bool onScroll(ScrollNotification n) {
@@ -1133,6 +1142,16 @@ class _ExtensionResultsGrid extends StatelessWidget {
       AppUI.pagePadding(context),
       120,
     );
+
+    final effectiveColumns = catalogDisplayColumns(
+      deviceColumns: AppUI.mediaGridColumns(context),
+      layout: layout,
+      columns: columns,
+    );
+    // One column makes the cell as wide as the screen: the cover must be a
+    // landscape rectangle there, otherwise a portrait box is taller than the
+    // viewport and the image is cropped to a strip.
+    final wideCells = effectiveColumns <= 1;
 
     Widget card(MManga item, {required bool list}) {
       final contentItem = ContentItem.fromManga(item);
@@ -1154,6 +1173,7 @@ class _ExtensionResultsGrid extends StatelessWidget {
         compact: layout == CatalogLayout.compact,
         titleOnCover: catalogLayoutTitleOnCover(layout),
         showTitle: catalogLayoutShowTitle(layout),
+        landscapeCover: wideCells,
         onTap: onTap,
       );
     }
@@ -1179,12 +1199,13 @@ class _ExtensionResultsGrid extends StatelessWidget {
       child: GridView.builder(
         padding: padding,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: catalogDisplayColumns(
-            deviceColumns: AppUI.mediaGridColumns(context),
-            layout: layout,
-            columns: columns,
-          ),
-          childAspectRatio: AppUI.mediaGridChildAspectRatio(context),
+          crossAxisCount: effectiveColumns,
+          childAspectRatio: wideCells
+              ? catalogSingleColumnAspectRatio(
+                  cellWidth: _cellWidth(context, effectiveColumns, padding),
+                  titleBelow: catalogTitleBelow(layout),
+                )
+              : AppUI.mediaGridChildAspectRatio(context),
           crossAxisSpacing: AppUI.mediaGridCrossAxisSpacing,
           mainAxisSpacing: 16,
         ),

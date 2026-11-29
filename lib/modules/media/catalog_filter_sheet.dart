@@ -1,4 +1,5 @@
 import 'package:watchtower/l10n/generated/app_localizations.dart';
+import 'package:watchtower/modules/media/content_cards.dart';
 
 /// Denseur d'affichage choisi dans la section « Affichage » de la feuille.
 ///
@@ -33,6 +34,28 @@ int catalogDisplayColumns({
   };
 }
 
+/// Rapport largeur/hauteur d'une cellule de grille à **une seule colonne**.
+///
+/// Une carte poster est `largeur / ratio` de haut. Le `2 / 3` des grilles à
+/// plusieurs colonnes devient absurde quand la cellule fait toute la largeur de
+/// l'écran : sur un téléphone de 400 px, la vignette mesurait ~540 px de haut,
+/// donc plus que la hauteur visible, et la couverture — paysage chez MissAV
+/// (330x248) — y était rognée puis agrandie.
+///
+/// À une colonne la carte est donc un rectangle paysage : la hauteur est celle
+/// de la vignette ([kLandscapeCoverAspectRatio]), plus la ligne de titre quand
+/// elle est sous l'image.
+/// La carte doit alors dessiner sa vignette en paysage avec l'image entièrement
+/// visible (`PosterCard.landscapeCover`).
+double catalogSingleColumnAspectRatio({
+  required double cellWidth,
+  required bool titleBelow,
+}) {
+  final width = cellWidth <= 0 ? 1.0 : cellWidth;
+  final height = width / kLandscapeCoverAspectRatio + (titleBelow ? 36 : 0);
+  return width / height;
+}
+
 /// Le titre se superpose à la couverture sauf en grille espacée (titre dessous)
 /// et en mode « couverture seule » (pas de titre du tout).
 bool catalogLayoutTitleOnCover(CatalogLayout layout) =>
@@ -41,6 +64,11 @@ bool catalogLayoutTitleOnCover(CatalogLayout layout) =>
 /// Le titre est affiché partout sauf en mode « couverture seule ».
 bool catalogLayoutShowTitle(CatalogLayout layout) =>
     layout != CatalogLayout.coverOnly;
+
+/// Vrai quand le titre occupe une ligne **sous** la vignette, donc quand la
+/// cellule doit réserver cette hauteur en plus de l'image.
+bool catalogTitleBelow(CatalogLayout layout) =>
+    catalogLayoutShowTitle(layout) && !catalogLayoutTitleOnCover(layout);
 
 /// Un choix de la section « Type » (ex. Film, Série, Animation…).
 class CatalogTypeOption {

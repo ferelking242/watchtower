@@ -3365,6 +3365,7 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
                   compact: _filter.layout == CatalogLayout.compact,
                   titleOnCover: catalogLayoutTitleOnCover(_filter.layout),
                   showTitle: catalogLayoutShowTitle(_filter.layout),
+                  landscapeCover: _wideCells,
                   onTap: () =>
                       pushTmdbMediaDetail(context, media, source: source),
                 ),
@@ -3383,6 +3384,8 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
     required double childAspectRatio,
     double crossAxisSpacing = AppUI.mediaGridCrossAxisSpacing,
     double mainAxisSpacing = 16,
+    bool landscape = false,
+    bool tag = false,
   }) {
     final columns = AppUI.mediaGridColumns(context);
     final count = catalogDisplayColumns(
@@ -3390,12 +3393,35 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
       layout: _filter.layout,
       columns: _filter.columns,
     );
+    // A single-column cell is as wide as the screen, so the poster ratio would
+    // make the card taller than the viewport: the cell becomes a landscape box.
+    final singleColumn = count <= 1 && !landscape && !tag;
+    final usable =
+        MediaQuery.sizeOf(context).width -
+        AppUI.pagePadding(context) * 2 -
+        crossAxisSpacing * (count - 1);
     return SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: count,
-      childAspectRatio: childAspectRatio,
+      childAspectRatio: singleColumn
+          ? catalogSingleColumnAspectRatio(
+              cellWidth: usable <= 0 ? 1.0 : usable / count,
+              titleBelow: catalogTitleBelow(_filter.layout),
+            )
+          : childAspectRatio,
       crossAxisSpacing: crossAxisSpacing,
       mainAxisSpacing: mainAxisSpacing,
     );
+  }
+
+  /// Vrai quand une seule colonne est demandée : la vignette devient un
+  /// rectangle paysage au lieu d'un poster portrait.
+  bool get _wideCells {
+    final columns = catalogDisplayColumns(
+      deviceColumns: AppUI.mediaGridColumns(context),
+      layout: _filter.layout,
+      columns: _filter.columns,
+    );
+    return columns <= 1;
   }
 
   String? _tmdbRowMetadata(TmdbMedia media) {
@@ -3543,6 +3569,8 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
         ),
         gridDelegate: _catalogGridDelegate(
           context,
+          landscape: isLandscapeGrid,
+          tag: isTagGrid,
           childAspectRatio: isTagGrid
               ? 2.6
               : isLandscapeGrid
@@ -3575,6 +3603,7 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
               compact: _filter.layout == CatalogLayout.compact,
               titleOnCover: catalogLayoutTitleOnCover(_filter.layout),
               showTitle: catalogLayoutShowTitle(_filter.layout),
+              landscapeCover: _wideCells,
               onTap: () => onTap(media),
             );
           }
@@ -3680,6 +3709,8 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
       ),
       gridDelegate: _catalogGridDelegate(
         context,
+        landscape: isLandscapeGrid,
+        tag: isTagGrid,
         childAspectRatio: isTagGrid
             ? 2.6
             : isLandscapeGrid
@@ -3713,6 +3744,7 @@ class _TmdbMoviesListScreenState extends ConsumerState<TmdbMoviesListScreen> {
             compact: _filter.layout == CatalogLayout.compact,
             titleOnCover: catalogLayoutTitleOnCover(_filter.layout),
             showTitle: catalogLayoutShowTitle(_filter.layout),
+            landscapeCover: _wideCells,
             onTap: () => _openExtensionItem(item),
           );
         }

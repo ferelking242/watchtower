@@ -252,17 +252,23 @@ class _SimilarSectionState extends ConsumerState<SimilarSection> {
         itemBuilder: (context, index) => _listRow(results[index]),
       );
     }
+    final columns = _effectiveColumns(context);
+    final usable =
+        MediaQuery.sizeOf(context).width -
+        padding.horizontal -
+        AppUI.mediaGridCrossAxisSpacing * (columns - 1);
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: padding,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: catalogDisplayColumns(
-          deviceColumns: AppUI.mediaGridColumns(context),
-          layout: _layout,
-          columns: _columns,
-        ),
-        childAspectRatio: AppUI.mediaGridChildAspectRatio(context),
+        crossAxisCount: columns,
+        childAspectRatio: columns <= 1
+            ? catalogSingleColumnAspectRatio(
+                cellWidth: usable <= 0 ? 1.0 : usable / columns,
+                titleBelow: catalogTitleBelow(_layout),
+              )
+            : AppUI.mediaGridChildAspectRatio(context),
         crossAxisSpacing: AppUI.mediaGridCrossAxisSpacing,
         mainAxisSpacing: 16,
       ),
@@ -270,6 +276,13 @@ class _SimilarSectionState extends ConsumerState<SimilarSection> {
       itemBuilder: (context, index) => _card(results[index]),
     );
   }
+
+  /// Colonnes réellement utilisées par la grille des suggestions.
+  int _effectiveColumns(BuildContext context) => catalogDisplayColumns(
+    deviceColumns: AppUI.mediaGridColumns(context),
+    layout: _layout,
+    columns: _columns,
+  );
 
   Widget _card(RecommendationResult r) {
     final item = ContentItem(
@@ -286,6 +299,7 @@ class _SimilarSectionState extends ConsumerState<SimilarSection> {
       compact: _layout == CatalogLayout.compact,
       titleOnCover: catalogLayoutTitleOnCover(_layout),
       showTitle: catalogLayoutShowTitle(_layout),
+      landscapeCover: _effectiveColumns(context) <= 1,
       onTap: () => _open(r),
     );
   }
