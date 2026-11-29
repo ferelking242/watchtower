@@ -58,71 +58,108 @@ class RestoreNotificationService {
   bool get supported =>
       !kIsWeb && _initialized && (Platform.isAndroid || Platform.isIOS);
 
-  Future<void> init({Locale? locale}) async {
+  /// Prepares the plugin. Safe to call repeatedly; the work happens once.
+  ///
+  /// [requestPermission] is false at startup: asking for notification access
+  /// before the user ever starts a restore is noise. The restore path passes
+  /// true, and the system only shows the dialog when it has not been answered.
+  Future<void> init({Locale? locale, bool requestPermission = false}) async {
     if (locale != null) {
       _locale = locale;
     } else if (_locale.languageCode == 'en' && !kIsWeb) {
       // Startup init has no BuildContext: fall back to the system language so
       // the channel and the actions are not English on a French device.
-      _locale = Locale.fromSubtags(languageCode: Platform.localeName.split('_').first);
+      _locale = Locale.fromSubtags(
+        languageCode: Platform.localeName.split('_').first,
+      );
     }
-    if (_initialized) return;
-    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
-      _initialized = true;
-      return;
+
+    if (!_initialized) {
+      if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) {
+        _initialized = true;
+        return;
+      }
+      try {
+        const androidInit = AndroidInitializationSettings(
+          '@mipmap/launcher_icon',
+        );
+        final iosInit = DarwinInitializationSettings(
+          requestAlertPermission: false,
+          requestBadgePermission: false,
+          requestSoundPermission: false,
+          notificationCategories: <DarwinNotificationCategory>[
+            DarwinNotificationCategory(
+              'restore_actions',
+              actions: <DarwinNotificationAction>[
+                DarwinNotificationAction.plain(
+                  actionRestart,
+                  _l10n.restore_action_restart,
+                  options: <DarwinNotificationActionOption>{
+                    DarwinNotificationActionOption.foreground,
+                  },
+                ),
+                DarwinNotificationAction.plain(
+                  actionLater,
+                  _l10n.restore_action_later,
+                  options: <DarwinNotificationActionOption>{
+                    DarwinNotificationActionOption.foreground,
+                  },
+                ),
+              ],
+            ),
+          ],
+        );
+        await _plugin.initialize(
+          InitializationSettings(android: androidInit, iOS: iosInit),
+          onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
+        );
+        NotificationResponseRouter.register(_handleResponse);
+        if (Platform.isAndroid) {
+          final android = _plugin
+              .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin
+              >();
+          await android?.createNotificationChannel(
+            AndroidNotificationChannel(
+              _kChannelId,
+              _l10n.restore_notif_channel,
+              description: _l10n.restore_notif_channel_desc,
+              importance: Importance.low,
+              playSound: false,
+              enableVibration: false,
+              showBadge: false,
+            ),
+          );
+        }
+        _initialized = true;
+
+        // A tap on "Voir" or "Redémarrer" can be what launched the process.
+        final launch = await _plugin.getNotificationAppLaunchDetails();
+        final response = launch?.notificationResponse;
+        if (launch?.didNotificationLaunchApp == true && response != null) {
+          _handleResponse(response);
+        }
+      } catch (e) {
+        AppLogger.log(
+          'RestoreNotificationService init failed: $e',
+          logLevel: LogLevel.warning,
+        );
+        return;
+      }
     }
+
+    if (requestPermission) await _requestPermission();
+  }
+
+  Future<void> _requestPermission() async {
+    if (kIsWeb || !_initialized) return;
     try {
-      const androidInit = AndroidInitializationSettings(
-        '@mipmap/launcher_icon',
-      );
-      final iosInit = DarwinInitializationSettings(
-        requestAlertPermission: false,
-        requestBadgePermission: false,
-        requestSoundPermission: false,
-        notificationCategories: <DarwinNotificationCategory>[
-          DarwinNotificationCategory(
-            'restore_actions',
-            actions: <DarwinNotificationAction>[
-              DarwinNotificationAction.plain(
-                actionRestart,
-                _l10n.restore_action_restart,
-                options: <DarwinNotificationActionOption>{
-                  DarwinNotificationActionOption.foreground,
-                },
-              ),
-              DarwinNotificationAction.plain(
-                actionLater,
-                _l10n.restore_action_later,
-                options: <DarwinNotificationActionOption>{
-                  DarwinNotificationActionOption.foreground,
-                },
-              ),
-            ],
-          ),
-        ],
-      );
-      await _plugin.initialize(
-        InitializationSettings(android: androidInit, iOS: iosInit),
-        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
-      );
-      NotificationResponseRouter.register(_handleResponse);
       if (Platform.isAndroid) {
-        final android = _plugin
+        await _plugin
             .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin
-            >();
-        await android?.createNotificationChannel(
-          AndroidNotificationChannel(
-            _kChannelId,
-            _l10n.restore_notif_channel,
-            description: _l10n.restore_notif_channel_desc,
-            importance: Importance.low,
-            playSound: false,
-            enableVibration: false,
-            showBadge: false,
-          ),
-        );
-        await android?.requestNotificationsPermission();
+            >()
+            ?.requestNotificationsPermission();
       } else if (Platform.isIOS) {
         await _plugin
             .resolvePlatformSpecificImplementation<
@@ -130,18 +167,10 @@ class RestoreNotificationService {
             >()
             ?.requestPermissions(alert: true, badge: false, sound: false);
       }
-      _initialized = true;
-
-      // A tap on "Voir" or "Redémarrer" can be what launched the process.
-      final launch = await _plugin.getNotificationAppLaunchDetails();
-      final response = launch?.notificationResponse;
-      if (launch?.didNotificationLaunchApp == true && response != null) {
-        _handleResponse(response);
-      }
     } catch (e) {
       AppLogger.log(
-        'RestoreNotificationService init failed: $e',
-        logLevel: LogLevel.warning,
+        'RestoreNotificationService permission request failed: $e',
+        logLevel: LogLevel.debug,
       );
     }
   }
@@ -217,7 +246,7 @@ class RestoreNotificationService {
 
   /// Starts the run: ongoing notification with a "Voir" action.
   Future<void> start({Locale? locale}) async {
-    await init(locale: locale);
+    await init(locale: locale, requestPermission: true);
     if (!supported) return;
     _lastPost = null;
     final l10n = _l10n;
@@ -271,7 +300,7 @@ class RestoreNotificationService {
   /// Terminal state: a dismissible notification with "Redémarrer" and
   /// "Plus tard".
   Future<void> finish({required String title, required String body}) async {
-    await init();
+    await init(requestPermission: true);
     if (!supported) return;
     await stopForeground();
     final l10n = _l10n;
