@@ -216,6 +216,10 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       timer.cancel();
       return;
     }
+    // `checkAndBackup` keeps itself alive, so a plain read returned the same
+    // completed future forever and the five-minute tick never backed anything
+    // up after the launch check. Invalidating re-runs the due-date test.
+    ref.invalidate(checkAndBackupProvider);
     ref.read(checkAndBackupProvider);
   }
 

@@ -24,6 +24,11 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:path/path.dart' as p;
 part 'backup.g.dart';
 
+/// A second full backup (two library reads, two JSON builds, two deflates)
+/// doubles the peak heap on the device that is already short of memory. The
+/// periodic check and the manual button can collide.
+bool _backupRunning = false;
+
 @riverpod
 Future<void> doBackUp(
   Ref ref, {
@@ -31,9 +36,11 @@ Future<void> doBackUp(
   required String path,
   required BuildContext? context,
 }) async {
-  final compression = ref.read(backupCompressionLevelProvider);
-  final compressionLevel = compression.clamp(0, 9).toInt();
+  if (_backupRunning) return;
+  _backupRunning = true;
   try {
+    final compression = ref.read(backupCompressionLevelProvider);
+    final compressionLevel = compression.clamp(0, 9).toInt();
     final datas = <String, dynamic>{"version": "2"};
     // Every section is read with an async query: the synchronous variants
     // deserialised the whole library in one go on the UI isolate, which the
@@ -116,6 +123,8 @@ Future<void> doBackUp(
     if (context?.mounted ?? false) {
       botToast("Backup failed: $e", second: 7);
     }
+  } finally {
+    _backupRunning = false;
   }
 }
 
