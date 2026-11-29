@@ -70,6 +70,53 @@ void main() {
       expect(find.byType(AppShimmerBlock), findsNWidgets(2));
     });
 
+    testWidgets('the hero carousel stops cycling in the background', (
+      tester,
+    ) async {
+      final changes = <int>[];
+      await tester.pumpWidget(
+        _app(
+          AppCrossfadeCarousel(
+            itemCount: 3,
+            interval: const Duration(milliseconds: 50),
+            itemBuilder: (_, _) => const ColoredBox(color: Colors.red),
+            onPageChanged: changes.add,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(changes, isNotEmpty);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      final settled = changes.length;
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(changes.length, settled);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(changes.length, greaterThan(settled));
+    });
+
+    testWidgets('a hidden carousel does not cycle at all', (tester) async {
+      final changes = <int>[];
+      await tester.pumpWidget(
+        _app(
+          TickerMode(
+            enabled: false,
+            child: AppCrossfadeCarousel(
+              itemCount: 3,
+              interval: const Duration(milliseconds: 50),
+              itemBuilder: (_, _) => const ColoredBox(color: Colors.red),
+              onPageChanged: changes.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(changes, isEmpty);
+    });
+
     testWidgets('a single scope survives a rebuild without extra shimmers', (
       tester,
     ) async {

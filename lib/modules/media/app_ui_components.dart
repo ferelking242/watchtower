@@ -212,13 +212,17 @@ class AppCrossfadeCarousel extends StatefulWidget {
   State<AppCrossfadeCarousel> createState() => _AppCrossfadeCarouselState();
 }
 
-class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel> {
+class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel>
+    with WidgetsBindingObserver {
   int _index = 0;
   Timer? _timer;
+  bool _appActive = true;
+  bool _tickerEnabled = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restartTimer();
   }
 
@@ -232,9 +236,31 @@ class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel> {
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A periodic timer keeps firing while its host is hidden; full-size hero
+    // images then crossfade in the background for nothing.
+    final enabled = TickerMode.of(context);
+    if (enabled != _tickerEnabled) {
+      _tickerEnabled = enabled;
+      _restartTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = state == AppLifecycleState.resumed;
+    if (active == _appActive) return;
+    _appActive = active;
+    _restartTimer();
+  }
+
+  bool get _shouldAnimate => _appActive && _tickerEnabled;
+
   void _restartTimer() {
     _timer?.cancel();
-    if (widget.itemCount <= 1) return;
+    if (widget.itemCount <= 1 || !_shouldAnimate) return;
     _timer = Timer.periodic(widget.interval, (_) => _advance(1));
   }
 
@@ -249,6 +275,7 @@ class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
