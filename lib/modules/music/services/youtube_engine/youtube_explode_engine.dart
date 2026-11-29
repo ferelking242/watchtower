@@ -1,11 +1,32 @@
 import 'dart:isolate';
 
   import 'package:flutter/foundation.dart';
+  import 'package:http/http.dart' as http;
   import 'package:watchtower/modules/music/services/youtube_engine/youtube_engine.dart';
   // import 'package:youtube_explode_dart/solvers.dart';
   import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
   import 'dart:async';
+
+  /// The package probes the first stream with HEAD and throws away the whole
+  /// manifest on 403. googlevideo routinely 403s the muxed video stream while
+  /// the audio-only stream is fine, so answer the probe optimistically. The
+  /// proxy performs the real request with the client-matching user-agent.
+  class _HeadTolerantYoutubeHttpClient extends YoutubeHttpClient {
+    _HeadTolerantYoutubeHttpClient([http.Client? inner]) : super(inner);
+
+    @override
+    Future<http.StreamedResponse> send(http.BaseRequest request) async {
+      if (request.method == 'HEAD') {
+        return http.StreamedResponse(
+          const Stream<List<int>>.empty(),
+          200,
+          request: request,
+        );
+      }
+      return super.send(request);
+    }
+  }
 
   /// It contains methods that are computationally expensive
   class IsolatedYoutubeExplode {
@@ -59,7 +80,9 @@ import 'dart:isolate';
     static Future<void> _isolateEntry(SendPort mainSendPort) async {
       final receivePort = ReceivePort();
       // final solver = await DenoEJSSolver.init();
-      final youtubeExplode = YoutubeExplode();
+      final youtubeExplode = YoutubeExplode(
+        httpClient: _HeadTolerantYoutubeHttpClient(),
+      );
       final stopWatch = kDebugMode ? Stopwatch() : null;
 
       /// Send the main port to the main isolate
@@ -165,6 +188,7 @@ import 'dart:isolate';
         ytClients: [
           YoutubeApiClient.ios,
           YoutubeApiClient.androidVr,
+          YoutubeApiClient.androidSdkless,
           YoutubeApiClient.android,
         ],
       );

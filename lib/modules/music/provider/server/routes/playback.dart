@@ -101,6 +101,39 @@ class ServerPlaybackRoutes {
     );
   }
 
+  /// Dio swaps the `user-agent` for its own `Dart/…` value when it follows a
+  /// redirect, and googlevideo answers that with 403. Follow redirects by hand
+  /// so every hop carries the user-agent matching its `c=` client.
+  Future<dio_lib.Response<ResponseBody>> _getWithRedirects(
+    String url,
+    Options Function(String) buildOptions,
+  ) async {
+    var current = url;
+    for (var hop = 0; hop < 8; hop++) {
+      final res = await dio.get<ResponseBody>(
+        current,
+        options: buildOptions(current).copyWith(
+          followRedirects: false,
+          validateStatus: (status) => status != null && status < 400,
+        ),
+      );
+      final status = res.statusCode ?? 0;
+      if (status < 300 || status >= 400) return res;
+
+      final location = res.headers.value("location");
+      if (res.data != null) {
+        await res.data!.stream.drain<void>();
+      }
+      if (location == null) return res;
+      current = Uri.parse(current).resolve(location).toString();
+    }
+
+    throw dio_lib.DioException(
+      requestOptions: dio_lib.RequestOptions(path: current),
+      message: 'Too many redirects',
+    );
+  }
+
   Future<SourcedTrack?> _getSourcedTrack(
     Request request,
     String trackId,
@@ -244,7 +277,7 @@ class ServerPlaybackRoutes {
     // If GET fails (expired URL), we refresh and retry once.
     dio_lib.Response<ResponseBody> res;
     try {
-      res = await dio.get<ResponseBody>(url, options: buildOptions(url));
+      res = await _getWithRedirects(url, buildOptions);
     } catch (e, stack) {
       AppLogger.reportError(e, stack);
 
@@ -255,7 +288,7 @@ class ServerPlaybackRoutes {
 
       url = sourcedTrack.url!;
       AppLogger.log.i("Refreshing ${track.query.name}: $url");
-      res = await dio.get<ResponseBody>(url, options: buildOptions(url));
+      res = await _getWithRedirects(url, buildOptions);
     }
 
     // Check if the refreshed/initial URL is an m3u8 playlist — redirect
@@ -378,7 +411,7 @@ class ServerPlaybackRoutes {
       'URL: $url',
     );
     try {
-      res = await dio.get<ResponseBody>(url, options: options(url));
+      res = await _getWithRedirects(url, options);
     } catch (e, stack) {
       AppLogger.reportError(e, stack);
       final refreshed = await ref
@@ -386,7 +419,7 @@ class ServerPlaybackRoutes {
           .refreshStreamingUrl();
       url = refreshed.url!;
       AppLogger.log.i('Refreshing ${track.query.name}: $url');
-      res = await dio.get<ResponseBody>(url, options: options(url));
+      res = await _getWithRedirects(url, options);
     }
 
     AppLogger.log.i(
