@@ -14309,6 +14309,12 @@ abstract class AppLocalizations {
   /// **'{count} {unit} · {size}'**
   String media_n_items_size(Object count, Object size, Object unit);
 
+  /// Short name of the catalogue bulk-download sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Rafale'**
+  String get media_bulk_sheet_title;
+
   /// No description provided for @media_n_items_ratio.
   ///
   /// In en, this message translates to:

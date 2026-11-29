@@ -2732,6 +2732,10 @@
   "media_download_count": "{count} {unit}",
   "media_download_n_items": "Download {count} {unit}",
   "media_n_items_size": "{count} {unit} · {size}",
+  "media_bulk_sheet_title": "Rafale",
+  "@media_bulk_sheet_title": {
+    "description": "Short name of the catalogue bulk-download sheet."
+  },
   "media_n_items_ratio": "{selected}/{total} {unit}",
   "media_download_unit_header": "Download {unit} in bulk",
   "media_elements_count": "{count} items",

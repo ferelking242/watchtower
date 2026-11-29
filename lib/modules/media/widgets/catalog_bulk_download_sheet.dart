@@ -858,7 +858,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
                     // sooner.
                     buildDefaultDragHandles: false,
                     itemCount: _rows.length,
-                    onReorder: _reorderRows,
+                    onReorderItem: _reorderRows,
                     itemBuilder: (context, i) {
                       final row = _rows[i];
                       return ReorderableDelayedDragStartListener(
@@ -884,20 +884,35 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  context.l10n.media_download_n_items(
-                    _rows.length,
-                    catalogEntryUnitLabel(
-                      context.l10n,
-                      widget.source.itemType,
-                      _rows.length,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      context.l10n.media_bulk_sheet_title,
+                      style: TextStyle(
+                        color: cs.onSurface,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.2,
+                      ),
                     ),
-                  ),
-                  style: TextStyle(
-                    color: cs.onSurface,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                    Text(
+                      context.l10n.media_download_n_items(
+                        _rows.length,
+                        catalogEntryUnitLabel(
+                          context.l10n,
+                          widget.source.itemType,
+                          _rows.length,
+                        ),
+                      ),
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               IconButton(
@@ -1088,10 +1103,10 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   }
 
   /// Moves a row up or down. The order is the enqueue order, so it is also the
-  /// order the downloads start in.
+  /// order the downloads start in. `onReorderItem` already accounts for the
+  /// removed item, so [newIndex] is used as is.
   void _reorderRows(int oldIndex, int newIndex) {
     setState(() {
-      if (newIndex > oldIndex) newIndex -= 1;
       final row = _rows.removeAt(oldIndex);
       _rows.insert(newIndex, row);
     });
@@ -1373,8 +1388,9 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
         ? null
         : formatVideoBytes(perVideo * row.selected.length);
     if (size != null) parts.add(size);
-    if (row.downloadedKeys.isNotEmpty)
+    if (row.downloadedKeys.isNotEmpty) {
       parts.add(context.l10n.media_already_downloaded_hidden);
+    }
     return parts.join(' · ');
   }
 

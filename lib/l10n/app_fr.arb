@@ -2453,6 +2453,10 @@
   "media_download_count": "{count} {unit}",
   "media_download_n_items": "Télécharger {count} {unit}",
   "media_n_items_size": "{count} {unit} · {size}",
+  "media_bulk_sheet_title": "Rafale",
+  "@media_bulk_sheet_title": {
+    "description": "Nom court de la box de téléchargement en masse d'un catalogue."
+  },
   "media_n_items_ratio": "{selected}/{total} {unit}",
   "media_download_unit_header": "Télécharger des {unit}",
   "media_elements_count": "{count} éléments",

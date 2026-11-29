@@ -8201,6 +8201,9 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get media_bulk_sheet_title => 'Rafale';
+
+  @override
   String media_n_items_ratio(Object selected, Object total, Object unit) {
     return '$selected/$total $unit';
   }
