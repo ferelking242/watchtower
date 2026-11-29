@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 
 import 'package:watchtower/modules/music/collections/music_icons.dart';
 import 'package:watchtower/modules/music/collections/intents.dart';
+import 'package:watchtower/modules/music/design/music_design.dart';
+import 'package:watchtower/modules/music/design/music_motion.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/duration.dart';
 import 'package:watchtower/modules/music/modules/player/use_progress.dart';
@@ -74,33 +76,58 @@ class PlayerControls extends HookConsumerWidget {
                       children: [
                         SizedBox(
                           width: mediaQuery.xlAndUp ? 600 : 500,
-                          child: Slider(
-                            secondaryTrackValue: bufferProgress.toDouble(),
-                            value: progress.value.clamp(0.0, 1.0),
-                            onChanged: isFetchingActiveTrack
-                                ? null
-                                : (v) => progress.value = v,
-                            onChangeEnd: (value) async {
-                              await audioPlayer.seek(
-                                Duration(
-                                  seconds: (value * duration.inSeconds).toInt(),
-                                ),
-                              );
-                            },
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: MusicSizes.sliderTrack,
+                              activeTrackColor: MusicColors.accent,
+                              inactiveTrackColor: MusicColors.hairline,
+                              secondaryActiveTrackColor: MusicColors.pressOverlay,
+                              thumbColor: Theme.of(context).colorScheme.onSurface,
+                              overlayColor:
+                                  MusicColors.accent.withValues(alpha: 0.12),
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6,
+                                pressedElevation: 0,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 14,
+                              ),
+                              trackShape: const RoundedRectSliderTrackShape(),
+                            ),
+                            child: Slider(
+                              secondaryTrackValue: bufferProgress.toDouble(),
+                              value: progress.value.clamp(0.0, 1.0),
+                              onChanged: isFetchingActiveTrack
+                                  ? null
+                                  : (v) => progress.value = v,
+                              onChangeEnd: (value) async {
+                                await audioPlayer.seek(
+                                  Duration(
+                                    seconds:
+                                        (value * duration.inSeconds).toInt(),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: MusicSpace.sm),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
                                 position.toHumanReadableString(),
-                                style: theme.textTheme.labelSmall,
+                                style: MusicType.tabular.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
                               Text(
                                 duration.toHumanReadableString(),
-                                style: theme.textTheme.labelSmall,
+                                style: MusicType.tabular.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
                               ),
                             ],
                           ),
@@ -118,15 +145,9 @@ class PlayerControls extends HookConsumerWidget {
                     return IconButton(
                       icon: Icon(
                         MusicIcons.shuffle,
-                        color: shuffled ? theme.colorScheme.primary : null,
+                        color: shuffled ? MusicColors.accent : null,
                         size: iconSize,
                       ),
-                      style: shuffled
-                          ? IconButton.styleFrom(
-                              backgroundColor:
-                                  theme.colorScheme.primaryContainer,
-                            )
-                          : null,
                       onPressed: isFetchingActiveTrack
                           ? null
                           : () => audioPlayer.setShuffle(!shuffled),
@@ -137,25 +158,13 @@ class PlayerControls extends HookConsumerWidget {
                     onPressed:
                         isFetchingActiveTrack ? null : audioPlayer.skipToPrevious,
                   ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      shape: const CircleBorder(),
-                      padding: const EdgeInsets.all(14),
-                    ),
+                  _PlayPauseButton(
+                    playing: playing,
+                    loading: isFetchingActiveTrack,
                     onPressed: isFetchingActiveTrack
                         ? null
                         : Actions.handler<PlayPauseIntent>(
                             context, PlayPauseIntent(ref)),
-                    child: isFetchingActiveTrack
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            playing ? MusicIcons.pause : MusicIcons.play,
-                            size: iconSize,
-                          ),
                   ),
                   IconButton(
                     icon: Icon(MusicIcons.skipForward, size: iconSize),
@@ -172,15 +181,9 @@ class PlayerControls extends HookConsumerWidget {
                         loopMode == PlaylistMode.single
                             ? MusicIcons.repeatOne
                             : MusicIcons.repeat,
-                        color: isLooping ? theme.colorScheme.primary : null,
+                        color: isLooping ? MusicColors.accent : null,
                         size: iconSize,
                       ),
-                      style: isLooping
-                          ? IconButton.styleFrom(
-                              backgroundColor:
-                                  theme.colorScheme.primaryContainer,
-                            )
-                          : null,
                       onPressed: isFetchingActiveTrack
                           ? null
                           : () async {
@@ -198,6 +201,90 @@ class PlayerControls extends HookConsumerWidget {
               ),
               const SizedBox(height: 5),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Transport play/pause: a solid disc that dips on press, matching the size
+/// of the reference player's primary control.
+class _PlayPauseButton extends StatefulWidget {
+  final bool playing;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  const _PlayPauseButton({
+    required this.playing,
+    required this.loading,
+    this.onPressed,
+  });
+
+  @override
+  State<_PlayPauseButton> createState() => _PlayPauseButtonState();
+}
+
+class _PlayPauseButtonState extends State<_PlayPauseButton> {
+  bool _pressed = false;
+
+  void _set(bool value) {
+    if (widget.onPressed == null || _pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final enabled = widget.onPressed != null;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _set(true),
+      onTapUp: (_) => _set(false),
+      onTapCancel: () => _set(false),
+      onTap: widget.onPressed,
+      child: AnimatedScale(
+        scale: _pressed ? 0.92 : 1,
+        duration: MusicMotion.fast,
+        curve: MusicMotion.emphasized,
+        child: Container(
+          height: MusicSizes.playButton,
+          width: MusicSizes.playButton,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: enabled
+                ? scheme.onSurface
+                : scheme.onSurface.withValues(alpha: 0.3),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.25),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Center(
+            child: widget.loading
+                ? SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.surface,
+                    ),
+                  )
+                : AnimatedSwitcher(
+                    duration: MusicMotion.fast,
+                    transitionBuilder: (child, animation) =>
+                        ScaleTransition(scale: animation, child: child),
+                    child: Icon(
+                      widget.playing ? MusicIcons.pause : MusicIcons.play,
+                      key: ValueKey(widget.playing),
+                      size: 30,
+                      color: scheme.surface,
+                    ),
+                  ),
           ),
         ),
       ),

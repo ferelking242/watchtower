@@ -15,6 +15,7 @@ import 'package:watchtower/modules/music/components/links/artist_link.dart';
 import 'package:watchtower/modules/music/components/links/link_text.dart';
 import 'package:watchtower/modules/music/components/track_tile/track_options_button.dart';
 import 'package:watchtower/modules/music/components/ui/button_tile.dart';
+import 'package:watchtower/modules/music/design/music_motion.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/duration.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
@@ -140,12 +141,23 @@ class TrackTile extends HookConsumerWidget {
                           width: 50,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 6),
-                            child: Text(
-                              '${(index ?? 0) + 1}',
-                              maxLines: 1,
-                              style: Theme.of(context).textTheme.bodySmall!,
-                              textAlign: TextAlign.center,
-                            ),
+                            child: isPlaying
+                                ? Center(
+                                    child: EqualizerBars(
+                                      playing: true,
+                                      height: 12,
+                                      barWidth: 2,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                    ),
+                                  )
+                                : Text(
+                                    '${(index ?? 0) + 1}',
+                                    maxLines: 1,
+                                    style: Theme.of(context).textTheme.bodySmall!,
+                                    textAlign: TextAlign.center,
+                                  ),
                           ),
                         ),
                 ),

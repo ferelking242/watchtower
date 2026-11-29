@@ -5,6 +5,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:palette_generator/palette_generator.dart';
 import 'package:flutter/material.dart';
 import 'package:watchtower/modules/music/collections/music_icons.dart';
+import 'package:watchtower/modules/music/design/music_design.dart';
+import 'package:watchtower/modules/music/design/music_motion.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/modules/lyrics/zoom_controls.dart';
 import 'package:watchtower/modules/music/components/shimmers/shimmer_lyrics.dart';
@@ -97,11 +99,26 @@ class SyncedLyrics extends HookConsumerWidget {
       return subscription?.cancel;
     }, [controller]);
 
+    // Lines melt into the edges instead of being clipped mid-glyph, which is
+    // what makes the reference lyric view feel like a moving text column.
     return Stack(
       children: [
-        CustomScrollView(
-          controller: controller,
-          slivers: [
+        ShaderMask(
+          shaderCallback: (rect) => const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              Colors.black,
+              Colors.black,
+              Colors.transparent,
+            ],
+            stops: [0, 0.12, 0.82, 1],
+          ).createShader(rect),
+          blendMode: BlendMode.dstIn,
+          child: CustomScrollView(
+            controller: controller,
+            slivers: [
             if (isModal != true)
               SliverAppBar(
                 automaticallyImplyLeading: false,
@@ -147,45 +164,25 @@ class SyncedLyrics extends HookConsumerWidget {
                                   )
                                 : null,
                           )
-                        : Center(
-                            child: Padding(
-                              padding: index == lyricValue.lyrics.length - 1
-                                  ? const EdgeInsets.all(8.0).copyWith(
-                                      bottom: 100,
-                                    )
-                                  : const EdgeInsets.all(8.0),
-                              child: AnimatedDefaultTextStyle(
-                                duration: const Duration(milliseconds: 250),
-                                style: TextStyle(
-                                  color: isActive
-                                      ? theme.colorScheme.onSurface
-                                      : theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                                  fontWeight: isActive
-                                      ? FontWeight.w500
-                                      : FontWeight.normal,
-                                  fontSize: (isActive ? 28 : 26) *
-                                      (textZoomLevel.value / 100),
-                                ),
-                                textAlign: TextAlign.center,
-                                child: MouseRegion(
-                                  cursor: SystemMouseCursors.click,
-                                  child: GestureDetector(
-                                    onTap: () async {
-                                      final time = Duration(
-                                        seconds:
-                                            (lyricSlice.time.inSeconds - delay).toInt(),
-                                      );
-                                      if (time > audioPlayer.duration ||
-                                          time.isNegative) {
-                                        return;
-                                      }
-                                      audioPlayer.seek(time);
-                                    },
-                                    child: Text(lyricSlice.text),
-                                  ),
-                                ),
-                              ),
-                            ),
+                        : _LyricLine(
+                            text: lyricSlice.text,
+                            active: isActive,
+                            distance:
+                                (lyricSlice.time.inSeconds - currentTime).abs(),
+                            zoom: textZoomLevel.value / 100,
+                            bottomPadding:
+                                index == lyricValue.lyrics.length - 1 ? 100 : 0,
+                            onTap: () async {
+                              final time = Duration(
+                                seconds:
+                                    (lyricSlice.time.inSeconds - delay).toInt(),
+                              );
+                              if (time > audioPlayer.duration ||
+                                  time.isNegative) {
+                                return;
+                              }
+                              await audioPlayer.seek(time);
+                            },
                           ),
                   );
                 },
@@ -235,6 +232,7 @@ class SyncedLyrics extends HookConsumerWidget {
                 ),
               ),
           ],
+          ),
         ),
         Align(
           alignment: Alignment.bottomRight,
@@ -272,6 +270,77 @@ class SyncedLyrics extends HookConsumerWidget {
           }),
         ),
       ],
+    );
+  }
+}
+
+/// One lyric line with three tiers of emphasis: the sung line, its immediate
+/// neighbours and the rest of the text. The emphasis rides on weight, tracking
+/// and scale rather than colour alone, so it stays readable on any palette.
+class _LyricLine extends StatelessWidget {
+  final String text;
+  final bool active;
+
+  /// Distance in seconds from the playhead; used to fade neighbours.
+  final int distance;
+  final double zoom;
+  final double bottomPadding;
+  final VoidCallback onTap;
+
+  const _LyricLine({
+    required this.text,
+    required this.active,
+    required this.distance,
+    required this.zoom,
+    required this.onTap,
+    this.bottomPadding = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final opacity = active ? 1.0 : (distance <= 2 ? 0.55 : 0.32);
+    final size = (active ? 28.0 : 26.0) * zoom;
+
+    return Padding(
+      padding: EdgeInsets.only(
+        top: MusicSpace.sm,
+        bottom: MusicSpace.sm + bottomPadding,
+      ),
+      child: Center(
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            onTap: onTap,
+            child: AnimatedOpacity(
+              opacity: opacity,
+              duration: MusicMotion.normal,
+              curve: MusicMotion.emphasized,
+              child: AnimatedScale(
+                scale: active ? 1.02 : 1,
+                duration: MusicMotion.normal,
+                curve: MusicMotion.spring,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 720),
+                  child: AnimatedDefaultTextStyle(
+                    duration: MusicMotion.normal,
+                    curve: MusicMotion.emphasized,
+                    textAlign: TextAlign.center,
+                    style: MusicType.headline.copyWith(
+                      fontSize: size,
+                      height: 1.25,
+                      fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                      letterSpacing: active ? -0.6 : -0.2,
+                      color: scheme.onSurface,
+                    ),
+                    child: Text(text),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

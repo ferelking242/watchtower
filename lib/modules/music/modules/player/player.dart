@@ -8,6 +8,9 @@ import 'package:sliding_up_panel/sliding_up_panel.dart';
 import 'package:watchtower/modules/music/collections/assets.gen.dart';
 import 'package:watchtower/modules/music/collections/routes.gr.dart';
 import 'package:watchtower/modules/music/collections/music_icons.dart';
+import 'package:watchtower/modules/music/design/music_design.dart';
+import 'package:watchtower/modules/music/design/music_motion.dart';
+import 'package:watchtower/modules/music/hooks/utils/use_palette_color.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/modules/player/player_actions.dart';
 import 'package:watchtower/modules/music/modules/player/player_controls.dart';
@@ -35,6 +38,7 @@ class PlayerView extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, ref) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final sourcedCurrentTrack = ref.watch(activeTrackSourcesProvider);
     final currentActiveTrack =
         ref.watch(audioPlayerProvider.select((s) => s.activeTrack));
@@ -69,6 +73,8 @@ class PlayerView extends HookConsumerWidget {
       [currentActiveTrack?.album.images],
     );
 
+    final palette = usePaletteGenerator(albumArt);
+
     useEffect(() {
       for (final renderView in WidgetsBinding.instance.renderViews) {
         renderView.automaticSystemUiAdjustment = false;
@@ -81,30 +87,40 @@ class PlayerView extends HookConsumerWidget {
       };
     }, [panelController.isAttached && panelController.isPanelOpen]);
 
+    final onSurface = scheme.onSurface;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         await panelController.close();
       },
       child: Scaffold(
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        appBar: PreferredSize(
-          preferredSize: const Size.fromHeight(48),
-          child: SafeArea(
-            bottom: false,
-            child: AppBar(
-              backgroundColor: Colors.transparent,
-              leading: IconButton(
-                iconSize: 24,
-                icon: const Icon(MusicIcons.angleDown),
-                onPressed: panelController.close,
+        backgroundColor: MusicColors.canvas,
+        body: Stack(
+          children: [
+            // Artwork-derived wash: the page takes the colour of the cover,
+            // then settles back onto the canvas so text stays legible.
+            Positioned.fill(
+              child: AnimatedContainer(
+                duration: MusicMotion.slow,
+                curve: MusicMotion.emphasized,
+                decoration: BoxDecoration(
+                  gradient: MusicGradient.vertical(
+                    palette,
+                    base: theme.scaffoldBackgroundColor,
+                    strength: 0.7,
+                  ),
+                ),
               ),
-              actions: [
-                if (!isLocalTrack)
-                  IconButton(
-                    iconSize: 24,
-                    icon: const Icon(MusicIcons.info),
-                    onPressed: currentActiveTrackSource == null
+            ),
+            SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  _PlayerAppBar(
+                    onClose: panelController.close,
+                    subtitle: currentActiveTrack?.album.name,
+                    onInfo: currentActiveTrackSource == null
                         ? null
                         : () {
                             showDialog(
@@ -118,154 +134,273 @@ class PlayerView extends HookConsumerWidget {
                             );
                           },
                   ),
-              ],
-            ),
-          ),
-        ),
-        body: SingleChildScrollView(
-          controller: scrollController,
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              children: [
-                Container(
-                  margin: const EdgeInsets.all(8),
-                  constraints:
-                      const BoxConstraints(maxHeight: 300, maxWidth: 300),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(100),
-                        spreadRadius: 2,
-                        blurRadius: 10,
-                        offset: Offset.zero,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(
+                        MusicSpace.gutter,
+                        0,
+                        MusicSpace.gutter,
+                        MusicSpace.xl,
                       ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: UniversalImage(
-                      path: albumArt,
-                      placeholder: Assets.images.albumPlaceholder.path,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 60),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  alignment: Alignment.centerLeft,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AutoSizeText(
-                        currentActiveTrack?.name ?? context.l10n.not_playing,
-                        style: const TextStyle(fontSize: 22),
-                        maxFontSize: 22,
-                        maxLines: 1,
-                        textAlign: TextAlign.start,
-                      ),
-                      if (isLocalTrack)
-                        Text(
-                          currentActiveTrack.artists.asString(),
-                          style: theme.textTheme.bodyMedium!
-                              .copyWith(fontWeight: FontWeight.bold),
-                        )
-                      else
-                        ArtistLink(
-                          artists: currentActiveTrack?.artists ?? [],
-                          textStyle: theme.textTheme.bodyMedium!
-                              .copyWith(fontWeight: FontWeight.bold),
-                          onRouteChange: (route) {
-                            panelController.close();
-                            context.router.navigateNamed(route);
-                          },
-                          onOverflowArtistClick: () => context.navigateTo(
-                            TrackRoute(
-                              trackId: currentActiveTrack!.id,
-                            ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 520),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _Artwork(
+                                albumArt: albumArt,
+                                trackId: currentActiveTrack?.id,
+                                onTap: () => context
+                                    .pushRoute(const PlayerLyricsRoute()),
+                              ),
+                              const SizedBox(height: MusicSpace.xl),
+                              AutoSizeText(
+                                currentActiveTrack?.name ??
+                                    context.l10n.not_playing,
+                                style: MusicType.headline
+                                    .copyWith(color: onSurface),
+                                maxFontSize: 24,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: MusicSpace.xs),
+                              if (isLocalTrack)
+                                Text(
+                                  currentActiveTrack.artists.asString(),
+                                  style: MusicType.body.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else
+                                ArtistLink(
+                                  artists: currentActiveTrack?.artists ?? [],
+                                  textStyle: MusicType.body.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  onRouteChange: (route) {
+                                    panelController.close();
+                                    context.router.navigateNamed(route);
+                                  },
+                                  onOverflowArtistClick: () =>
+                                      context.navigateTo(
+                                    TrackRoute(
+                                      trackId: currentActiveTrack!.id,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: MusicSpace.sm),
+                              PlayerControls(palette: palette),
+                              const SizedBox(height: MusicSpace.sm),
+                              PlayerActions(
+                                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                                showQueue: false,
+                              ),
+                              const SizedBox(height: MusicSpace.lg),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: MusicPill(
+                                      icon: MusicIcons.music,
+                                      label: context.l10n.lyrics,
+                                      onTap: () => context
+                                          .pushRoute(const PlayerLyricsRoute()),
+                                    ),
+                                  ),
+                                  const SizedBox(width: MusicSpace.sm),
+                                  Expanded(
+                                    child: MusicPill(
+                                      icon: MusicIcons.queue,
+                                      label: context.l10n.queue,
+                                      onTap: () => context
+                                          .pushRoute(const PlayerQueueRoute()),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: MusicSpace.lg),
+                              Row(
+                                children: [
+                                  Icon(
+                                    MusicIcons.volumeHigh,
+                                    size: MusicSizes.iconSmall,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: MusicSpace.sm),
+                                  Expanded(
+                                    child: Consumer(
+                                      builder: (context, ref, _) {
+                                        final volume = ref.watch(volumeProvider);
+                                        return VolumeSlider(
+                                          fullWidth: true,
+                                          value: volume,
+                                          onChanged: (value) {
+                                            ref
+                                                .read(volumeProvider.notifier)
+                                                .setVolume(value);
+                                          },
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: MusicSpace.md),
+                                  _QualityBadge(label: qualityLabel),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const PlayerControls(),
-                const SizedBox(height: 25),
-                const PlayerActions(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  showQueue: false,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(MusicIcons.queue),
-                        label: Text(context.l10n.queue),
-                        onPressed: () {
-                          context.pushRoute(const PlayerQueueRoute());
-                        },
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        icon: const Icon(MusicIcons.music),
-                        label: Text(context.l10n.lyrics),
-                        onPressed: () {
-                          context.pushRoute(const PlayerLyricsRoute());
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                ),
-                const SizedBox(height: 25),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Consumer(builder: (context, ref, _) {
-                    final volume = ref.watch(volumeProvider);
-                    return VolumeSlider(
-                      fullWidth: true,
-                      value: volume,
-                      onChanged: (value) {
-                        ref.read(volumeProvider.notifier).setVolume(value);
-                      },
-                    );
-                  }),
-                ),
-                const SizedBox(height: 25, width: 25),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    border: Border.all(
-                      color: theme.colorScheme.outline,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(MusicIcons.lightningOutlined, size: 16),
-                      const SizedBox(width: 4),
-                      Text(
-                        qualityLabel,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerAppBar extends StatelessWidget {
+  final VoidCallback onClose;
+  final VoidCallback? onInfo;
+  final String? subtitle;
+
+  const _PlayerAppBar({
+    required this.onClose,
+    this.onInfo,
+    this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 48,
+      child: Row(
+        children: [
+          const SizedBox(width: MusicSpace.xs),
+          IconButton(
+            iconSize: MusicSizes.icon,
+            icon: const Icon(MusicIcons.angleDown),
+            onPressed: onClose,
+          ),
+          Expanded(
+            child: Text(
+              subtitle ?? '',
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MusicType.label.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
+          IconButton(
+            iconSize: MusicSizes.icon,
+            icon: const Icon(MusicIcons.info),
+            onPressed: onInfo,
+          ),
+          const SizedBox(width: MusicSpace.xs),
+        ],
+      ),
+    );
+  }
+}
+
+class _Artwork extends StatelessWidget {
+  final String albumArt;
+  final String? trackId;
+  final VoidCallback onTap;
+
+  const _Artwork({
+    required this.albumArt,
+    required this.onTap,
+    this.trackId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final side = (width - MusicSpace.gutter * 4)
+        .clamp(160.0, MusicSizes.artworkMax)
+        .toDouble();
+
+    return Center(
+      child: Hero(
+        tag: musicArtworkHeroTag(trackId),
+        child: PressableScale(
+          onTap: onTap,
+          pressedScale: 0.98,
+          child: Container(
+            height: side,
+            width: side,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(MusicRadius.artwork),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.4),
+                  blurRadius: 32,
+                  offset: const Offset(0, 12),
                 ),
               ],
             ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(MusicRadius.artwork),
+              child: UniversalImage(
+                path: albumArt,
+                placeholder: Assets.images.albumPlaceholder.path,
+                fit: BoxFit.cover,
+              ),
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _QualityBadge extends StatelessWidget {
+  final String label;
+
+  const _QualityBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: MusicSpace.sm,
+        vertical: MusicSpace.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: MusicColors.hairline,
+        borderRadius: BorderRadius.circular(MusicRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            MusicIcons.lightningOutlined,
+            size: MusicSizes.iconSmall - 2,
+            color: scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: MusicSpace.xxs + 2),
+          Text(
+            label,
+            style: MusicType.caption.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
       ),
     );
   }

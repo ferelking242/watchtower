@@ -8,77 +8,88 @@ import 'package:watchtower/modules/music/components/image/universal_image.dart';
 import 'package:watchtower/modules/music/components/track_presentation/presentation_props.dart';
 import 'package:watchtower/modules/music/components/track_presentation/use_action_callbacks.dart';
 import 'package:watchtower/modules/music/components/track_presentation/use_is_user_playlist.dart';
+import 'package:watchtower/modules/music/design/music_design.dart';
+import 'package:watchtower/modules/music/design/music_motion.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
+import 'package:watchtower/modules/music/hooks/utils/use_palette_color.dart';
+import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/modules/playlist/playlist_create_dialog.dart';
 
+/// Collection header shared by playlists, albums, liked songs and folders.
+///
+/// Layout follows the reference app: cover on the left with a drop shadow, the
+/// title on the right, then a meta line and one action row where the primary
+/// play control is a solid disc and everything secondary is a pill or an icon.
+/// The wash behind the block is sampled from the cover so long collections feel
+/// like they belong to their artwork.
 class TrackPresentationTopSection extends HookConsumerWidget {
   const TrackPresentationTopSection({super.key});
 
   @override
   Widget build(BuildContext context, ref) {
     final mediaQuery = MediaQuery.sizeOf(context);
-    final options = TrackPresentationOptions.of(context);
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final options = TrackPresentationOptions.of(context);
     final isUserPlaylist = useIsUserPlaylist(ref, options.collectionId);
+    final palette = usePaletteGenerator(options.image);
 
-    final decorationImage = DecorationImage(
-      image: UniversalImage.imageProvider(options.image),
-      fit: BoxFit.cover,
-    );
-
-    final double imageDimension = mediaQuery.mdAndUp ? 200 : 120;
+    final imageDimension = mediaQuery.mdAndUp ? 208.0 : 132.0;
 
     final (:isLoading, :isActive, :onPlay, :onShuffle, :onAddToQueue) =
         useActionCallbacks(ref);
 
-    final playbackActions = Row(
-      children: [
-        IconButton(
-          icon: isLoading
+    final playButton = PressableScale(
+      onTap: (!isLoading && !isActive) ? onPlay : null,
+      child: Container(
+        height: MusicSizes.playButton - 8,
+        width: MusicSizes.playButton - 8,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: MusicColors.accent,
+          boxShadow: [
+            BoxShadow(
+              color: MusicColors.accent.withValues(alpha: 0.3),
+              blurRadius: 20,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Center(
+          child: isLoading
               ? const SizedBox(
                   height: 20,
                   width: 20,
-                  child: CircularProgressIndicator(),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.black,
+                  ),
                 )
-              : const Icon(MusicIcons.shuffle),
-          onPressed: (!isLoading && !isActive) ? onShuffle : null,
-        ),
-        const SizedBox(width: 8),
-        if (mediaQuery.width <= 320)
-          IconButton(
-            icon: const Icon(MusicIcons.queueAdd),
-            onPressed: (!isLoading && !isActive) ? onAddToQueue : null,
-          )
-        else
-          OutlinedButton.icon(
-            icon: const Icon(MusicIcons.add),
-            label: Text(context.l10n.queue),
-            onPressed: (!isLoading && !isActive) ? onAddToQueue : null,
-          ),
-        const SizedBox(width: 8),
-        FilledButton.icon(
-          icon: switch ((isActive, isLoading)) {
-            (true, false) => const Icon(MusicIcons.pause),
-            (false, true) => const SizedBox(
-                height: 18,
-                width: 18,
-                child: CircularProgressIndicator(
-                  color: Colors.white,
-                  strokeWidth: 2,
+              : Icon(
+                  isActive ? MusicIcons.pause : MusicIcons.play,
+                  size: 26,
+                  color: Colors.black,
                 ),
-              ),
-            _ => const Icon(MusicIcons.play),
-          },
-          label:
-              isActive ? Text(context.l10n.pause) : Text(context.l10n.play),
-          onPressed: (!isLoading && !isActive) ? onPlay : null,
         ),
-      ],
+      ),
     );
 
-    final additionalActions = Row(
+    final secondaryActions = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
+        IconButton(
+          icon: const Icon(MusicIcons.shuffle),
+          iconSize: 22,
+          tooltip: context.l10n.shuffle,
+          onPressed: (!isLoading && !isActive) ? onShuffle : null,
+        ),
+        MusicPill(
+          icon: MusicIcons.add,
+          label: context.l10n.queue,
+          onTap: (!isLoading && !isActive) ? onAddToQueue : null,
+        ),
+        const SizedBox(width: MusicSpace.xs),
         if (isUserPlaylist)
           IconButton(
             iconSize: 20.0,
@@ -129,118 +140,175 @@ class TrackPresentationTopSection extends HookConsumerWidget {
       ],
     );
 
+    final title = AutoSizeText(
+      options.title,
+      maxLines: 3,
+      minFontSize: 18,
+      overflow: TextOverflow.ellipsis,
+      style: MusicType.display.copyWith(
+        fontSize: mediaQuery.mdAndUp ? 34 : 26,
+        color: scheme.onSurface,
+      ),
+    );
+
+    final meta = Row(
+      children: [
+        if (options.owner != null) ...[
+          if (options.ownerImage != null)
+            CircleAvatar(
+              foregroundImage:
+                  UniversalImage.imageProvider(options.ownerImage!),
+              radius: 10,
+            )
+          else
+            Icon(
+              MusicIcons.user,
+              size: MusicSizes.iconSmall,
+              color: scheme.onSurfaceVariant,
+            ),
+          const SizedBox(width: MusicSpace.sm),
+          Flexible(
+            child: Text(
+              options.owner!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: MusicType.label.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: MusicSpace.sm),
+        ],
+        Text(
+          '•',
+          style: MusicType.label.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(width: MusicSpace.sm),
+        Text(
+          '${options.tracks.length}',
+          style: MusicType.label.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+
+    final cover = Container(
+      height: imageDimension,
+      width: imageDimension,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(MusicRadius.artwork),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.38),
+            blurRadius: 28,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(MusicRadius.artwork),
+        child: UniversalImage(
+          path: options.image,
+          placeholder: placeholderUrlMap[ImagePlaceholder.collection],
+          fit: BoxFit.cover,
+        ),
+      ),
+    );
+
+    final wide = mediaQuery.mdAndUp;
+
     return SliverMainAxisGroup(
       slivers: [
-        if (mediaQuery.mdAndUp) const SliverToBoxAdapter(child: SizedBox(height: 16)),
+        if (wide) const SliverToBoxAdapter(child: SizedBox(height: MusicSpace.lg)),
         SliverPadding(
-          padding: EdgeInsets.symmetric(
-            horizontal: mediaQuery.mdAndUp ? 16.0 : 8.0,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: MusicSpace.sm),
           sliver: SliverList.list(
             children: [
-              Stack(
-                children: [
-                  Positioned.fill(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(22),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          image: decorationImage,
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Container(
-                          color: Colors.black.withValues(alpha: 0.5),
-                        ),
-                      ),
-                    ),
+              Container(
+                padding: EdgeInsets.all(wide ? MusicSpace.xl : MusicSpace.lg),
+                decoration: BoxDecoration(
+                  gradient: MusicGradient.vertical(
+                    palette,
+                    base: theme.scaffoldBackgroundColor,
+                    strength: 0.6,
                   ),
-                  Container(
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              height: imageDimension,
-                              width: imageDimension,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(16),
-                                image: decorationImage,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Flexible(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  AutoSizeText(
-                                    options.title,
+                  borderRadius: BorderRadius.circular(MusicRadius.card),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (wide)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          cover,
+                          const SizedBox(width: MusicSpace.xl),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                title,
+                                if (options.description != null) ...[
+                                  const SizedBox(height: MusicSpace.sm),
+                                  Text(
+                                    options.description!,
                                     maxLines: 2,
-                                    minFontSize: 16,
-                                    style: theme.textTheme.headlineMedium!
-                                        .copyWith(color: Colors.white),
-                                  ),
-                                  if (options.description != null)
-                                    AutoSizeText(
-                                      options.description!,
-                                      maxLines: 2,
-                                      minFontSize: 14,
-                                      maxFontSize: 18,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(alpha: 0.7),
-                                        fontSize: 18,
-                                      ),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: MusicType.body.copyWith(
+                                      color: scheme.onSurfaceVariant,
                                     ),
-                                  const SizedBox(height: 16),
-                                  Wrap(
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    spacing: 8,
-                                    children: [
-                                      if (options.owner != null)
-                                        Chip(
-                                          avatar: options.ownerImage != null
-                                              ? CircleAvatar(
-                                                  foregroundImage:
-                                                      UniversalImage.imageProvider(
-                                                    options.ownerImage!,
-                                                  ),
-                                                  radius: 10,
-                                                )
-                                              : null,
-                                          label: Text(
-                                            options.owner!,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      additionalActions,
-                                    ],
                                   ),
-                                  if (mediaQuery.mdAndUp) ...[
-                                    const SizedBox(height: 16),
-                                    playbackActions,
-                                  ],
                                 ],
-                              ),
+                                const SizedBox(height: MusicSpace.md),
+                                meta,
+                                const SizedBox(height: MusicSpace.lg),
+                                Wrap(
+                                  spacing: MusicSpace.md,
+                                  runSpacing: MusicSpace.sm,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [playButton, secondaryActions],
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        if (mediaQuery.smAndDown) ...[
-                          const SizedBox(height: 16),
-                          playbackActions,
+                          ),
                         ],
-                      ],
-                    ),
-                  ),
-                ],
+                      )
+                    else ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          cover,
+                          const SizedBox(width: MusicSpace.lg),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                title,
+                                const SizedBox(height: MusicSpace.sm),
+                                meta,
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: MusicSpace.lg),
+                      Row(
+                        children: [
+                          playButton,
+                          const SizedBox(width: MusicSpace.md),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: secondaryActions,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),
