@@ -44,7 +44,6 @@ import 'package:watchtower/modules/dev/component_gallery_screen.dart';
 import 'package:watchtower/modules/browse/extension/layout_json_editor_screen.dart';
 import 'package:watchtower/modules/watch/home/extension_home_empty_state.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
-import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/modules/media/extension_image_headers.dart';
 import 'package:watchtower/widgets/kaomoji_empty.dart';
@@ -94,6 +93,12 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
   final _feedController = ScrollController();
   bool _showCompactHeader = false;
   late bool _isSearching = widget.initialSearchQuery?.trim().isNotEmpty == true;
+
+  /// Feed scroll offset captured when the user opens search. Returning to the
+  /// feed rebuilds its scroll view, which would otherwise start at the top and
+  /// read as "the home reloaded".
+  double _feedOffsetBeforeSearch = 0;
+  bool _restoreFeedOffset = false;
   bool _layoutReady = false;
   Object? _layoutError;
   UiLayout _layout = UiLayout.empty;
@@ -746,6 +751,28 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
     );
   }
 
+  void _openSearch() {
+    if (_feedController.hasClients) {
+      _feedOffsetBeforeSearch = _feedController.offset;
+      _restoreFeedOffset = true;
+    }
+    setState(() => _isSearching = true);
+  }
+
+  void _closeSearch() => setState(() => _isSearching = false);
+
+  void _scheduleFeedOffsetRestore() {
+    if (!_restoreFeedOffset) return;
+    _restoreFeedOffset = false;
+    final offset = _feedOffsetBeforeSearch;
+    if (offset <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_feedController.hasClients) return;
+      final max = _feedController.position.maxScrollExtent;
+      _feedController.jumpTo(offset > max ? max : offset);
+    });
+  }
+
   Widget _buildBody(BuildContext context) {
     // Smart Library is an on-device index, not an extension. Return before
     // watching any extension providers or loading a remote layout.
@@ -757,10 +784,12 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
       return ExtensionSearchScreen(
         source: source,
         initialQuery: widget.initialSearchQuery,
-        onClose: () => setState(() => _isSearching = false),
+        onClose: _closeSearch,
         onOpen: _openItem,
       );
     }
+
+    _scheduleFeedOffsetRestore();
 
     final initialSectionId = widget.initialSectionId;
     if (initialSectionId != null && !widget.isLocalLibrary) {
@@ -781,7 +810,7 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
       }
       return _ExtensionHomeLoading(
         source: source,
-        onSearch: () => setState(() => _isSearching = true),
+        onSearch: _openSearch,
         onRefresh: _refresh,
       );
     }
@@ -875,7 +904,7 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
     if (isLoading && popular.isEmpty && latest.isEmpty && retainedError == null && !hasError) {
       return _ExtensionHomeLoading(
         source: source,
-        onSearch: () => setState(() => _isSearching = true),
+        onSearch: _openSearch,
         onRefresh: _refresh,
       );
     }
@@ -892,7 +921,7 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
       layout: _layout,
       controller: _feedController,
       showCompactHeader: _showCompactHeader,
-      onSearch: () => setState(() => _isSearching = true),
+      onSearch: _openSearch,
       onOpen: _openItem,
       onRefresh: _refresh,
       layoutEditorMode: widget.layoutEditorMode,
@@ -2690,21 +2719,19 @@ class _ExtensionFeedOverlayHeader extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onLibrary;
   final VoidCallback onSettings;
-  final bool transparent;
 
   const _ExtensionFeedOverlayHeader({
     required this.source,
     required this.onSearch,
     required this.onLibrary,
     required this.onSettings,
-    this.transparent = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: transparent ? Colors.transparent : const Color(0xFF0B0B11),
-      elevation: transparent ? 0 : 1,
+      color: const Color(0xFF0B0B11),
+      elevation: 1,
       shadowColor: Colors.black.withValues(alpha: .12),
       child: SafeArea(
         bottom: false,

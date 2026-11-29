@@ -554,16 +554,20 @@ class _NovelHomeScreenState extends ConsumerState<NovelHomeScreen> {
           ),
 
           // ── Custom list sections ───────────────────────────────────────────
-          ..._customLists.asMap().entries.map((entry) {
-            final idx = entry.key;
-            final cl = entry.value;
-            final listId = cl['id'] as String;
-            final listName = cl['name'] as String? ?? listId;
-            final isDerniers = idx == 0;
-            final isTop = idx == 1;
+          // A SliverList inflates its children lazily, so a shelf only watches
+          // its provider (and starts its extension call) when the user scrolls
+          // near it. Building every shelf in the slivers list started all the
+          // calls at once and they queued behind each other.
+          SliverList.builder(
+            itemCount: _customLists.length,
+            itemBuilder: (ctx, idx) {
+              final cl = _customLists[idx];
+              final listId = cl['id'] as String;
+              final listName = cl['name'] as String? ?? listId;
+              final isDerniers = idx == 0;
+              final isTop = idx == 1;
 
-            return SliverToBoxAdapter(
-              child: Column(
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildSectionHeader(
@@ -611,9 +615,9 @@ class _NovelHomeScreenState extends ConsumerState<NovelHomeScreen> {
                     },
                   ),
                 ],
-              ),
-            );
-          }),
+              );
+            },
+          ),
 
           // ── Fallback: show latest row when no custom lists ─────────────────
           if (_customLists.isEmpty && supportsLatest)
