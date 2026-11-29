@@ -14,6 +14,7 @@ import 'package:watchtower/services/get_custom_list.dart';
 import 'package:watchtower/services/get_detail.dart';
 import 'package:watchtower/services/get_filter_list.dart';
 import 'package:watchtower/services/get_latest_updates.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/services/get_popular.dart';
 import 'package:watchtower/services/extension_page_cache.dart';
 import 'package:watchtower/services/get_source_baseurl.dart';
@@ -92,6 +93,11 @@ class _NovelHomeScreenState extends ConsumerState<NovelHomeScreen> {
     super.initState();
     _scrollCtrl.addListener(_onScroll);
     _homeScrollCtrl.addListener(_onHomeScroll);
+    if (widget.source.id != null) {
+      SessionRestore.instance.noteScreen('extensionHome', {
+        'sourceId': widget.source.id,
+      });
+    }
     _loadLayout();
   }
 

@@ -51,6 +51,7 @@ import 'package:watchtower/services/http/m_client.dart';
 import 'package:watchtower/services/extension_worker_count.dart';
 import 'package:watchtower/services/isolate_service.dart';
 import 'package:watchtower/services/startup_breadcrumb.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/services/fetch_item_sources.dart';
 import 'package:watchtower/services/fetch_sources_list.dart'
     show hasPendingExtensionUpdate, installExtensionUpdate;
@@ -501,6 +502,9 @@ void main(List<String> args) async {
       }
 
       needsOnboarding = !await onboardingIsComplete();
+      // Read the screen the previous run ended on before the router exists, so
+      // the shell can open on the tab the user left instead of the first one.
+      await SessionRestore.instance.load();
       runApp(
         MultiProvider(
           providers: [
@@ -914,6 +918,10 @@ class _MyAppState extends ConsumerState<MyApp>
         unawaited(windowManager.show());
         unawaited(windowManager.focus());
       }
+      // Reopen the screen the previous run ended on. Android (and the OEM
+      // launchers that mimic it) kills a backgrounded process without warning,
+      // which used to bring the user back on the first tab.
+      unawaited(_restoreSessionScreen());
       // Refresh installed extension repositories once after the first frame.
       // This is the source of truth for both the in-app notification centre
       // and the actionable native notification.
@@ -947,7 +955,7 @@ class _MyAppState extends ConsumerState<MyApp>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       if (!kIsWeb) {
-        unawaited(_refreshInstalledExtensionUpdates());
+        unawaited(_refreshInstalledExtensionUpdates(throttled: true));
         unawaited(
           WatchtowerNotificationService.instance.checkForUpdateAndNotify(),
         );
@@ -970,6 +978,7 @@ class _MyAppState extends ConsumerState<MyApp>
         state == AppLifecycleState.hidden) {
       // Snapshot everything before the process can be killed, so the most
       // recent state survives an uninstall/reinstall.
+      unawaited(SessionRestore.instance.flush());
       if (!kIsWeb) unawaited(AutoBackupService.backupNow());
       if (!kIsWeb && Platform.isLinux) {
         return;
@@ -979,6 +988,26 @@ class _MyAppState extends ConsumerState<MyApp>
       if (lockEnabled) {
         ref.read(appUnlockedStateProvider.notifier).lock();
       }
+    }
+  }
+
+  /// Reopens the screen recorded by the previous run, if any.
+  Future<void> _restoreSessionScreen() async {
+    if (needsOnboarding) return;
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final route = await SessionRestore.instance.restore(
+        ref.read(routerProvider),
+      );
+      if (route != null) {
+        debugPrint('[startup] session restored on "$route"');
+      }
+    } catch (error) {
+      AppLogger.log(
+        'Session restore failed',
+        logLevel: LogLevel.debug,
+        error: error,
+      );
     }
   }
 
@@ -1008,9 +1037,25 @@ class _MyAppState extends ConsumerState<MyApp>
     }
   }
 
-  Future<void> _refreshInstalledExtensionUpdates() async {
+  /// A resume happens after every notification shade pull, screen-off and
+  /// app switch: refreshing every installed source each time kept the network
+  /// and the CPU busy while the user was reading.
+  static const Duration _extensionRefreshMinGap = Duration(minutes: 15);
+  DateTime? _lastExtensionRefreshAt;
+
+  Future<void> _refreshInstalledExtensionUpdates({
+    bool throttled = false,
+  }) async {
     if (kIsWeb || _extensionRefreshInFlight) return;
+    if (throttled) {
+      final last = _lastExtensionRefreshAt;
+      if (last != null &&
+          DateTime.now().difference(last) < _extensionRefreshMinGap) {
+        return;
+      }
+    }
     _extensionRefreshInFlight = true;
+    _lastExtensionRefreshAt = DateTime.now();
     try {
       final types = (await isar.sources.buildQuery<Source>().findAll())
           .where(

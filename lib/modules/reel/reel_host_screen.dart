@@ -6,6 +6,7 @@ import 'package:reel/app.dart';
 import 'package:reel/core/contract/ui_contract.dart';
 import 'package:reel/core/host/reel_host.dart';
 
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/models/ui_layout.dart';
 import 'package:watchtower/modules/reel/reel_local_transport.dart';
@@ -50,6 +51,11 @@ class _ReelHostScreenState extends ConsumerState<ReelHostScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.source.id != null) {
+      SessionRestore.instance.noteScreen('extensionHome', {
+        'sourceId': widget.source.id,
+      });
+    }
     _loadLayout();
   }
 

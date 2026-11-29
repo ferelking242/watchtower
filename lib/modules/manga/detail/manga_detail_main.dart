@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/main.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/manga/detail/manga_details_view.dart';
@@ -47,6 +48,9 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
   @override
   void initState() {
     super.initState();
+    SessionRestore.instance.noteScreen('mangaDetail', {
+      'mangaId': widget.mangaId,
+    });
     _init();
   }
 

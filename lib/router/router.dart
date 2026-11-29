@@ -114,6 +114,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:watchtower/remote/remote_mode_screen.dart';
 import 'package:watchtower/remote/remote_setup_screen.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
+import 'package:watchtower/services/session_restore.dart';
 part 'router.g.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -128,7 +129,10 @@ GoRouter router(Ref ref) {
   // Redirect to onboarding on first launch (marker file absent).
   // needsOnboarding is set in main() before runApp() and imported from
   // onboarding_state.dart which is already imported in this file.
-  final destination = needsOnboarding ? '/onboarding' : mainLocation;
+  // The tab the user was on when the OS killed the app: starting there keeps
+  // the restored page's Back gesture on the tab they actually left.
+  final lastTab = needsOnboarding ? null : SessionRestore.instance.pendingTab;
+  final destination = needsOnboarding ? '/onboarding' : (lastTab ?? mainLocation);
 
   return GoRouter(
     observers: [],
@@ -195,6 +199,10 @@ class RouterCurrentLocationState extends _$RouterCurrentLocationState {
         final location = _currentLocation();
         if (location != null) {
           state = location;
+          SessionRestore.instance.observeBaseLocation(
+            location,
+            isBaseLayer: _isBaseLayer(router),
+          );
           // Breadcrumb for the diagnostics report: a native abort leaves no
           // Dart stack, so the last route is often the only clue to the screen
           // that was open when the process died.
@@ -206,6 +214,16 @@ class RouterCurrentLocationState extends _$RouterCurrentLocationState {
 
   void refresh() {
     _listener();
+  }
+
+  /// True when the router sits on a plain destination: no page has been pushed
+  /// on top, so the location is the tab a restored screen belongs over.
+  bool _isBaseLayer(GoRouter router) {
+    try {
+      return router.routerDelegate.currentConfiguration.matches.length <= 1;
+    } catch (_) {
+      return true;
+    }
   }
 }
 

@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/settings.dart';
@@ -76,6 +77,9 @@ class _MangaReaderViewState extends ConsumerState<MangaReaderView> {
   @override
   void initState() {
     super.initState();
+    SessionRestore.instance.noteScreen('mangaReader', {
+      'chapterId': widget.chapterId,
+    });
     // Refresh a provider that already holds this chapter's pages (a prior
     // reader session, a preload). Done *before* the first `build` watches it:
     // a post-frame callback ran after that first watch had already started the

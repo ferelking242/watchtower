@@ -29,6 +29,7 @@ import 'package:watchtower/services/anti_bot/cloudflare_challenge_bus.dart';
 import 'package:watchtower/services/get_custom_list.dart';
 import 'package:watchtower/services/get_latest_updates.dart';
 import 'package:watchtower/services/get_popular.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/services/extension_page_cache.dart';
 import 'package:watchtower/services/icon_cache_service.dart';
 import 'package:watchtower/services/layout_downloader.dart';
@@ -142,6 +143,15 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
       ),
     );
     _feedController.addListener(_updateCompactHeader);
+    if (widget.isLocalLibrary) {
+      SessionRestore.instance.noteScreen('localLibrary', {
+        'itemType': (widget.localItemType ?? ItemType.manga).name,
+      });
+    } else if (source.id != null) {
+      SessionRestore.instance.noteScreen('extensionHome', {
+        'sourceId': source.id,
+      });
+    }
     if (!widget.isLocalLibrary) _loadLayout();
     CloudflareChallengeBus.instance.challenge.addListener(_onChallengeChanged);
     final pending = CloudflareChallengeBus.instance.challenge.value;

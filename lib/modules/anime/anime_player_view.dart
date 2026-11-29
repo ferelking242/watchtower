@@ -1,3 +1,4 @@
+import 'package:watchtower/services/session_restore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/main.dart';
@@ -35,6 +36,9 @@ class _AnimePlayerViewState extends ConsumerState<AnimePlayerView> {
   @override
   void initState() {
     super.initState();
+    SessionRestore.instance.noteScreen('animePlayer', {
+      'episodeId': widget.episodeId,
+    });
     _resolve();
   }
 
