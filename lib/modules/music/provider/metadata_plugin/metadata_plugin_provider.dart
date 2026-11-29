@@ -107,7 +107,11 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
     // so the subscription callback never fires with intermediate data that
     // overwrites the correct default selection.
     final plugins = await database.pluginsTable.select().get();
-    final pluginState = await toStatePlugins(plugins);
+    var pluginState = await toStatePlugins(plugins);
+    await _removeRetiredPlugins(pluginState);
+    pluginState = await toStatePlugins(
+      await database.pluginsTable.select().get(),
+    );
     await _loadDefaultPlugins(pluginState);
 
     // Now subscribe — only future DB mutations will update state.
@@ -244,6 +248,22 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
           : a;
     } catch (_) {
       return a;
+    }
+  }
+
+  /// Slugs of plugins that used to ship in the catalogue and must not stay
+  /// installed. `youtube-music` was a duplicate of the bundled `youtube-audio`
+  /// source and published a renumbered copy of the upstream 1.0.0 plugin.
+  static const _retiredPluginSlugs = {'youtube-music', 'youtubemusic'};
+
+  Future<void> _removeRetiredPlugins(MetadataPluginState pluginState) async {
+    for (final plugin in pluginState.plugins) {
+      if (!_retiredPluginSlugs.contains(plugin.slug)) continue;
+      try {
+        await removePlugin(plugin);
+      } catch (_) {
+        // A plugin that cannot be removed must not block the bundled ones.
+      }
     }
   }
 

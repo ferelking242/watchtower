@@ -433,11 +433,10 @@ class AudioPlayerNotifier extends Notifier<AudioPlayerState> {
     );
 
     // Match libmpv's user-agent to the resolved stream URL while the playlist
-    // opens. The local proxy answers /stream/<id> with a 302 to the YouTube
-    // CDN, and mpv follows it using its own UA — if the URL's c= client doesn't
-    // match, the CDN answers 403 and playback stays silent while state says
-    // "playing". Best-effort, in parallel, never delays playback: on
-    // timeout/error we keep the previous UA (Android client).
+    // opens. The local proxy sets its own UA when it fetches the CDN, but mpv
+    // still needs a matching UA for the direct-redirect fallback. Best-effort,
+    // in parallel, never delays playback: on timeout/error we keep the
+    // previous UA (Android client).
     if (intendedActiveTrack.track is SpotubeFullTrackObject) {
       unawaited(_matchUserAgentFor(intendedActiveTrack));
     }

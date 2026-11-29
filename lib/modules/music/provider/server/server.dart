@@ -49,6 +49,12 @@ final serverProvider = FutureProvider(
 
     ref.onDispose(() {
       server.close();
+      // The static port outlives the provider. Leaving it set made
+      // `_ensurePlaybackServer` skip the restart and every new Media point at
+      // a socket that no longer listens.
+      if (SpotubeMedia.serverPort == server.port) {
+        SpotubeMedia.serverPort = 0;
+      }
     });
 
     return (

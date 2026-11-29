@@ -31,6 +31,28 @@ final _deviceClients = Set.unmodifiable({
   YoutubeApiClient.safari,
 });
 
+/// libmpv/FFmpeg opens HTTP streams with an open-ended range (`bytes=0-`).
+/// googlevideo rejects that on some client URLs (notably ANDROID_VR and MWEB)
+/// with 403, which surfaces as the unhelpful `Failed to open http://127.0.0.1`.
+/// Relaying the request through Dart lets us turn it into a bounded range the
+/// CDN accepts; mpv then asks for the next chunk on its own.
+const int _kRangeChunkSize = 1024 * 1024;
+
+@visibleForTesting
+String boundedRange(String? range) {
+  final raw = range?.trim();
+  final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(raw ?? '');
+  if (match == null) return 'bytes=0-${_kRangeChunkSize - 1}';
+
+  final start = int.parse(match.group(1)!);
+  final end = match.group(2)!;
+  if (end.isNotEmpty) return raw!;
+  return 'bytes=$start-${start + _kRangeChunkSize - 1}';
+}
+
+/// Hop-by-hop headers that must not be forwarded from Dio to shelf.
+const _strippedProxyHeaders = {'transfer-encoding', 'connection'};
+
 /// Returns the YouTube user-agent that matches the client type embedded in
 /// [url]'s `c=` query parameter (e.g. ANDROID, IOS, MWEB).
 /// Sending a mismatched user-agent causes the CDN to return 403.
@@ -61,7 +83,14 @@ class ServerPlaybackRoutes {
   AudioPlayerState get playlist => ref.read(audioPlayerProvider);
   final Dio dio;
 
-  ServerPlaybackRoutes(this.ref) : dio = Dio();
+  ServerPlaybackRoutes(this.ref)
+      : dio = Dio(
+          BaseOptions(
+            autoUncompress: false,
+            followRedirects: true,
+            maxRedirects: 8,
+          ),
+        );
 
   Future<String> _getTrackCacheFilePath(SourcedTrack track) async {
     return join(
@@ -83,8 +112,16 @@ class ServerPlaybackRoutes {
     final activeSourcedTrack =
         await ref.read(activeTrackSourcesProvider.future);
 
-    final media = audioPlayer.playlist.medias
-        .firstWhereOrNull((e) => e.uri == request.requestedUri.toString());
+    final media = audioPlayer.playlist.medias.firstWhereOrNull((e) {
+      if (e.uri == request.requestedUri.toString()) return true;
+      // libmpv may append a query or normalise the URL; the track id in the
+      // path is the stable part of our own proxy URL.
+      try {
+        return Uri.parse(e.uri).pathSegments.last == trackId;
+      } catch (_) {
+        return false;
+      }
+    });
     if (media == null) return null;
     final spotubeMedia =
         media is SpotubeMedia ? media : SpotubeMedia.media(media);
@@ -132,9 +169,9 @@ class ServerPlaybackRoutes {
           .swapWithNextSibling();
     }
 
-    // Return a synthetic HEAD response instead of querying YouTube CDN.
-    // Dart's HttpClient TLS fingerprint is rejected by YouTube CDN (→ 403).
-    // libmpv only needs content-type + accept-ranges to proceed to GET.
+    // Return a synthetic HEAD response instead of querying the CDN.
+    // googlevideo rejects HEAD for videoplayback URLs; libmpv only needs
+    // content-type + accept-ranges to proceed to the GET, which we proxy.
     return dio_lib.Response<Uint8List>(
       statusCode: 200,
       headers: Headers.fromMap({
@@ -190,11 +227,16 @@ class ServerPlaybackRoutes {
             "user-agent": _userAgentForUrl(targetUrl),
             "Cache-Control": "max-age=3600",
             "Connection": "keep-alive",
-            "host": Uri.parse(targetUrl).host,
+            "Accept-Encoding": "identity",
+            // Never forward a Host header: googlevideo answers with a 302 to a
+            // different node, and a pinned Host makes that follow-up request
+            // resolve to the wrong virtual host (403).
             if (headers.containsKey("range")) "range": headers["range"],
           },
           responseType: ResponseType.stream,
           validateStatus: (status) => status! < 400,
+          followRedirects: true,
+          maxRedirects: 8,
         );
 
     // YouTube CDN returns 403 on HEAD requests for videoplayback URLs,
@@ -300,6 +342,69 @@ class ServerPlaybackRoutes {
     return res;
   }
 
+  /// Relays the CDN body through the local server.
+  ///
+  /// libmpv opens every stream with `Range: bytes=0-`; some googlevideo
+  /// clients answer that (and a request with no range) with 403. We rewrite
+  /// the range to a bounded chunk and let mpv request the next one. This also
+  /// keeps libmpv on plain HTTP to loopback, away from its bundled TLS stack.
+  Future<Response> proxyTrack(Request request, SourcedTrack track) async {
+    var url = track.url ??
+        await ref
+            .read(sourcedTrackProvider(track.query).notifier)
+            .swapWithNextSibling()
+            .then((t) => t.url!);
+
+    final requestedRange = request.headers['range'];
+    final range = boundedRange(requestedRange);
+
+    Options options(String targetUrl) => Options(
+          headers: {
+            'user-agent': _userAgentForUrl(targetUrl),
+            'accept-encoding': 'identity',
+            'referer': 'https://www.youtube.com/',
+            'range': range,
+          },
+          responseType: ResponseType.stream,
+          validateStatus: (status) => status! < 400,
+          followRedirects: true,
+          maxRedirects: 8,
+        );
+
+    dio_lib.Response<ResponseBody> res;
+    try {
+      res = await dio.get<ResponseBody>(url, options: options(url));
+    } catch (e, stack) {
+      AppLogger.reportError(e, stack);
+      final refreshed = await ref
+          .read(sourcedTrackProvider(track.query).notifier)
+          .refreshStreamingUrl();
+      url = refreshed.url!;
+      AppLogger.log.i('Refreshing ${track.query.name}: $url');
+      res = await dio.get<ResponseBody>(url, options: options(url));
+    }
+
+    AppLogger.log.i(
+      'Proxying ${track.query.name}\n'
+      'Range: $requestedRange -> $range\n'
+      'Status Code: ${res.statusCode}\n'
+      'Headers: ${res.headers.map}',
+    );
+
+    final headers = <String, List<String>>{
+      for (final entry in res.headers.map.entries)
+        if (!_strippedProxyHeaders.contains(entry.key.toLowerCase()))
+          entry.key: entry.value,
+    };
+    headers.putIfAbsent('accept-ranges', () => const ['bytes']);
+
+    return Response(
+      res.statusCode!,
+      body: res.data?.stream,
+      headers: headers,
+    );
+  }
+
   /// @head('/stream/<trackId>')
   Future<Response> headStreamTrackId(Request request, String trackId) async {
     try {
@@ -350,20 +455,23 @@ class ServerPlaybackRoutes {
         }
       }
 
-      // For non-cached tracks, redirect MediaKit's libmpv to the CDN URL
-      // directly instead of proxying through Dart.  Dart's HttpClient TLS
-      // fingerprint causes YouTube CDN to return 403; libmpv's native
-      // HTTP stack (via FFmpeg) is accepted by YouTube CDN.
-      String url = sourcedTrack.url ??
-          await ref
-              .read(sourcedTrackProvider(sourcedTrack.query).notifier)
-              .swapWithNextSibling()
-              .then((t) => t.url!);
-
-      AppLogger.log.i(
-        "CDN redirect: ${sourcedTrack.query.name}\nURL: $url",
-      );
-      return Response.found(url);
+      // Proxy every non-cached track. libmpv's native HTTP stack asks for an
+      // open-ended range that googlevideo sometimes rejects, and its bundled
+      // TLS stack is a second failure point; the local relay avoids both.
+      try {
+        return await proxyTrack(request, sourcedTrack);
+      } catch (e, stack) {
+        AppLogger.reportError(e, stack);
+        final url = sourcedTrack.url;
+        if (url != null) {
+          AppLogger.log.w(
+            'Proxy failed for ${sourcedTrack.query.name}, '
+            'falling back to the CDN redirect',
+          );
+          return Response.found(url);
+        }
+        return Response.internalServerError();
+      }
     } catch (e, stack) {
       AppLogger.reportError(e, stack);
       return Response.internalServerError();

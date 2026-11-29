@@ -28,11 +28,13 @@ class CustomPlayer extends Player {
   DateTime? _lastPlayerErrorAt;
   int _suppressedPlayerErrors = 0;
   bool _stoppedOnFatalError = false;
+  final Set<String> _loggedMpvErrors = {};
 
   static final _unrecoverablePlayerError = RegExp(
     r'Failed to resolve hostname|No address associated with hostname|'
     r'Name or service not known|No such file or directory|'
-    r'Protocol not found|Failed to open .*No such file',
+    r'Protocol not found|Failed to open .*No such file|'
+    r'HTTP error (?:4\d\d|5\d\d)',
     caseSensitive: false,
   );
 
@@ -112,6 +114,22 @@ class CustomPlayer extends Player {
         }
       }),
       stream.error.listen(_handlePlayerError),
+      // media_kit only surfaces `cplayer`/`stream`/`ad`/`vd` errors on
+      // `stream.error`; the real reason for an HTTP failure lives in an
+      // `ffmpeg`/`tls`/`http` log line. Keep those so a failed open is
+      // diagnosable instead of just "Failed to open <url>".
+      stream.log.listen((event) {
+        if (event.level != 'error') return;
+        final prefix = event.prefix.trim();
+        if (prefix == 'cplayer' ||
+            prefix == 'stream' ||
+            prefix == 'ad' ||
+            prefix == 'vd') {
+          return;
+        }
+        final line = '[mpv/$prefix] ${event.text.trim()}';
+        if (_loggedMpvErrors.add(line)) AppLogger.log.e(line);
+      }),
       // Guard: stale local-proxy media is never mandatory. If the stream URL
       // is unreachable (port-0 race, server disposed during a pause), log once
       // and keep the app alive instead of throwing.

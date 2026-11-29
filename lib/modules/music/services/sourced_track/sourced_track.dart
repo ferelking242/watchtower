@@ -355,10 +355,15 @@ class SourcedTrack extends BasicSourcedTrack {
       return exactMatch;
     }
 
-    // Find the preset with closest quality to the supplied quality
-    return sources.where((source) {
-      return source.container == preset.name;
-    }).reduce((prev, curr) {
+    // Find the preset with closest quality to the supplied quality. When the
+    // plugin returned no stream for the selected container (a webm-only
+    // manifest against the mp4 fallback, for example), fall back to every
+    // source instead of reducing an empty iterable and failing playback.
+    final matching =
+        sources.where((source) => source.container == preset.name).toList();
+    final candidates = matching.isEmpty ? sources : matching;
+
+    return candidates.reduce((prev, curr) {
       if (quality is SpotubeAudioLosslessContainerQuality) {
         final prevDiff = ((prev.sampleRate ?? 0) - quality.sampleRate).abs() +
             ((prev.bitDepth ?? 0) - quality.bitDepth).abs();
