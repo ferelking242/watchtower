@@ -541,11 +541,6 @@ class MediaGridSection extends StatelessWidget {
     // from its width through [childAspectRatio].
     final tagSpacing = 10.0;
     final rowSpacing = mainAxisSpacing ?? (isTagGrid ? tagSpacing : 16);
-    final childAspectRatio = isLandscapeGrid
-        ? 1.25
-        : itemCardBuilder == null
-        ? .5
-        : .52;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -588,6 +583,15 @@ class MediaGridSection extends StatelessWidget {
                           effectiveColumnCount)
                       .clamp(1.0, double.infinity)
                       .toDouble();
+            // A landscape card is a 16:9 still plus a title line and an
+            // optional description, so its height is not a constant ratio of
+            // its width. A fixed 1.25 was 14–22 px too short on phones and
+            // clipped every landscape grid; derive the ratio from the cell.
+            final childAspectRatio = isLandscapeGrid
+                ? cellWidth / (cellWidth * 9 / 16 + 46)
+                : itemCardBuilder == null
+                ? .5
+                : .52;
             final visibleItems = items
                 .take(effectiveColumnCount * rowCount)
                 .toList(growable: false);
@@ -606,11 +610,10 @@ class MediaGridSection extends StatelessWidget {
             // cellWidth, i.e. ~230 px for a 3-column grid — so the grid was
             // clipped and its last row stayed half off-screen, most visibly on
             // the final home section. Derive the height from the real cell.
-            final cellHeight = horizontal
-                ? 166.0
-                : isTagGrid
-                ? 72.0
-                : cellWidth / childAspectRatio;
+            // Horizontal grids are sized from the same cell rule as vertical
+            // ones: a hard-coded 166 px row clipped the poster card (which
+            // needs 1.5x its width plus a title block) by 50 px.
+            final cellHeight = isTagGrid ? 72.0 : cellWidth / childAspectRatio;
             final gridHeight =
                 usedRows * cellHeight + (usedRows - 1) * rowSpacing;
 

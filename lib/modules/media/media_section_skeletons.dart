@@ -13,23 +13,18 @@ class MediaPosterRailSkeleton extends StatelessWidget {
   const MediaPosterRailSkeleton({
     required this.title,
     this.itemCount = 6,
-    this.onSeeAll,
     super.key,
   });
 
   final String title;
   final int itemCount;
-  final bool? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
     final cardWidth = AppUI.horizontalCardWidth(context);
     return Column(
       children: [
-        AppSectionHeader(
-          title: title,
-          actionLabel: (onSeeAll ?? false) ? ' ' : null,
-        ),
+        AppSectionHeader(title: title),
         SizedBox(
           width: double.infinity,
           height: cardWidth * 1.5 + 62,
@@ -252,11 +247,6 @@ class MediaGridSectionSkeleton extends StatelessWidget {
     final isTagGrid = cardStyle == 'tag';
     final isLandscapeGrid = cardStyle == 'landscape';
     final rowSpacing = mainAxisSpacing ?? (isTagGrid ? 10.0 : 16);
-    final childAspectRatio = isLandscapeGrid
-        ? 1.25
-        : cardWidth == null
-        ? .5
-        : .52;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -289,11 +279,12 @@ class MediaGridSectionSkeleton extends StatelessWidget {
                           effectiveColumnCount)
                       .clamp(1.0, double.infinity)
                       .toDouble();
-            final cellHeight = horizontal
-                ? 166.0
-                : isTagGrid
-                ? 72.0
-                : cellWidth / childAspectRatio;
+            final childAspectRatio = isLandscapeGrid
+                ? cellWidth / (cellWidth * 9 / 16 + 46)
+                : cardWidth == null
+                ? .5
+                : .52;
+            final cellHeight = isTagGrid ? 72.0 : cellWidth / childAspectRatio;
             final gridHeight =
                 rowCount * cellHeight + (rowCount - 1) * rowSpacing;
 
