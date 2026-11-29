@@ -1311,6 +1311,9 @@ jobs:
       - build-android-tv
     permissions:
       contents: write
+      # The release tag is pushed over a range of commits that edit workflow
+      # files; without this the push is rejected and no asset is published.
+      workflows: write
     steps:
       - uses: actions/checkout@v5
         with:

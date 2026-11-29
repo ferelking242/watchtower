@@ -12,6 +12,9 @@ on:
 
 permissions:
   contents: write
+  # Pushing the android-tv-latest tag touches commits that edit workflow files,
+  # which the token may not do without this permission.
+  workflows: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
