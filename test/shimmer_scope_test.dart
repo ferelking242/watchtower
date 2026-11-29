@@ -34,6 +34,30 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('the hub skeleton spells out the section titles', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        _app(const Scaffold(body: AnimeDiscoveryLoadingScreen())),
+      );
+      await tester.pump();
+
+      // Titles never change, so hiding them behind a grey bar only made the
+      // page look broken. They are real text from the first frame.
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(AnimeDiscoveryLoadingScreen)),
+      )!;
+      expect(find.text(l10n.anime_feed_featured), findsOneWidget);
+      expect(find.text(l10n.anime_feed_top10), findsOneWidget);
+      // Slivers below the fold are not built yet, so only the first screenful
+      // can be asserted; the point is that these are real headings, not bars.
+      expect(find.byType(AppSectionHeader), findsAtLeastNWidgets(2));
+    });
+
     testWidgets('placeholders outside a scope keep their own shimmer', (
       tester,
     ) async {

@@ -2296,12 +2296,14 @@ class _PeopleLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: 8,
-      itemBuilder: (_, index) => const Padding(
-        padding: EdgeInsets.only(bottom: 10),
-        child: SizedBox(height: 66, child: AppShimmerBlock()),
+    return AppShimmerScope(
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: 8,
+        itemBuilder: (_, index) => const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: SizedBox(height: 66, child: AppShimmerBlock()),
+        ),
       ),
     );
   }

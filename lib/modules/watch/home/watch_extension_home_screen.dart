@@ -2360,6 +2360,12 @@ class _ExtensionLayoutSectionLoading extends StatelessWidget {
     // geometry as the real widget. A section that arrives 40 px shorter than
     // its skeleton shifts the whole feed under the finger.
     if (definition == null || definition.galleryFamily == null) {
+      return AppShimmerScope(child: _layoutSkeleton(context, definition));
+    }
+    return AppShimmerScope(child: _galleryPreviewSkeleton(context, definition));
+  }
+
+  Widget _layoutSkeleton(BuildContext context, LayoutComponentDefinition? definition) {
       return switch (definition?.renderer) {
         null => MediaPosterRailSkeleton(title: title),
         LayoutComponentRenderer.spotlight => const MediaHeroSkeleton(),
@@ -2396,8 +2402,12 @@ class _ExtensionLayoutSectionLoading extends StatelessWidget {
         LayoutComponentRenderer.homeEpisodeCard ||
         LayoutComponentRenderer.chapterCard => MediaPosterRailSkeleton(title: title),
       };
-    }
+  }
 
+  Widget _galleryPreviewSkeleton(
+    BuildContext context,
+    LayoutComponentDefinition definition,
+  ) {
     final preview = definition.loadingPreview;
     final titleWidth = title.length.clamp(86, 180).toDouble();
 
@@ -3006,33 +3016,35 @@ class _ExtensionHomeLoading extends StatelessWidget {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: ExtensionAppleRefreshable(
         onRefresh: onRefresh,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ExtensionFeedTopHeader(
+        child: AppShimmerScope(
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ExtensionFeedTopHeader(
                 source: source,
                 onSearch: onSearch,
                 onLibrary: () => context.push('/Library'),
                 onSettings: () => context.push('/extension_detail', extra: source),
               ),
-              AppHeroShimmer(height: (MediaQuery.sizeOf(context).height * .56).clamp(480.0, 590.0)),
-              _ExtensionSkeletonSection(
-                titleWidth: 154,
-                child: const _ExtensionRankedWideShimmer(),
-              ),
-              _ExtensionSkeletonSection(titleWidth: 112, child: const _ExtensionShowcaseShimmer()),
-              _ExtensionSkeletonSection(
-                titleWidth: 126,
-                child: const ExtensionCollectionCardShimmer(),
-              ),
-              _ExtensionSkeletonSection(
-                titleWidth: 94,
-                child: SizedBox(height: 206, child: AppLandscapeRowShimmer()),
-              ),
-              const SizedBox(height: 112),
-            ],
+                AppHeroShimmer(height: (MediaQuery.sizeOf(context).height * .56).clamp(480.0, 590.0)),
+                _ExtensionSkeletonSection(
+                  titleWidth: 154,
+                  child: const _ExtensionRankedWideShimmer(),
+                ),
+                _ExtensionSkeletonSection(titleWidth: 112, child: const _ExtensionShowcaseShimmer()),
+                _ExtensionSkeletonSection(
+                  titleWidth: 126,
+                  child: const ExtensionCollectionCardShimmer(),
+                ),
+                _ExtensionSkeletonSection(
+                  titleWidth: 94,
+                  child: SizedBox(height: 206, child: AppLandscapeRowShimmer()),
+                ),
+                const SizedBox(height: 112),
+              ],
+            ),
           ),
         ),
       ),

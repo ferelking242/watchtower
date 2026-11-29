@@ -13,6 +13,7 @@ import 'package:watchtower/modules/home/widgets/category_row.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/media/collection_cards.dart';
+import 'package:watchtower/modules/media/media_section_skeletons.dart';
 import 'package:watchtower/modules/media/widgets/wave_pull_refresh.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/modules/watch/home/gallery_component_renderer.dart';
@@ -872,248 +873,191 @@ class _GenreSpotlight {
   final ContentItem item;
 }
 
-/// Initial screen shimmer uses the same shared shimmer primitives and spacing
-/// as the Watch extension home, and follows the real discovery feed structure.
+/// Loading screen for the anime, manga and novel hubs.
+///
+/// It draws the shape the real feed will take, section by section, with the
+/// section titles already spelled out: those strings never change, so hiding
+/// them behind a grey bar only made the page look broken. Only the artwork is
+/// a placeholder, and the geometry comes from the shared section skeletons so
+/// nothing moves when the data lands.
 class AnimeDiscoveryLoadingScreen extends StatelessWidget {
   const AnimeDiscoveryLoadingScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final heroHeight = ((width - AppUI.pagePadding(context) * 2) / 2.5)
-        .clamp(150.0, 220.0)
-        .toDouble();
-
-    // One shimmer for the whole skeleton: this screen nests about a hundred
-    // placeholders, and one animation each froze the UI thread.
+    final l10n = context.l10n;
     return AppShimmerScope(
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: ClampingScrollPhysics(),
         ),
         slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: AppUI.pagePadding(context),
-            ),
-            child: SizedBox(
-              height: heroHeight,
-              width: double.infinity,
-              child: AppHeroShimmer(height: heroHeight),
-            ),
+          const SliverToBoxAdapter(child: MediaHeroSkeleton()),
+          SliverToBoxAdapter(
+            child: MediaPosterRailSkeleton(title: l10n.anime_feed_featured),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 118,
-            child: _loadingCompositeRow(
+          SliverToBoxAdapter(
+            child: MediaRankedRailSkeleton(title: l10n.anime_feed_top10),
+          ),
+          SliverToBoxAdapter(
+            child: _tagRailSkeleton(context, l10n.anime_feed_explore_tags),
+          ),
+          SliverToBoxAdapter(
+            child: MediaBannerRailSkeleton(title: l10n.anime_feed_discover),
+          ),
+          SliverToBoxAdapter(
+            child: MediaPosterRailSkeleton(title: l10n.anime_feed_trending),
+          ),
+          SliverToBoxAdapter(
+            child: _studioRailSkeleton(
               context,
-              height: 190,
-              cardWidth: 300,
+              l10n.anime_feed_popular_studios,
             ),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 142,
-            child: const SizedBox(height: 210, child: AppRankedRowShimmer()),
+          SliverToBoxAdapter(
+            child: _tagGridSkeleton(context, l10n.anime_feed_genres),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 156,
-            child: const SizedBox(
-              height: 220,
-              child: AppMediaRowShimmer(itemWidth: 188),
-            ),
+          SliverToBoxAdapter(
+            child: _countryGridSkeleton(context, l10n.anime_feed_explore_world),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 130,
-            child: _loadingCompositeRow(
-              context,
-              height: 190,
-              cardWidth: 320,
-            ),
+          SliverToBoxAdapter(
+            child: _catalogueSkeleton(context, l10n.anime_feed_catalogue),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 120,
-            child: const SizedBox(height: 220, child: AppMediaRowShimmer()),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 132,
-            child: _loadingCompositeRow(
-              context,
-              height: 176,
-              cardWidth: 320,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 144,
-            child: _loadingCompositeRow(
-              context,
-              height: 176,
-              cardWidth: 320,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 124,
-            child: _loadingCompositeRow(
-              context,
-              height: 164,
-              cardWidth: 320,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _loadingGrid(context, context.l10n.anime_feed_popular_studios),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 128,
-            child: _loadingCompositeRow(
-              context,
-              height: 176,
-              cardWidth: 320,
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: _loadingGrid(context, context.l10n.anime_feed_genres),
-        ),
-        SliverToBoxAdapter(
-          child: _loadingCountryGrid(context),
-        ),
-        SliverToBoxAdapter(
-          child: _AnimeLoadingSection(
-            titleWidth: 118,
-            child: _loadingCatalogueGrid(context),
-          ),
-        ),
           const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
       ),
     );
   }
 
-  Widget _loadingGrid(BuildContext context, String title) =>
-      _AnimeLoadingSection(
-        titleWidth: (title.length * 8).clamp(86, 180).toDouble(),
-        child: SizedBox(
-          height: 188,
-          child: GridView.builder(
+  /// Mirrors the 154 px tag cards of the `tag` gallery component.
+  Widget _tagRailSkeleton(BuildContext context, String title) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AppSectionHeader(title: title, actionLabel: context.l10n.common_see_all),
+      SizedBox(
+        height: 196,
+        child: ListView.separated(
+          physics: const NeverScrollableScrollPhysics(),
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
+          itemCount: 6,
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (_, _) => const SizedBox(
+            width: 154,
+            child: AppShimmerBlock(radius: 14),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  /// Mirrors `_popularStudiosRail`: 170 px cards in a 185 px row.
+  Widget _studioRailSkeleton(BuildContext context, String title) {
+    final cardWidth = math.min(
+      430.0,
+      MediaQuery.sizeOf(context).width - AppUI.pagePadding(context) * 2,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AppSectionHeader(title: title, actionLabel: context.l10n.common_see_all),
+        SizedBox(
+          height: 185,
+          child: ListView.separated(
+            physics: const NeverScrollableScrollPhysics(),
+            scrollDirection: Axis.horizontal,
             padding: EdgeInsets.symmetric(
               horizontal: AppUI.pagePadding(context),
             ),
-            scrollDirection: Axis.horizontal,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisExtent: 160,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 8,
+            itemCount: 3,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (_, _) => SizedBox(
+              width: cardWidth,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: const AppShimmerBlock(radius: 18),
+              ),
             ),
-            itemCount: 8,
-            itemBuilder: (_, _) => const AppGenreTileShimmer(),
           ),
         ),
-      );
+      ],
+    );
+  }
 
-  Widget _loadingCompositeRow(
-    BuildContext context, {
-    required double height,
-    required double cardWidth,
-  }) => SizedBox(
-    height: height,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
-      itemCount: 4,
-      separatorBuilder: (_, _) => const SizedBox(width: 12),
-      itemBuilder: (_, _) => SizedBox(
-        width: cardWidth,
-        child: const AppShimmerBlock(radius: 18),
-      ),
-    ),
-  );
-
-  Widget _loadingCountryGrid(BuildContext context) => _AnimeLoadingSection(
-    titleWidth: 150,
-    child: Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppUI.pagePadding(context),
-      ).copyWith(top: 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: List.generate(
-          6,
-          (_) => SizedBox(
-            width: (MediaQuery.sizeOf(context).width -
-                    AppUI.pagePadding(context) * 2 -
-                    36) /
-                2,
-            height: 82,
-            child: const AppShimmerBlock(radius: 11),
-          ),
-        ),
-      ),
-    ),
-  );
-
-  Widget _loadingCatalogueGrid(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
-    child: GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 12,
-        childAspectRatio: AppUI.mediaGridChildAspectRatio(context),
-      ),
-      itemCount: 9,
-      itemBuilder: (_, _) =>
-          const AppShimmerBlock(radius: AppUI.cardRadius),
-    ),
-  );
-}
-
-class _AnimeLoadingSection extends StatelessWidget {
-  const _AnimeLoadingSection({
-    required this.titleWidth,
-    required this.child,
-  });
-
-  final double titleWidth;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 16),
-    child: Column(
+  /// Mirrors `_twoRowTagGrid`: two rows of 58 px tiles.
+  Widget _tagGridSkeleton(BuildContext context, String title) {
+    final tileWidth = math
+        .min(190.0, (MediaQuery.sizeOf(context).width - 48) / 2)
+        .toDouble();
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        AppSectionHeader(title: title, actionLabel: context.l10n.common_see_all),
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
-          child: SizedBox(
-            width: titleWidth,
-            height: 16,
-            child: const AppShimmerBlock(radius: 5),
+          padding: EdgeInsets.symmetric(
+            horizontal: AppUI.pagePadding(context),
+          ).copyWith(bottom: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < 8; i++)
+                SizedBox(
+                  width: tileWidth,
+                  height: 58,
+                  child: const AppShimmerBlock(radius: 12),
+                ),
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        child,
       ],
-    ),
+    );
+  }
+
+  /// Mirrors the three-column country grid of `_worldSection`.
+  Widget _countryGridSkeleton(BuildContext context, String title) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AppSectionHeader(title: title, actionLabel: context.l10n.common_see_all),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
+        child: GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            childAspectRatio: 1.42,
+          ),
+          itemCount: 6,
+          itemBuilder: (_, _) => const AppShimmerBlock(radius: 11),
+        ),
+      ),
+    ],
+  );
+
+  /// Mirrors the catalogue grid: three poster columns, same aspect ratio.
+  Widget _catalogueSkeleton(BuildContext context, String title) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      AppSectionHeader(title: title, actionLabel: context.l10n.common_see_all),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
+        child: GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 12,
+            childAspectRatio: AppUI.mediaGridChildAspectRatio(context),
+          ),
+          itemCount: 9,
+          itemBuilder: (_, _) =>
+              const AppShimmerBlock(radius: AppUI.cardRadius),
+        ),
+      ),
+    ],
   );
 }

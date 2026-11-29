@@ -441,21 +441,23 @@ class SharedSearchShimmerList extends StatelessWidget {
   Widget build(BuildContext context) {
     // Squelettes de cartes réelles (même grille que les résultats) au lieu
     // de rectangles génériques.
-    return GridView.builder(
-      padding: EdgeInsets.fromLTRB(
-        AppUI.pagePadding(context),
-        14,
-        AppUI.pagePadding(context),
-        40,
-      ),
+    return AppShimmerScope(
+      child: GridView.builder(
+        padding: EdgeInsets.fromLTRB(
+          AppUI.pagePadding(context),
+          14,
+          AppUI.pagePadding(context),
+          40,
+        ),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: AppUI.mediaGridColumns(context),
         childAspectRatio: AppUI.mediaGridChildAspectRatio(context),
         crossAxisSpacing: AppUI.mediaGridCrossAxisSpacing,
         mainAxisSpacing: 16,
       ),
-      itemCount: rows,
-      itemBuilder: (_, _) => const _ShimmerResultCard(),
+        itemCount: rows,
+        itemBuilder: (_, _) => const _ShimmerResultCard(),
+      ),
     );
   }
 }

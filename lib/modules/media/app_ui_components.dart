@@ -149,6 +149,10 @@ class AppShimmerScope extends StatelessWidget {
 
   final Widget child;
 
+  /// True when an ancestor [AppShimmerScope] already animates this skeleton,
+  /// so a nested placeholder must draw its static block only.
+  static bool isActive(BuildContext context) => _shimmeredByAncestor(context);
+
   @override
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
@@ -176,7 +180,7 @@ bool _shimmeredByAncestor(BuildContext context) =>
 
 /// Wraps a static skeleton in a shimmer, unless an ancestor already does.
 Widget _shimmered(BuildContext context, AppLoadingColors colors, Widget child) {
-  if (_shimmeredByAncestor(context)) return child;
+  if (AppShimmerScope.isActive(context)) return child;
   return Shimmer.fromColors(
     baseColor: colors.shimmerBase,
     highlightColor: colors.shimmerHighlight,

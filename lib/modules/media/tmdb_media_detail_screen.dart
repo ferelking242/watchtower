@@ -1827,10 +1827,11 @@ class _DetailSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomScrollView(
-      slivers: [
-        const SliverAppBar(
-          expandedHeight: 260,
+    return AppShimmerScope(
+      child: CustomScrollView(
+        slivers: [
+          const SliverAppBar(
+            expandedHeight: 260,
           pinned: true,
           backgroundColor: Color(0xFF0B0B11),
           leading: BackButton(color: Colors.white),
@@ -1853,12 +1854,13 @@ class _DetailSkeleton extends StatelessWidget {
               SizedBox(height: 88, child: AppShimmerBlock()),
               SizedBox(height: 18),
               SizedBox(height: 42, child: AppShimmerBlock()),
-              SizedBox(height: 22),
-              SizedBox(height: 170, child: AppShimmerBlock()),
-            ]),
+                SizedBox(height: 22),
+                SizedBox(height: 170, child: AppShimmerBlock()),
+              ]),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

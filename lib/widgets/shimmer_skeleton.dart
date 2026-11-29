@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 
 /// Local shimmer loading surface used by loading placeholders.
 ///
@@ -43,6 +44,10 @@ class ShimmerSkeleton extends StatelessWidget {
     // Sliver loading placeholders remain structurally intact; their child
     // cards use the same shimmer wrapper at the box level.
     if (!enabled || _sliver) return child;
+    // One animation per skeleton: inside a page-level scope the mask already
+    // covers this placeholder, and stacking a second one only costs frames.
+    if (AppShimmerScope.isActive(context)) return child;
+    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) return child;
 
     final colors = effect ?? const ShimmerEffect();
     return Shimmer.fromColors(

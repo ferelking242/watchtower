@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
@@ -39,9 +40,11 @@ class AnilistHomeCache {
       if (!await file.exists()) return null;
       final age = DateTime.now().difference(await file.lastModified());
       if (age > ttl) return null;
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) return null;
-      final home = AnilistHome.fromJson(decoded.cast<String, dynamic>());
+      // A few hundred media objects: decoding on the UI isolate stalled the
+      // first frame of the hub for the whole parse.
+      final decoded = await compute(_decodeHomeCache, await file.readAsString());
+      if (decoded == null) return null;
+      final home = AnilistHome.fromJson(decoded);
       if (home.isEmpty) return null;
       return _memory = home;
     } catch (error) {
@@ -68,4 +71,10 @@ class AnilistHomeCache {
       );
     }
   }
+}
+
+/// Runs on a worker isolate; see [AnilistHomeCache.read].
+Map<String, dynamic>? _decodeHomeCache(String raw) {
+  final decoded = jsonDecode(raw);
+  return decoded is Map ? decoded.cast<String, dynamic>() : null;
 }

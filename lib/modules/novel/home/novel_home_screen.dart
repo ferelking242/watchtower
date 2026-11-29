@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/widgets/shimmer_skeleton.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/eval/model/m_manga.dart';
@@ -538,7 +539,10 @@ class _NovelHomeScreenState extends ConsumerState<NovelHomeScreen> {
       // notificationPredicate keeps the refresh trigger only at the very top
       // so it doesn't fire while scrolling inside sections.
       notificationPredicate: (n) => n.depth == 0,
-      child: CustomScrollView(
+      // One animation for every skeleton on the page instead of one per
+      // placeholder.
+      child: AppShimmerScope(
+        child: CustomScrollView(
         controller: _homeScrollCtrl,
         slivers: [
           // ── 3-card peeking book carousel ──────────────────────────────────
@@ -759,6 +763,7 @@ class _NovelHomeScreenState extends ConsumerState<NovelHomeScreen> {
 
           const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
+        ),
       ),
     );
   }

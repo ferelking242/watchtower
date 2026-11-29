@@ -903,6 +903,9 @@ import 'package:watchtower/modules/home/services/anilist_home_cache.dart';
   // Home query
   // ─────────────────────────────────────────────────────────────────────────────
 
+  Map<String, dynamic> _decodeAnilistBody(String raw) =>
+      jsonDecode(raw) as Map<String, dynamic>;
+
   const _anilistHomeQuery = r'''
   query Home($perPage: Int = 20) {
     trendingAnimes: Page(page: 1, perPage: $perPage) {
@@ -938,13 +941,6 @@ import 'package:watchtower/modules/home/services/anilist_home_cache.dart';
         }
       }
     }
-    upcomingAnimes: Page(page: 1, perPage: $perPage) {
-      media(type: ANIME, status: NOT_YET_RELEASED, sort: [POPULARITY_DESC, TRENDING_DESC], isAdult: false) {
-        id type format averageScore genres bannerImage
-        title { romaji english native }
-        coverImage { large extraLarge }
-      }
-    }
     latestAnimes: Page(page: 1, perPage: $perPage) {
       media(type: ANIME, status: FINISHED, sort: [SCORE_DESC, POPULARITY_DESC], averageScore_greater: 75, popularity_greater: 20000, isAdult: false) {
         id type format averageScore genres
@@ -969,39 +965,6 @@ import 'package:watchtower/modules/home/services/anilist_home_cache.dart';
     animeMovies: Page(page: 1, perPage: $perPage) {
       media(type: ANIME, format: MOVIE, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
         id type format averageScore meanScore popularity favourites episodes duration source status season seasonYear genres bannerImage
-        title { romaji english native }
-        coverImage { large extraLarge }
-        studios(isMain: true) { nodes { id name favourites } }
-      }
-    }
-    topMovies: Page(page: 1, perPage: $perPage) {
-      media(type: ANIME, format: MOVIE, sort: [SCORE_DESC, POPULARITY_DESC], averageScore_greater: 75, isAdult: false) {
-        id type format averageScore popularity favourites duration genres bannerImage
-        title { romaji english native }
-        coverImage { large extraLarge }
-        studios(isMain: true) { nodes { id name favourites } }
-      }
-    }
-    airingAnimes: Page(page: 1, perPage: $perPage) {
-      media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) {
-        id type format status season seasonYear averageScore popularity favourites episodes duration genres bannerImage
-        title { romaji english native }
-        coverImage { large extraLarge }
-        studios(isMain: true) { nodes { id name favourites } }
-        nextAiringEpisode { episode airingAt }
-      }
-    }
-    favouriteAnimes: Page(page: 1, perPage: $perPage) {
-      media(type: ANIME, sort: FAVOURITES_DESC, isAdult: false) {
-        id type format status seasonYear averageScore popularity favourites episodes genres bannerImage
-        title { romaji english native }
-        coverImage { large extraLarge }
-        studios(isMain: true) { nodes { id name favourites } }
-      }
-    }
-    longRunningAnimes: Page(page: 1, perPage: $perPage) {
-      media(type: ANIME, episodes_greater: 100, sort: [POPULARITY_DESC, SCORE_DESC], isAdult: false) {
-        id type format status averageScore popularity favourites episodes duration genres
         title { romaji english native }
         coverImage { large extraLarge }
         studios(isMain: true) { nodes { id name favourites } }
@@ -1116,7 +1079,9 @@ import 'package:watchtower/modules/home/services/anilist_home_cache.dart';
         throw Exception('AniList returned ${response.statusCode}');
       }
 
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      // The home payload is a few hundred media objects; decoding it inline
+      // blocked the frame that shows the hub.
+      final body = await compute(_decodeAnilistBody, response.body);
       final data = body['data'] as Map<String, dynamic>? ?? const {};
       final home = AnilistHome(
         trendingAnimes: _parseList(data['trendingAnimes']),
