@@ -70,8 +70,9 @@ Future<StatisticsData> getStatistics(
       .filter()
       .chapter((q) => q.manga((m) => m.itemTypeEqualTo(itemType)))
       .findAll();
-  final totalDownloadedChapters =
-      typeDownloads.where((download) => download.isDownload == true).length;
+  final totalDownloadedChapters = typeDownloads
+      .where((download) => download.isDownload == true)
+      .length;
 
   final totalItems = items.length;
   final totalChapters = chapters.length;
@@ -120,13 +121,17 @@ Future<StatisticsData> getStatistics(
     ..sort((a, b) => b.value.compareTo(a.value));
   final topGenres = Map<String, int>.fromEntries(sortedGenres.take(8));
 
-  final notStartedItems = items.where((item) {
-    final chapsRead = chapters.where((c) {
-      if (!c.manga.isLoaded) c.manga.loadSync();
-      return c.manga.value?.id == item.id && (c.isRead ?? false);
-    });
-    return chapsRead.isEmpty;
-  }).length;
+  // Was `items.where((item) => chapters.where((c) { c.manga.loadSync(); ...}))`:
+  // one lazy backlink load per chapter per item, i.e. a quadratic burst of
+  // synchronous Isar reads on the UI isolate.
+  final startedMangaIds = <int>{
+    for (final chapter in chapters)
+      if ((chapter.isRead ?? false) && chapter.mangaId != null)
+        chapter.mangaId!,
+  };
+  final notStartedItems = items
+      .where((item) => item.id == null || !startedMangaIds.contains(item.id))
+      .length;
 
   final histories = await isar.historys
       .filter()

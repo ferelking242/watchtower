@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
+import 'dart:io'
+    if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 import 'package:archive/archive_io.dart';
 import 'package:watchtower/eval/model/m_bridge.dart';
 import 'package:flutter/foundation.dart' show compute;
@@ -33,122 +34,80 @@ Future<void> doBackUp(
   final compression = ref.read(backupCompressionLevelProvider);
   final compressionLevel = compression.clamp(0, 9).toInt();
   try {
-    Map<String, dynamic> datas = {};
-    datas.addAll({"version": "2"});
+    final datas = <String, dynamic>{"version": "2"};
+    // Every section is read with an async query: the synchronous variants
+    // deserialised the whole library in one go on the UI isolate, which the
+    // device logs showed as multi-second "UI isolate stalled" entries on the
+    // library tab. Awaiting yields between sections so frames keep flowing.
     if (list.contains(0)) {
-      final res = isar.mangas
+      final res = await isar.mangas
           .filter()
           .favoriteEqualTo(true)
           .isLocalArchiveEqualTo(false)
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"manga": res});
+          .findAll();
+      datas["manga"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(1)) {
-      final res = isar.categorys
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"categories": res});
+      final res = await isar.categorys.where().findAll();
+      datas["categories"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(2)) {
-      final res = isar.chapters
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"chapters": res});
-      final res_ = isar.downloads
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"downloads": res_});
+      final chapters = await isar.chapters.where().findAll();
+      datas["chapters"] = chapters.map((e) => e.toJson()).toList();
+      final downloads = await isar.downloads.where().findAll();
+      datas["downloads"] = downloads.map((e) => e.toJson()).toList();
     }
     if (list.contains(3)) {
-      final res = isar.tracks
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"tracks": res});
+      final res = await isar.tracks.where().findAll();
+      datas["tracks"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(4)) {
-      final res = isar.historys
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"history": res});
+      final res = await isar.historys.where().findAll();
+      datas["history"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(5)) {
-      final res = isar.updates
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"updates": res});
+      final res = await isar.updates.where().findAll();
+      datas["updates"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(6)) {
-      final res = isar.settings
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"settings": res});
+      final res = await isar.settings.where().findAll();
+      datas["settings"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(7)) {
-      final res = isar.sourcePreferences
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"extensions_preferences": res});
+      final res = await isar.sourcePreferences.where().findAll();
+      datas["extensions_preferences"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(8)) {
-      final res_ = isar.trackPreferences
+      final res = await isar.trackPreferences
           .filter()
           .syncIdIsNotNull()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"trackPreferences": res_});
+          .findAll();
+      datas["trackPreferences"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(9)) {
-      final res = isar.sources
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"extensions": res});
+      final res = await isar.sources.where().findAll();
+      datas["extensions"] = res.map((e) => e.toJson()).toList();
     }
     if (list.contains(10)) {
-      final res = isar.customButtons
-          .where()
-          .findAllSync()
-          .map((e) => e.toJson())
-          .toList();
-      datas.addAll({"customButtons": res});
+      final res = await isar.customButtons.where().findAll();
+      datas["customButtons"] = res.map((e) => e.toJson()).toList();
     }
     final regExp = RegExp(r'[^a-zA-Z0-9 .()\-\s]');
     final name =
         'watchtower_${DateTime.now().toString().replaceAll(regExp, '_').replaceAll(' ', '_')}';
     final backupFilePath = p.join(path, "$name.backup.db");
-    final file = File(backupFilePath);
-
-    // Serialising the whole library is a single long synchronous string build.
-    // Done on the UI isolate it froze the screen for the entire backup on a
-    // large library, right after the user tapped the button. Encode off-thread.
-    final encoded = await compute(jsonEncode, datas);
-    await file.writeAsString(encoded);
     final zipPath = p.join(path, "$name.backup");
-    final zipEncoder = ZipFileEncoder();
-    zipEncoder.create(zipPath, level: compressionLevel);
-    await zipEncoder.addFile(file);
-    await zipEncoder.close();
-    file.delete();
+
+    // Serialising and deflating a large library are long, pure-CPU Dart steps.
+    // Encoding used to go through `compute` while the zip encoder still ground
+    // through the archive on the UI isolate, which is what the "UI isolate
+    // stalled" watchdog caught. Both now run in one throwaway isolate.
+    await _encodeAndZip(
+      datas: datas,
+      plainPath: backupFilePath,
+      zipPath: zipPath,
+      compressionLevel: compressionLevel,
+    );
     if (context != null && context.mounted) {
       Navigator.pop(context);
       botToast("Backup created!", second: 5);
@@ -158,4 +117,32 @@ Future<void> doBackUp(
       botToast("Backup failed: $e", second: 7);
     }
   }
+}
+
+/// Writes the JSON snapshot and deflates it, off the UI isolate.
+///
+/// [compute] runs it in a throwaway isolate on device and inline on the web,
+/// where no automatic backup is scheduled anyway.
+Future<void> _encodeAndZip({
+  required Map<String, dynamic> datas,
+  required String plainPath,
+  required String zipPath,
+  required int compressionLevel,
+}) {
+  return compute(_writeBackupArchive, <String, Object?>{
+    'datas': datas,
+    'plainPath': plainPath,
+    'zipPath': zipPath,
+    'level': compressionLevel,
+  });
+}
+
+Future<void> _writeBackupArchive(Map<String, Object?> job) async {
+  final file = File(job['plainPath'] as String);
+  await file.writeAsString(jsonEncode(job['datas']));
+  final zipEncoder = ZipFileEncoder();
+  zipEncoder.create(job['zipPath'] as String, level: job['level'] as int);
+  await zipEncoder.addFile(file);
+  await zipEncoder.close();
+  await file.delete();
 }

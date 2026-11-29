@@ -15,6 +15,7 @@ import 'package:watchtower/services/download_manager/download_connectivity.dart'
 import 'package:watchtower/services/library_updater.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:watchtower/main.dart';
+import 'package:watchtower/utils/isar_batch.dart';
 import 'package:watchtower/utils/log/logger.dart';
 
 /// Whether an automatic library update is due.
@@ -114,10 +115,7 @@ class LibraryAutoUpdater {
     _running = true;
     try {
       await _runUpdate(container);
-      await box?.put(
-        _kLastRunKey,
-        DateTime.now().millisecondsSinceEpoch,
-      );
+      await box?.put(_kLastRunKey, DateTime.now().millisecondsSinceEpoch);
     } catch (e) {
       AppLogger.log(
         'Automatic library update failed: $e',
@@ -185,18 +183,23 @@ class LibraryAutoUpdater {
 
       if (selected.isEmpty) continue;
 
-      final before = _unreadCount(selected);
+      final before = _unreadCountByManga(selected);
       await updateLibraryFromContainer(
         ref: container,
         mangaList: selected,
         itemType: itemType,
       );
-      final after = _unreadCount(selected);
+      final after = _unreadCountByManga(selected);
 
-      final gained = after - before;
-      if (gained > 0) {
-        totalNewChapters += gained;
-        seriesWithUpdates += _seriesWithNewChapters(selected);
+      // Per series, so a gain in one is not cancelled by a read in another.
+      for (final manga in selected) {
+        final id = manga.id;
+        if (id == null) continue;
+        final gained = (after[id] ?? 0) - (before[id] ?? 0);
+        if (gained > 0) {
+          totalNewChapters += gained;
+          seriesWithUpdates++;
+        }
       }
     }
 
@@ -208,21 +211,20 @@ class LibraryAutoUpdater {
     }
   }
 
-  int _unreadCount(List<Manga> mangas) {
-    var count = 0;
-    for (final manga in mangas) {
-      if (!manga.chapters.isLoaded) manga.chapters.loadSync();
-      count += manga.chapters.where((c) => !(c.isRead ?? false)).length;
-    }
-    return count;
-  }
-
-  int _seriesWithNewChapters(List<Manga> mangas) {
-    var count = 0;
-    for (final manga in mangas) {
-      if (!manga.chapters.isLoaded) manga.chapters.loadSync();
-      if (manga.chapters.any((c) => !(c.isRead ?? false))) count++;
-    }
-    return count;
+  /// Unread chapters per series, in one batched query.
+  ///
+  /// Reading `manga.chapters.loadSync()` per series cost one synchronous Isar
+  /// query per entry, twice per item type, and ran on the UI isolate: the
+  /// device logs show the resulting multi-second "UI isolate stalled" entries
+  /// on the library tab right after an automatic update.
+  Map<int, int> _unreadCountByManga(List<Manga> mangas) {
+    final chaptersByManga = loadChaptersByMangaIds(mangas.map((m) => m.id));
+    return {
+      for (final manga in mangas)
+        if (manga.id != null)
+          manga.id!: (chaptersByManga[manga.id] ?? const [])
+              .where((c) => !(c.isRead ?? false))
+              .length,
+    };
   }
 }

@@ -95,6 +95,7 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
   /// as soon as the store no longer returns them, so a failed delete puts the
   /// row back.
   final _deletedIds = <int>{};
+  final _resolvedDownloadIds = <int>{};
 
   @override
   void initState() {
@@ -509,13 +510,22 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
         }
 
         final allEntries = snapshot.data ?? const <Download>[];
+        final live = {for (final d in allEntries) if (d.id != null) d.id!};
         if (_deletedIds.isNotEmpty) {
-          final live = {for (final d in allEntries) if (d.id != null) d.id!};
           _deletedIds.removeWhere((id) => !live.contains(id));
         }
+        // The download → chapter → series chain does not change while the
+        // queue is open, and an active transfer emits several times a second.
+        // Rows already resolved are reused as-is; a row whose chapter or series
+        // could not be read yet is retried on the next emission.
+        _resolvedDownloadIds.removeWhere((id) => !live.contains(id));
         final entries = <Download>[];
         for (final d in allEntries) {
           if (d.id != null && _deletedIds.contains(d.id)) continue;
+          if (d.id != null && _resolvedDownloadIds.contains(d.id)) {
+            entries.add(d);
+            continue;
+          }
           if (!d.chapter.isLoaded) d.chapter.loadSync();
           final chapter = d.chapter.value;
           if (chapter == null) continue; // chapitre supprimé → entrée ignorée
@@ -527,6 +537,9 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
           if (chapter.manga.value == null && chapter.mangaId != null) {
             final manga = isar.mangas.getSync(chapter.mangaId!);
             if (manga != null) chapter.manga.value = manga;
+          }
+          if (d.id != null && chapter.manga.value != null) {
+            _resolvedDownloadIds.add(d.id!);
           }
           // On conserve l'entrée même si le manga n'a pas pu être résolu :
           // l'utilisateur doit voir que son téléchargement existe.
