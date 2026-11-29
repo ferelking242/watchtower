@@ -20,8 +20,16 @@ String dateFormat(
   final relativeTimestamps = ref.read(relativeTimesTampsStateProvider);
   final dateFrmt = ref.read(dateFormatStateProvider);
   final dateTime = stringDate != null
-      ? DateTime.parse(stringDate)
-      : DateTime.fromMillisecondsSinceEpoch(int.parse(timestamp!));
+      ? DateTime.tryParse(stringDate)
+      : parseExtensionDate(timestamp);
+  // Extensions do not all send epoch milliseconds: some send seconds, an ISO
+  // date, or text the site already formatted ("2 jours"). Show the raw value
+  // instead of throwing inside a chapter row.
+  if (dateTime == null) {
+    final raw = (stringDate ?? timestamp ?? '').trim();
+    // `new Date(null).getTime()` serialises to "0" in JS extensions.
+    return raw == '0' ? '' : raw;
+  }
   stringDate = null;
   final date = DateTime(dateTime.year, dateTime.month, dateTime.day);
   if (stringDate == null) {
@@ -88,6 +96,38 @@ String dateFormat(
         : formatter.format(date);
   }
   return date.toString();
+}
+
+/// Parses the `dateUpload` value an extension sends.
+///
+/// Most sources send epoch milliseconds, a few send epoch seconds, some send an
+/// ISO date or `dd/MM/yyyy`, and a handful send text the site already formatted
+/// ("2 jours"). Returns null when nothing can be parsed so the caller can show
+/// the raw string instead of throwing inside a list row.
+DateTime? parseExtensionDate(String? value) {
+  final raw = value?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  if (raw.length >= 9) {
+    final epoch = int.tryParse(raw);
+    if (epoch != null) {
+      final millis = epoch.abs() < 100000000000 ? epoch * 1000 : epoch;
+      try {
+        return DateTime.fromMillisecondsSinceEpoch(millis);
+      } on Object {
+        return null;
+      }
+    }
+  }
+  final dayFirst = RegExp(r'^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$').firstMatch(raw);
+  if (dayFirst != null) {
+    final year = int.parse(dayFirst.group(3)!);
+    return DateTime.tryParse(
+      '${year < 100 ? 2000 + year : year}-'
+      '${dayFirst.group(2)!.padLeft(2, '0')}-'
+      '${dayFirst.group(1)!.padLeft(2, '0')}',
+    );
+  }
+  return DateTime.tryParse(raw);
 }
 
 String dateFormatHour(String timestamp, BuildContext context) {

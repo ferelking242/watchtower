@@ -486,19 +486,6 @@ class _ChapterTile extends ConsumerWidget {
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    if ((chapter.scanlator ?? '').isNotEmpty) ...[
-                      Icon(Broken.user, size: 11, color: context.secondaryColor),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          chapter.scanlator!,
-                          style: metaStyle,
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
                     if (date.isNotEmpty) ...[
                       Icon(
                         Broken.calendar,
@@ -509,6 +496,19 @@ class _ChapterTile extends ConsumerWidget {
                       Flexible(
                         child: Text(
                           date,
+                          style: metaStyle,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    if ((chapter.scanlator ?? '').isNotEmpty) ...[
+                      Icon(Broken.user, size: 11, color: context.secondaryColor),
+                      const SizedBox(width: 3),
+                      Flexible(
+                        child: Text(
+                          chapter.scanlator!,
                           style: metaStyle,
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,

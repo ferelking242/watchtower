@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/main.dart';
+import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/modules/widgets/progress_center.dart';
 import 'package:watchtower/utils/constant.dart';
@@ -153,95 +154,7 @@ class ChapterListTileWidget extends ConsumerWidget {
                     : Flexible(child: _buildTitle(chapter.name!, context)),
               ],
             ),
-            subtitle: Row(
-              children: [
-                if (chapter.isFiller ?? false)
-                  Row(
-                    children: [
-                      Icon(Broken.tag, size: 16, color: context.primaryColor),
-                      Text(
-                        " Filler ",
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: context.primaryColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                if ((manga.isLocalArchive ?? false) == false)
-                  Text(
-                    chapter.dateUpload == null || chapter.dateUpload!.isEmpty
-                        ? ""
-                        : dateFormat(
-                            chapter.dateUpload!,
-                            ref: ref,
-                            context: context,
-                          ),
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                if (!chapter.isRead!)
-                  if (chapter.lastPageRead!.isNotEmpty &&
-                      chapter.lastPageRead != "1")
-                    Row(
-                      children: [
-                        const Text(' • '),
-                        Text(
-                          manga.itemType == ItemType.anime
-                              ? l10n.episode_progress(
-                                  Duration(
-                                    milliseconds: int.parse(
-                                      chapter.lastPageRead!,
-                                    ),
-                                  ).toString().substringBefore("."),
-                                )
-                              : l10n.page(
-                                  manga.itemType == ItemType.manga
-                                      ? chapter.lastPageRead!
-                                      : "${((double.tryParse(chapter.lastPageRead!) ?? 0) * 100).toStringAsFixed(0)} %",
-                                ),
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: context.isLight
-                                ? Colors.black.withValues(alpha: 0.4)
-                                : Colors.white.withValues(alpha: 0.3),
-                          ),
-                        ),
-                      ],
-                    ),
-                if (chapter.scanlator?.isNotEmpty ?? false)
-                  Row(
-                    children: [
-                      const Text(' • '),
-                      Text(
-                        chapter.scanlator!,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: chapter.isRead!
-                              ? context.isLight
-                                    ? Colors.black.withValues(alpha: 0.4)
-                                    : Colors.white.withValues(alpha: 0.3)
-                              : null,
-                        ),
-                      ),
-                    ],
-                  ),
-                if (chapter.downloadSize != null)
-                  Row(
-                    children: [
-                      const Text(' • '),
-                      Text(
-                        chapter.downloadSize!,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: context.isLight
-                              ? Colors.black.withValues(alpha: 0.4)
-                              : Colors.white.withValues(alpha: 0.3),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
+            subtitle: _buildSubtitle(context, ref, l10n),
             trailing:
                 !sourceExist || (manga.isLocalArchive ?? false)
                 ? null
@@ -251,6 +164,86 @@ class ChapterListTileWidget extends ConsumerWidget {
       ),
     );
   }
+
+  /// Second line of the row, in Mihon/Aniyomi order: filler tag, upload date,
+  /// reading progress (page or resume point), scanlation group, download size.
+  /// Parts are joined rather than concatenated, so a source that provides none
+  /// of them does not leave a stray separator or an empty line.
+  Widget? _buildSubtitle(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) {
+    const meta = TextStyle(fontSize: 11);
+    final muted = TextStyle(
+      fontSize: 11,
+      color: context.isLight
+          ? Colors.black.withValues(alpha: 0.4)
+          : Colors.white.withValues(alpha: 0.3),
+    );
+    final spans = <InlineSpan>[];
+    void add(String? value, TextStyle style) {
+      final text = (value ?? '').trim();
+      if (text.isEmpty) return;
+      if (spans.isNotEmpty) {
+        spans.add(const TextSpan(text: ' • ', style: meta));
+      }
+      spans.add(TextSpan(text: text, style: style));
+    }
+
+    if ((manga.isLocalArchive ?? false) == false &&
+        (chapter.dateUpload?.isNotEmpty ?? false)) {
+      add(dateFormat(chapter.dateUpload!, ref: ref, context: context), meta);
+    }
+    add(_progressText(l10n), muted);
+    add(chapter.scanlator, chapter.isRead! ? muted : meta);
+    add(chapter.downloadSize, muted);
+
+    final isFiller = chapter.isFiller ?? false;
+    if (!isFiller && spans.isEmpty) return null;
+    return Row(
+      children: [
+        if (isFiller) ...[
+          Icon(Broken.tag, size: 16, color: context.primaryColor),
+          Text(
+            " Filler ",
+            style: TextStyle(fontSize: 11, color: context.primaryColor),
+          ),
+        ],
+        if (spans.isNotEmpty)
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: spans),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Reading progress of a started, unfinished chapter.
+  ///
+  /// `lastPageRead` holds a page number for manga, a fraction for novels and a
+  /// duration in milliseconds for anime; "1" is the "finished" sentinel, so the
+  /// read flag has to be checked first.
+  String? _progressText(AppLocalizations l10n) {
+    final raw = chapter.lastPageRead;
+    if ((chapter.isRead ?? false) || raw == null || raw.isEmpty || raw == '1') {
+      return null;
+    }
+    return switch (manga.itemType) {
+      ItemType.anime => l10n.episode_progress(
+        Duration(milliseconds: int.tryParse(raw) ?? 0).toString().substringBefore(
+          '.',
+        ),
+      ),
+      ItemType.manga => l10n.page(raw),
+      _ =>
+        '${((double.tryParse(raw) ?? 0) * 100).toStringAsFixed(0)} %',
+    };
+  }
+
 
   void _handleInteraction(WidgetRef ref, [BuildContext? context]) {
     final isLongPressed = ref.read(isLongPressedStateProvider);

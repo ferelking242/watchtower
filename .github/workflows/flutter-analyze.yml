@@ -107,6 +107,9 @@ jobs:
       - name: Run Cloudflare challenge tests
         run: flutter test test/cloudflare_challenge_url_test.dart
 
+      - name: Run chapter upload date tests
+        run: flutter test test/chapter_upload_date_test.dart
+
       - name: Run gallery, layout and widget tests
         run: |
           flutter test \
