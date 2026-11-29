@@ -86,7 +86,6 @@ class ServerPlaybackRoutes {
   ServerPlaybackRoutes(this.ref)
       : dio = Dio(
           BaseOptions(
-            autoUncompress: false,
             followRedirects: true,
             maxRedirects: 8,
           ),
@@ -157,7 +156,7 @@ class ServerPlaybackRoutes {
           ],
           "content-length": ["$fileLength"],
           "accept-ranges": ["bytes"],
-          "content-range": ["bytes 0-$fileLength/$fileLength"],
+          "content-range": ["bytes 0-${fileLength - 1}/$fileLength"],
         }),
         requestOptions: RequestOptions(path: request.requestedUri.toString()),
       );
@@ -204,7 +203,7 @@ class ServerPlaybackRoutes {
           "content-type": [
             "audio/${(track.qualityPreset ?? kFallbackAudioSourcePresets.first).name}"
           ],
-          "content-length": ["${cachedFileLength - 1}"],
+          "content-length": ["$cachedFileLength"],
           "accept-ranges": ["bytes"],
           "content-range": [
             "bytes 0-${cachedFileLength - 1}/$cachedFileLength"
