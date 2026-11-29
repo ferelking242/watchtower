@@ -85,20 +85,7 @@ class MTorrentServer {
       final hasCustomServer = _customTorrServerUrl() != null;
       final isRunning = await check();
       if (!isRunning && !hasCustomServer) {
-        final path = (await StorageProvider().getBtDirectory())!.path;
-        final config = jsonEncode({"path": path, "address": "127.0.0.1:0"});
-        int port = 0;
-        if (Platform.isAndroid || Platform.isIOS) {
-          const channel = MethodChannel(
-            'com.watchtower.app.libmtorrentserver',
-          );
-          port = await channel.invokeMethod('start', {"config": config});
-        } else {
-          port = await Isolate.run(() async {
-            return libmtorrentserver_ffi.start(config);
-          });
-        }
-        _setBtServerPort(port);
+        await _startBundledServer();
       }
       url = isFilePath ? archivePath! : url!;
       bool isMagnet = url.startsWith("magnet:?");
@@ -125,6 +112,63 @@ class MTorrentServer {
       return (videoList, infohash);
     } catch (e) {
       rethrow;
+    }
+  }
+
+  /// Boots the bundled libmtorrentserver and records the port it picked.
+  Future<int> _startBundledServer() async {
+    final path = (await StorageProvider().getBtDirectory())!.path;
+    final config = jsonEncode({"path": path, "address": "127.0.0.1:0"});
+    int port;
+    if (Platform.isAndroid || Platform.isIOS) {
+      const channel = MethodChannel('com.watchtower.app.libmtorrentserver');
+      port = await channel.invokeMethod('start', {"config": config});
+    } else {
+      port = await Isolate.run(() async {
+        return libmtorrentserver_ffi.start(config);
+      });
+    }
+    _setBtServerPort(port);
+    return port;
+  }
+
+  /// Base URL of the bundled server.
+  ///
+  /// Telegram lives only on that instance — a user-configured TorrServer has no
+  /// `/tg/*` routes — so this never honours the custom URL.
+  String get bundledBaseUrl {
+    try {
+      final settings = isar.settings.getSync(kSettingsId);
+      final port = settings?.btServerPort ?? 0;
+      final address = settings?.btServerAddress ?? "127.0.0.1";
+      return "http://$address:$port";
+    } catch (_) {
+      return "http://127.0.0.1:0";
+    }
+  }
+
+  /// Starts the bundled server when it is not already listening and returns its
+  /// base URL. Callers that need routes only the bundled server has (Telegram)
+  /// use this instead of [getTorrentPlaylist], which may target a custom server.
+  Future<String> ensureRunning() async {
+    if (await _ping(bundledBaseUrl)) return bundledBaseUrl;
+    await _startBundledServer();
+    final base = bundledBaseUrl;
+    if (!await _ping(base)) {
+      throw StateError("The local server did not start");
+    }
+    return base;
+  }
+
+  Future<bool> _ping(String base) async {
+    if (base.endsWith(':0')) return false;
+    try {
+      final res = await http
+          .get(Uri.parse("$base/"))
+          .timeout(const Duration(seconds: 5));
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
     }
   }
 }

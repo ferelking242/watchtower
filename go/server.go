@@ -19,6 +19,8 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/rs/cors"
+
+	"server/tg"
 )
 
 var (
@@ -137,7 +139,7 @@ func Start(config *Config) (int, error) {
 	configureDNS()
 
 	// HTTP server configuration with optimized timeouts
-	mux := setupRoutes()
+	mux := setupRoutes(config)
 	c := configureCORS()
 
 	listener, err := net.Listen("tcp", config.Address)
@@ -170,7 +172,7 @@ func Start(config *Config) (int, error) {
 	return addr.Port, nil
 }
 
-func setupRoutes() *http.ServeMux {
+func setupRoutes(config *Config) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/torrent/addmagnet", addMagnet)
 	mux.HandleFunc("/torrent/stream", streamTorrent)
@@ -178,8 +180,24 @@ func setupRoutes() *http.ServeMux {
 	mux.HandleFunc("/torrent/torrents", listTorrents)
 	mux.HandleFunc("/torrent/play", playTorrent)
 	mux.HandleFunc("/torrent/add", AddTorrent)
+
+	// Telegram is a content source of its own: the same server that streams
+	// torrents also proxies Telegram files, so the app has one local origin.
+	tg.Register(mux, tgManagerFor(config))
+
 	mux.HandleFunc("/", Init)
 	return mux
+}
+
+func tgManagerFor(config *Config) *tg.Manager {
+	if config == nil {
+		return tg.NewManager("")
+	}
+	dir := config.TelegramDir
+	if dir == "" {
+		dir = filepath.Join(config.Path, "telegram")
+	}
+	return tg.NewManager(dir)
 }
 
 func configureCORS() *cors.Cors {
@@ -1007,4 +1025,7 @@ type torrentStatsFilesOnDisk struct {
 type Config struct {
 	Address string `json:"address"`
 	Path    string `json:"path"`
+	// TelegramDir holds the MTProto session and credentials. Empty means
+	// "<path>/telegram".
+	TelegramDir string `json:"telegramDir,omitempty"`
 }

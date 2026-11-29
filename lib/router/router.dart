@@ -42,6 +42,7 @@ import 'package:watchtower/modules/more/settings/player/player_torrent_screen.da
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
 import 'package:watchtower/modules/more/statistics/statistics_screen.dart';
 import 'package:watchtower/modules/novel/novel_reader_view.dart';
+import 'package:watchtower/modules/telegram/telegram_screen.dart';
 import 'package:watchtower/modules/tracker_library/tracker_library_screen.dart';
 import 'package:watchtower/modules/updates/updates_screen.dart';
 import 'package:watchtower/modules/updates/notifications_screen.dart';
@@ -336,6 +337,10 @@ class RouterNotifier extends ChangeNotifier {
         // way back when it lived at the top level.
         _genericRoute(name: "schedule", child: const ScheduleScreen()),
         _genericRoute(name: "liveTv", child: const LiveTvScreen()),
+        // Telegram channels as a source: the same local server that streams
+        // torrents proxies the account's files, so playback and download reuse
+        // the existing player and downloader untouched.
+        _genericRoute(name: "telegram", child: const TelegramScreen()),
       ],
     ),
     _genericRoute<(Source?, bool)>(

@@ -426,6 +426,14 @@ class MoreScreenState extends ConsumerState<MoreScreen> {
           label: (_) => l10n.download_queue,
           route: '/downloadQueue',
         ),
+        // Telegram channels are a source of their own: no extension, no
+        // catalogue entry, just the account's files streamed by the local
+        // server.
+        _NavItem(
+          icon: Broken.send_2,
+          label: (_) => 'Telegram',
+          route: '/telegram',
+        ),
         _NavItem(
           icon: Broken.category,
           label: (_) => l10n.categories,
