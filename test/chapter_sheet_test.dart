@@ -200,4 +200,22 @@ void main() {
 
     expect(find.text('Page 12'), findsOneWidget);
   });
+
+  testWidgets('a finished chapter keeps the page it was left on', (tester) async {
+    testIsar.seed<Chapter>(
+      10,
+      Chapter(
+        id: 10,
+        mangaId: mangaId,
+        name: 'Chapter 10',
+        url: 'https://example.invalid/10',
+        dateUpload: '10',
+        isRead: true,
+        lastPageRead: '12',
+      ),
+    );
+    await pumpSheet(tester, 2);
+
+    expect(find.text('Page 12'), findsOneWidget);
+  });
 }

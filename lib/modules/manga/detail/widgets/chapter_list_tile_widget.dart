@@ -10,6 +10,7 @@ import 'package:marquee/marquee.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/utils/chapter_progress.dart';
 import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
@@ -222,25 +223,17 @@ class ChapterListTileWidget extends ConsumerWidget {
     );
   }
 
-  /// Reading progress of a started, unfinished chapter.
-  ///
-  /// `lastPageRead` holds a page number for manga, a fraction for novels and a
-  /// duration in milliseconds for anime; "1" is the "finished" sentinel, so the
-  /// read flag has to be checked first.
+  /// Where the reader left this chapter, kept even once it is marked read so
+  /// the row still offers the way back.
   String? _progressText(AppLocalizations l10n) {
-    final raw = chapter.lastPageRead;
-    if ((chapter.isRead ?? false) || raw == null || raw.isEmpty || raw == '1') {
-      return null;
-    }
-    return switch (manga.itemType) {
-      ItemType.anime => l10n.episode_progress(
-        Duration(milliseconds: int.tryParse(raw) ?? 0).toString().substringBefore(
-          '.',
-        ),
-      ),
-      ItemType.manga => l10n.page(raw),
-      _ =>
-        '${((double.tryParse(raw) ?? 0) * 100).toStringAsFixed(0)} %',
+    final progress = ChapterProgress.parse(chapter.lastPageRead, manga.itemType);
+    return switch (progress) {
+      null => null,
+      ChapterPageProgress(:final page) => l10n.page('$page'),
+      ChapterFractionProgress(:final fraction) =>
+        '${(fraction * 100).toStringAsFixed(0)} %',
+      ChapterPositionProgress(:final position) =>
+        l10n.episode_progress(position.toString().substringBefore('.')),
     };
   }
 

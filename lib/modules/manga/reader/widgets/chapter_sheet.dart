@@ -6,7 +6,6 @@ import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/download.dart';
-import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/reader/providers/push_router.dart';
 import 'package:watchtower/modules/manga/reader/providers/reader_controller_provider.dart';
 import 'package:watchtower/modules/manga/reader/reader_view.dart';
@@ -14,6 +13,7 @@ import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_p
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/chapter_link.dart';
+import 'package:watchtower/utils/chapter_progress.dart';
 import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
@@ -535,25 +535,21 @@ class _ChapterTile extends ConsumerWidget {
     );
   }
 
-  /// Reading progress of a started, unfinished chapter.
-  ///
-  /// `lastPageRead` holds a page number for manga, a fraction for novels, and a
-  /// duration in milliseconds for anime; "1" means "finished", not "page 1",
-  /// so the read flag has to be checked first.
+  /// Where the reader left this chapter, kept even once it is marked read so
+  /// the sheet still offers the way back.
   String? _progress(BuildContext context) {
-    final raw = chapter.lastPageRead;
-    if ((chapter.isRead ?? false) || raw == null || raw.isEmpty || raw == '1') {
-      return null;
-    }
     final l10n = context.l10n;
-    return switch (resolveChapterManga(chapter)?.itemType) {
-      ItemType.anime => l10n.episode_progress(
-        Duration(milliseconds: int.tryParse(raw) ?? 0).toString().substringBefore(
-          '.',
-        ),
-      ),
-      ItemType.manga => l10n.page(raw),
-      _ => '${((double.tryParse(raw) ?? 0) * 100).toStringAsFixed(0)} %',
+    final progress = ChapterProgress.parse(
+      chapter.lastPageRead,
+      resolveChapterManga(chapter)?.itemType,
+    );
+    return switch (progress) {
+      null => null,
+      ChapterPageProgress(:final page) => l10n.page('$page'),
+      ChapterFractionProgress(:final fraction) =>
+        '${(fraction * 100).toStringAsFixed(0)} %',
+      ChapterPositionProgress(:final position) =>
+        l10n.episode_progress(position.toString().substringBefore('.')),
     };
   }
 }

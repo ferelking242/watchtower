@@ -355,14 +355,13 @@ class ReaderController extends _$ReaderController {
   int getPageIndex() {
     if (incognitoMode) return 0;
     final chapterPageIndexList = getIsarSetting().chapterPageIndexList ?? [];
-    final index = chapterPageIndexList.where(
-      (element) => element.chapterId == chapter.id,
-    );
-    return (chapter.isRead ?? false)
-        ? 0
-        : index.isNotEmpty
-        ? (index.first.index ?? 0)
-        : 0;
+    // Read chapters keep their last page too, so opening one lands where the
+    // reader stopped instead of resetting to page 1.
+    return chapterPageIndexList
+            .where((element) => element.chapterId == chapter.id)
+            .firstOrNull
+            ?.index ??
+        0;
   }
 
   int getPageLength(List incognitoPageLength) {
@@ -376,8 +375,8 @@ class ReaderController extends _$ReaderController {
   }
 
   void setPageIndex(int newIndex, bool save) {
-    if (chapter.isRead ?? false) return;
     if (incognitoMode) return;
+    final wasRead = chapter.isRead ?? false;
     final isContinuousLike =
         getReaderMode() == ReaderMode.verticalContinuous ||
         getReaderMode() == ReaderMode.webtoon;
@@ -400,7 +399,7 @@ class ReaderController extends _$ReaderController {
       chapterPageIndexs.add(
         ChapterPageIndex()
           ..chapterId = chapter.id
-          ..index = isRead ? 0 : newIndex,
+          ..index = newIndex,
       );
       if (chapterPageIndexs.length > kMaxChapterPageIndexEntries) {
         chapterPageIndexs = chapterPageIndexs.sublist(
@@ -414,13 +413,15 @@ class ReaderController extends _$ReaderController {
             ..chapterPageIndexList = chapterPageIndexs
             ..updatedAt = DateTime.now().millisecondsSinceEpoch,
         );
-        chap.isRead = isRead;
-        chap.lastPageRead = isRead ? '1' : (newIndex + 1).toString();
+        // The page is kept even once the chapter is finished: the detail row
+        // shows it and reopening lands there. `isRead` alone says "finished".
+        chap.isRead = wasRead || isRead;
+        chap.lastPageRead = (newIndex + 1).toString();
         chap.updatedAt = DateTime.now().millisecondsSinceEpoch;
         isar.chapters.putSync(chap);
       });
       _invalidateSettingsCache();
-      if (isRead) {
+      if (isRead && !wasRead) {
         chapter.updateTrackChapterRead(ref);
         if (ref.read(deleteDownloadAfterReadingStateProvider)) {
           chapter.deleteDownloadedFiles();
