@@ -78,9 +78,9 @@ class CustomPlayer extends Player {
       : _playerStateStream = StreamController.broadcast() {
     nativePlayer.setProperty("network-timeout", "120");
     // YouTube CDN URLs are tagged c=ANDROID; send a matching UA so the CDN
-    // accepts the connection when libmpv follows the 302 redirect from our
-    // local proxy.  This mirrors the UA used by youtube_explode_dart's
-    // Android client and prevents 403 IP/UA mismatch on googlevideo.com.
+    // accepts the connection when the proxy falls back to a direct CDN URL.
+    // This mirrors the UA used by youtube_explode_dart's Android client and
+    // prevents 403 IP/UA mismatch on googlevideo.com.
     nativePlayer.setProperty(
       "user-agent",
       "com.google.android.youtube/19.09.37 (Linux; U; Android 13) gzip",

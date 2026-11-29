@@ -348,7 +348,7 @@ class ServerPlaybackRoutes {
   /// the range to a bounded chunk and let mpv request the next one. This also
   /// keeps libmpv on plain HTTP to loopback, away from its bundled TLS stack.
   Future<Response> proxyTrack(Request request, SourcedTrack track) async {
-    var url = track.url ??
+    String url = track.url ??
         await ref
             .read(sourcedTrackProvider(track.query).notifier)
             .swapWithNextSibling()
