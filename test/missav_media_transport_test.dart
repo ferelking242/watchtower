@@ -1,10 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:watchtower/services/anti_bot/browser_fetch.dart';
+import 'package:watchtower/services/http/offline_interceptor.dart';
 
-/// MissAV playback is decided by two independent things: the transport that
-/// reaches Surrit at all, and the `Referer` that Surrit validates. These tests
-/// pin both, because getting either wrong shows up as the same user-visible
-/// symptom — a spinner followed by a failed stream.
+/// MissAV playback is decided by one thing: the `Referer` Surrit validates.
+///
+/// Verified against the live CDN — no referer or a non-MissAV one gets a
+/// 4545-byte "Attention Required" 403, a `missav.ws` page gets the playlist,
+/// and the `User-Agent` and TLS stack make no difference (curl, Dart's
+/// `HttpClient` and the Rust client all behave identically).
+///
+/// A wrong referer shows up as the user's symptom: a spinner, then a dead
+/// stream. These tests pin the helper that builds the value, the interceptor
+/// that enforces it on every hop, and the browser-UA handling around it.
 void main() {
   const uuid = '96d8d22e-6c4c-455a-82e6-2f01f3c4c609';
   const master = 'https://surrit.com/$uuid/playlist.m3u8';
@@ -81,6 +89,47 @@ void main() {
         BrowserFetchService.applyMissAvMediaReferer('https://missav.ws/en/new', headers),
         headers,
       );
+    });
+  });
+
+  group('MissAvMediaRefererInterceptor', () {
+    Future<Map<String, String>> intercept(
+      String url,
+      Map<String, String> headers,
+    ) async {
+      final request = http.Request('GET', Uri.parse(url))
+        ..headers.addAll(headers);
+      final out = await MissAvMediaRefererInterceptor()
+          .interceptRequest(request: request);
+      return out.headers;
+    }
+
+    test('replaces a self-referential surrit referer', () async {
+      final headers = await intercept(master, {'Referer': master});
+      expect(headers['Referer'], 'https://missav.ws/');
+    });
+
+    test('adds the site origin referer when the map has none', () async {
+      final headers = await intercept(master, {'User-Agent': 'libmpv/2.2.0'});
+      expect(headers['Referer'], 'https://missav.ws/');
+      expect(headers['User-Agent'], 'libmpv/2.2.0');
+    });
+
+    test('keeps a MissAV page referer', () async {
+      final headers = await intercept(master, {'Referer': page});
+      expect(headers['Referer'], page);
+    });
+
+    test('handles the lowercase casing dart:io uses for referer', () async {
+      // `http` keys headers case-insensitively, so the helper has to find the
+      // entry whatever casing the extension used, then rewrite its value.
+      final headers = await intercept(master, {'referer': master});
+      expect(headers['Referer'], 'https://missav.ws/');
+    });
+
+    test('leaves non-media requests untouched', () async {
+      final headers = await intercept('https://missav.ws/en/new', {});
+      expect(headers.containsKey('Referer'), isFalse);
     });
   });
 

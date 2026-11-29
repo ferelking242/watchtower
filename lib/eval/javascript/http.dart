@@ -30,17 +30,8 @@ class JsHttpClient {
       };
     }
 
-    InterceptedClient client(dynamic reqcopyWith, {Object? url}) {
+    InterceptedClient client(dynamic reqcopyWith) {
       final options = normalizeOptions(reqcopyWith);
-      // Surrit (MissAV's CDN) judges the TLS fingerprint, not the headers: the
-      // Rust stack is answered with a 4545-byte "Attention Required" block even
-      // when the request carries the exact browser headers, while the same
-      // request from Dart's own HttpClient returns the playlist. Routing media
-      // through the Dart client is what makes the playlist reachable at all —
-      // the referer alone is not enough.
-      if (url is String && BrowserFetchService.isMissAvMediaUrl(url)) {
-        options['useDartHttpClient'] = true;
-      }
       final cacheKey = jsonEncode(options);
       return clients.putIfAbsent(
         cacheKey,
@@ -53,7 +44,7 @@ class JsHttpClient {
 
     runtime.onMessage('http_head', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "HEAD",
         args,
         sourceId: sourceId,
@@ -61,7 +52,7 @@ class JsHttpClient {
     });
     runtime.onMessage('http_get', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "GET",
         args,
         sourceId: sourceId,
@@ -69,7 +60,7 @@ class JsHttpClient {
     });
     runtime.onMessage('http_post', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "POST",
         args,
         sourceId: sourceId,
@@ -77,7 +68,7 @@ class JsHttpClient {
     });
     runtime.onMessage('http_put', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "PUT",
         args,
         sourceId: sourceId,
@@ -85,7 +76,7 @@ class JsHttpClient {
     });
     runtime.onMessage('http_delete', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "DELETE",
         args,
         sourceId: sourceId,
@@ -93,7 +84,7 @@ class JsHttpClient {
     });
     runtime.onMessage('http_patch', (dynamic args) async {
       return await _toHttpResponse(
-        client(args[1], url: args.length > 2 ? args[2] : null),
+        client(args[1]),
         "PATCH",
         args,
         sourceId: sourceId,
@@ -327,17 +318,6 @@ Future<String> _toHttpResponse(
         level: LogLevel.warning,
       );
     }
-    // Surrit (the MissAV CDN) gates on the Referer alone: a request carrying
-    // no `missav.ws` page is answered with a 4545-byte "Attention Required"
-    // block, the exact 403 body this bridge reports. Reattaching it here — the
-    // last hop before the wire, whichever client serves the request — keeps
-    // playback working even when the extension's own header map was built from
-    // a media URL (which yields a surrit.com Referer, refused like a missing
-    // one).
-    if (headers != null && BrowserFetchService.isMissAvMediaUrl(url)) {
-      headers = BrowserFetchService.applyMissAvMediaReferer(url, headers);
-    }
-
     final future = ExtensionHttpTrace.run(
       traceId,
       () => switch (method) {

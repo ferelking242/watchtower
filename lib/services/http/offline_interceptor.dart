@@ -35,11 +35,10 @@ class OfflineInterceptor extends InterceptorContract {
 /// URL it is given, so an absolute media URL produces a `surrit.com` Referer,
 /// which is refused exactly like a missing one.
 ///
-/// This header is necessary but not sufficient: Surrit also fingerprints the
-/// TLS stack, so a request from the Rust client is refused even with the right
-/// referer while the same request from Dart's `HttpClient` is served. Both
-/// halves are required — see the `useDartHttpClient` switch the JS bridge sets
-/// for Surrit URLs.
+/// Measured against the live CDN, this header is not just necessary but
+/// sufficient: both the Rust client and Dart's `HttpClient` return `200` with
+/// this referer and `403` without it, whatever the `User-Agent`. The referer is
+/// the only gate, so no transport switch is needed.
 ///
 /// Fixing the header here rather than only in the extension keeps playback
 /// working for every path that reaches the CDN (player, downloader, HLS probe),

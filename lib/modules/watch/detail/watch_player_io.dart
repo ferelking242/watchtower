@@ -828,13 +828,12 @@ class WatchInlinePlayer {
   Future<String?> _applyAdaptiveQuality(wt.Video video) async {
     if (!_isHlsUrl(video.url)) return null;
     // A host that already refused this app's HTTP stack will refuse the probe
-    // too: the verdict is on the TLS fingerprint, not the request. Probing it
-    // only burns the 5 s timeout before `open()` — the delay users see between
-    // tapping a MissAV episode and the first frame. mpv opens the master itself
-    // and switches renditions internally, so skipping the plan costs nothing.
-    // Surrit is the same case but is deliberately *not* marked as challenged
-    // (its refusal is not a challenge the browser can clear), so it is matched
-    // on the host directly.
+    // too. Probing it only burns the 5 s timeout before `open()` — the delay
+    // users see between tapping a MissAV episode and the first frame. mpv opens
+    // the master itself and switches renditions internally, so skipping the
+    // plan costs nothing. Surrit is deliberately *not* marked as challenged
+    // (a referer refusal is not a challenge the browser can clear), so it is
+    // matched on the host directly.
     if (BrowserFetchService.nativeProbeIsPointless(video.url) ||
         BrowserFetchService.isMissAvMediaUrl(video.url)) {
       AppLogger.log(

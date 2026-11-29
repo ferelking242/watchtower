@@ -47,12 +47,13 @@ class BrowserFetchService {
   /// True when [url] is a MissAV media URL whose 403 is a *client* verdict
   /// rather than a challenge.
   ///
-  /// Surrit answers a Dart/BoringSSL handshake with a Cloudflare-branded 403
-  /// while the exact same request (same UA, same `Referer`) gets 200 from curl
-  /// or mpv: the WAF fingerprints the TLS/HTTP stack, not the headers. Replaying
-  /// that in the WebView cannot fix the player's request — mpv is accepted as-is
-  /// — so a Surrit refusal must never raise a challenge, open the bypass panel
-  /// or spin up a browser session. Playback opens the master playlist directly.
+  /// Surrit serves a Cloudflare-branded 403 whose only trigger is the
+  /// `Referer`: no referer, or one that is not a `missav.ws` page, and it
+  /// refuses; a MissAV page and it returns the playlist. That is a verdict on
+  /// the headers, not a challenge a human can clear — the WebView has nothing
+  /// to solve — so a Surrit refusal must never raise a challenge, open the
+  /// bypass panel or spin up a browser session. Playback opens the master
+  /// playlist directly with the referer already attached.
   static bool isMissAvHlsPlaylistRefusal(String url, int statusCode) {
     if (statusCode != 403) return false;
     final uri = Uri.tryParse(url);
