@@ -150,7 +150,14 @@ bool _isLocalVideoPath(String value) {
   if (value.isEmpty) return false;
   try {
     if (File(value).existsSync()) return true;
-  } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+  } catch (error) {
+    AppLogger.log(
+      'Ignored error (watch_player_io.dart)',
+      logLevel: LogLevel.debug,
+      tag: LogTag.watch,
+      error: error,
+    );
+  }
   final uri = Uri.tryParse(value);
   if (uri?.scheme == 'file') {
     try {
@@ -322,12 +329,7 @@ class _PartialSliderTrackShape extends _LedSliderTrackShape {
       final right =
           rect.left + (gap.endMs / totalMs).clamp(0.0, 1.0) * rect.width;
       if (right - left < 0.5) continue;
-      final gapRect = Rect.fromLTRB(
-        left,
-        rect.top - 1,
-        right,
-        rect.bottom + 1,
-      );
+      final gapRect = Rect.fromLTRB(left, rect.top - 1, right, rect.bottom + 1);
       final rrect = RRect.fromRectAndRadius(gapRect, radius);
       context.canvas.drawRRect(rrect, gapPaint);
       context.canvas.drawRRect(rrect, outlinePaint);
@@ -520,13 +522,16 @@ class WatchInlinePlayer {
       final ms = state.position.inMilliseconds;
       if (ms <= 0) return;
       final dur = state.duration;
-      final completed =
-          dur > Duration.zero && ms >= dur.inMilliseconds - 5000;
+      final completed = dur > Duration.zero && ms >= dur.inMilliseconds - 5000;
       await writeWatchResume(title, chapterId, ms, completed: completed);
       _recordHistory(chapterId);
     } catch (error) {
-      AppLogger.log('Ignored error (watch_player_io.dart)',
-          logLevel: LogLevel.debug, tag: LogTag.watch, error: error);
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
     }
   }
 
@@ -542,21 +547,24 @@ class WatchInlinePlayer {
     if (chapter == null || mangaId == null) return;
     final manga = isar.mangas.getSync(mangaId);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final existing =
-        isar.historys.where().mangaIdEqualTo(mangaId).findFirstSync();
-    final record = (existing ??
-            History(
-              mangaId: mangaId,
-              chapterId: chapterId,
-              itemType: manga?.itemType ?? ItemType.anime,
-              date: now.toString(),
-            ))
-      ..mangaId = mangaId
-      ..chapterId = chapterId
-      ..itemType = manga?.itemType ?? ItemType.anime
-      ..date = now.toString()
-      ..updatedAt = now
-      ..chapter.value = chapter;
+    final existing = isar.historys
+        .where()
+        .mangaIdEqualTo(mangaId)
+        .findFirstSync();
+    final record =
+        (existing ??
+              History(
+                mangaId: mangaId,
+                chapterId: chapterId,
+                itemType: manga?.itemType ?? ItemType.anime,
+                date: now.toString(),
+              ))
+          ..mangaId = mangaId
+          ..chapterId = chapterId
+          ..itemType = manga?.itemType ?? ItemType.anime
+          ..date = now.toString()
+          ..updatedAt = now
+          ..chapter.value = chapter;
     isar.writeTxnSync(() {
       isar.historys.putSync(record);
       record.chapter.saveSync();
@@ -591,7 +599,14 @@ class WatchInlinePlayer {
       final plat = _player.platform as dynamic;
       if (ua.isNotEmpty) await plat.setProperty('user-agent', ua);
       if (referer.isNotEmpty) await plat.setProperty('referrer', referer);
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     if (_isDisposed) return;
     final isLocal = _isLocalVideoPath(targetVideo.url);
     if (!isLocal) await _tuneStartupForNetworkStreams();
@@ -634,7 +649,14 @@ class WatchInlinePlayer {
               onTimeout: () => Duration.zero,
             );
         await _player.seek(savedPos);
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
     }
     onQualityChanged?.call();
   }
@@ -672,7 +694,14 @@ class WatchInlinePlayer {
       try {
         download.chapter.loadSync();
         savedChapter = download.chapter.value;
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
     }
     savedChapter ??= download.id == null
         ? null
@@ -702,7 +731,10 @@ class WatchInlinePlayer {
     final download = _partialDownloadFor(chapter);
     if (download == null) return null;
     try {
-      return await PartialPlaybackResolver().resolve(download, chapter: chapter);
+      return await PartialPlaybackResolver().resolve(
+        download,
+        chapter: chapter,
+      );
     } catch (error, stack) {
       AppLogger.log(
         '[PLAYER] partial playback resolution failed for chapterId=${chapter.id}',
@@ -819,7 +851,8 @@ class WatchInlinePlayer {
       // playlist from the master, so handing it a bare variant plays silent.
       // The body is already cached by getVideoList's variant expansion.
       final masterBody = HlsPlaylistCache.get(video.url);
-      if (masterBody != null && HlsVariantResolver.hasSeparateAudio(masterBody)) {
+      if (masterBody != null &&
+          HlsVariantResolver.hasSeparateAudio(masterBody)) {
         AppLogger.log(
           '[PLAYER] master declares separate audio renditions — keeping it '
           'instead of opening a video-only variant',
@@ -1111,13 +1144,16 @@ class WatchInlinePlayer {
       );
       await _player
           .open(Media(video.url, httpHeaders: video.headers), play: true)
-          .timeout(const Duration(seconds: 8), onTimeout: () {
-        AppLogger.log(
-          '[PLAYER] retry open() did not return in 8s  quality="${video.quality}"',
-          logLevel: LogLevel.warning,
-          tag: LogTag.watch,
-        );
-      });
+          .timeout(
+            const Duration(seconds: 8),
+            onTimeout: () {
+              AppLogger.log(
+                '[PLAYER] retry open() did not return in 8s  quality="${video.quality}"',
+                logLevel: LogLevel.warning,
+                tag: LogTag.watch,
+              );
+            },
+          );
       if (_isDisposed) return false;
       // Wait for the same ready signals the main loop uses, so the caller can
       // treat a successful retry exactly like a first-attempt success. The
@@ -1155,11 +1191,7 @@ class WatchInlinePlayer {
 
   /// HEAD-probes [url] only to log the CDN's real status code. Never gates
   /// playback: callers start it with [unawaited].
-  Future<void> _probeStreamStatus(
-    String url,
-    String ua,
-    String referer,
-  ) async {
+  Future<void> _probeStreamStatus(String url, String ua, String referer) async {
     try {
       final cli = HttpClient();
       cli.connectionTimeout = const Duration(seconds: 8);
@@ -1208,7 +1240,14 @@ class WatchInlinePlayer {
           );
         },
       );
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     if (sw.elapsedMilliseconds < 200) return;
     AppLogger.log(
       '[PLAYER] stop() took ${sw.elapsedMilliseconds}ms ($where)',
@@ -1546,10 +1585,7 @@ class WatchInlinePlayer {
           // under the watchdog and fail the attempt so the next quality runs.
           await _player
               .open(
-                Media(
-                  openUrl,
-                  httpHeaders: isLocalVideo ? null : v.headers,
-                ),
+                Media(openUrl, httpHeaders: isLocalVideo ? null : v.headers),
                 play: true,
               )
               .timeout(
@@ -1718,7 +1754,8 @@ class WatchInlinePlayer {
       if (!BrowserFetchService.isMissAvMediaUrl(url) && !isRawMediaUrl(url)) {
         continue;
       }
-      final page = BrowserFetchService.missAvMediaReferrer(url, video.headers) ??
+      final page =
+          BrowserFetchService.missAvMediaReferrer(url, video.headers) ??
           _activeChapter?.url ??
           url;
       AppLogger.log(
@@ -1753,7 +1790,14 @@ class WatchInlinePlayer {
         if (_isDisposed) return;
         await seekReal(pos);
         if (!_isDisposed) onResumed?.call(pos);
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
     }());
   }
 
@@ -2149,10 +2193,18 @@ class _FullscreenControlsOverlayState
     onHoldStart: _onHoldStart,
     onHoldMove: _onHoldMove,
     onHoldEnd: _onHoldEnd,
+    // Swipes live on the same stream: one slop decides tap vs swipe, so a
+    // drifting thumb can never be consumed by the drag recognizer instead of
+    // the tap (see the build method).
+    swipeGesturesEnabled: _swipeGesturesEnabled,
+    onSwipeStart: _onSwipeStart,
+    onSwipeUpdate: _onSwipeUpdate,
+    onSwipeEnd: _onSwipeEnd,
   );
 
   // ── Current quality (synced with loadedVideos) ────────────────────────────
   String? _currentQuality;
+
   /// Audio language currently filtered in the quality picker, or `null` for
   /// "all languages". Only set when the episode ships more than one.
   String? _pickerLanguage;
@@ -2382,10 +2434,19 @@ class _FullscreenControlsOverlayState
       if (!mounted) return;
       try {
         await widget.player.seek(Duration(milliseconds: resume.ms));
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
       if (mounted) {
         _playerToast(
-          context.l10n.player_resume_at(_fmt(Duration(milliseconds: resume.ms))),
+          context.l10n.player_resume_at(
+            _fmt(Duration(milliseconds: resume.ms)),
+          ),
         );
       }
     });
@@ -2414,13 +2475,27 @@ class _FullscreenControlsOverlayState
   Future<void> _initMedia() async {
     try {
       _brightness = await ScreenBrightness().application;
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     try {
       // Hide the native OS volume overlay (Android/iOS) — we draw our own
       // in-app volume HUD, so the system one must not appear on top of it.
       VolumeController.instance.showSystemUI = false;
       _volume = await VolumeController.instance.getVolume();
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     _startSaveProgressTimer();
   }
 
@@ -2543,7 +2618,14 @@ class _FullscreenControlsOverlayState
     const ch = MethodChannel('com.watchtower.app.pip');
     try {
       await ch.invokeMethod('enterPiP');
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
   }
 
   // ── Double-tap seek ─────────────────────────────────────────────────────────
@@ -2689,7 +2771,14 @@ class _FullscreenControlsOverlayState
             await File(path).writeAsBytes(bytes);
             ok = true;
           }
-        } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+        } catch (error) {
+          AppLogger.log(
+            'Ignored error (watch_player_io.dart)',
+            logLevel: LogLevel.debug,
+            tag: LogTag.watch,
+            error: error,
+          );
+        }
       }
     }
     if (!mounted) return;
@@ -2900,95 +2989,14 @@ class _FullscreenControlsOverlayState
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      // NOTE: no onTap here — single tap is handled exclusively by the raw
-      // pointer layer below (which also owns double-tap and the speed-boost
-      // hold). Having onTap on this outer wrapper AND on the inner zones
-      // created a gesture-arena race: the outer tap fired instantly while the
-      // inner tap waited for the double-tap timeout, causing controls to
-      // flicker open/close and double-taps to sometimes register as two single
-      // taps. Only the drag recognizers live here now.
-      onHorizontalDragStart: (d) {
-        if (_locked || _holdSpeedActive || !_swipeGesturesEnabled) return;
-        _horizDragStartX = d.globalPosition.dx;
-        _horizSeekStartPos = _realPosition;
-        _horizSeekDelta = 0;
-        _hideTimer?.cancel();
-      },
-      onHorizontalDragUpdate: (d) {
-        if (_horizDragStartX == null || _holdSpeedActive) return;
-        final dx = d.globalPosition.dx - _horizDragStartX!;
-        // Only once the finger has really travelled is this a swipe. A drag
-        // recognizer wins the arena after kTouchSlop (18 px), which in
-        // landscape is less than a thumb resting on the glass drifts — marking
-        // the press as "moved" that early dropped the tap and is why a
-        // double-tap landed once in six there. The tap resolver's own slop is
-        // wider, so both paths agree on what a tap is.
-        if (dx.abs() > PlayerTapResolver.defaultTapSlop) {
-          _tapResolver.notifyDragStarted();
-        }
-        final realDur = _realDuration;
-        final dur = realDur.inSeconds;
-        if (dur <= 0) return;
-        // Vitesse adaptative : un swipe pleine largeur couvre ~1/4 de la
-        // durée du flux (clip de 20 min → précis, film de 2 h → rapide).
-        final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
-        _horizSeekDelta = (dx / size.width * secondsPerScreen).round();
-        setState(() => _showSeekSwipeHUD = true);
-        // Vignette position cible (style YouTube)
-        final target = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
-        if (realDur > Duration.zero) {
-          _requestThumb(
-            (target.inMilliseconds / realDur.inMilliseconds).clamp(0.0, 1.0),
-          );
-        }
-      },
-      onHorizontalDragEnd: (_) {
-        if (_horizDragStartX != null &&
-            !_holdSpeedActive &&
-            _horizSeekDelta != 0) {
-          final realDur = _realDuration;
-          final next = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
-          final clamped = next < Duration.zero
-              ? Duration.zero
-              : (next > realDur ? realDur : next);
-          _seekReal(clamped);
-          // A short flick commits a seek but stays under the tap slop, so the
-          // pending single tap must not toggle the controls on top of it.
-          _tapResolver.suppressPendingTap();
-        }
-        _horizDragStartX = null;
-        _horizSeekDelta = 0;
-        setState(() => _showSeekSwipeHUD = false);
-        _thumbPreview.clearRequest();
-        _resetHideTimer();
-      },
-      onVerticalDragStart: (d) {
-        if (_locked || !_swipeGesturesEnabled) return;
-        _dragStartPos = d.globalPosition;
-        _hideTimer?.cancel();
-      },
-      onVerticalDragUpdate: (d) {
-        if (_locked || !_swipeGesturesEnabled) return;
-        final start = _dragStartPos;
-        if (start != null &&
-            (d.globalPosition - start).distance >
-                PlayerTapResolver.defaultTapSlop) {
-          _tapResolver.notifyDragStarted();
-        }
-        _handleSwipeDrag(d, size);
-      },
-      onVerticalDragEnd: (_) {
-        if (_locked) {
-          return;
-        }
-        if (_showBrightnessHUD || _showVolumeHUD) {
-          _tapResolver.suppressPendingTap();
-        }
-        _dragStartPos = null;
-        if (!_showBrightnessHUD && !_showVolumeHUD) _resetHideTimer();
-      },
+    // No GestureDetector here any more: the swipes are driven by
+    // [_tapResolver], on the same raw pointer stream as the taps. A drag
+    // recognizer wins the arena at kTouchSlop (18 px) while the resolver's tap
+    // slop is 48 px, so in landscape — where a thumb resting on the glass drifts
+    // well past 18 px — the drag used to steal the press, fire a brightness or
+    // volume HUD, and drop the tap. That single mismatch is why a double-tap
+    // landed "un tap sur six" and why the centre tap never paused.
+    return SizedBox.expand(
       child: Stack(
         children: [
           // ── Tap layer: raw pointer events, no GestureDetector. A double-tap
@@ -3501,9 +3509,7 @@ class _FullscreenControlsOverlayState
     );
   }
 
-  void _handleSwipeDrag(DragUpdateDetails d, Size size) {
-    final startX = _dragStartPos?.dx ?? d.globalPosition.dx;
-    final dy = d.delta.dy;
+  void _handleSwipeDrag(double startX, double dy, Size size) {
     final isLeft = startX < size.width / 2;
 
     if (isLeft) {
@@ -3512,7 +3518,14 @@ class _FullscreenControlsOverlayState
       _brightness = next;
       try {
         ScreenBrightness().setApplicationScreenBrightness(next);
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
       _hudTimer?.cancel();
       setState(() {
         _showBrightnessHUD = true;
@@ -3527,7 +3540,14 @@ class _FullscreenControlsOverlayState
       _volume = next;
       try {
         VolumeController.instance.setVolume(next.clamp(0.0, 1.0));
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
       widget.player.setVolume(next * 100);
       _hudTimer?.cancel();
       setState(() {
@@ -3542,10 +3562,7 @@ class _FullscreenControlsOverlayState
 
   // ── Skip HUD double-tap — flèches qui s'accumulent : ‹ → ‹‹ → ‹‹‹,
   // placé bien au centre de sa moitié (pas collé au bord) ──────────────────
-  Widget _buildSkipHUD({
-    required bool isRight,
-    required int seconds,
-  }) {
+  Widget _buildSkipHUD({required bool isRight, required int seconds}) {
     // Re-keyed per double-tap: a fresh State replays `>` → `>>` → `>>+15`
     // from the start every time, instead of resuming mid-animation.
     return PlayerSkipHud(
@@ -3554,6 +3571,75 @@ class _FullscreenControlsOverlayState
       seconds: seconds,
       token: _skipHudToken,
     );
+  }
+
+  // ── Swipes, driven by [PlayerTapResolver] ─────────────────────────────────
+  // The overlay used to own these with its own drag recognizers, which fire at
+  // kTouchSlop (18 px). A thumb resting on the glass in landscape drifts past
+  // that during a plain tap, so the drag won the arena and the tap was lost.
+  // The resolver applies its own 48 px slop before reporting a swipe, so a
+  // press is either a tap or a swipe — never both, never neither.
+
+  /// Where the current swipe started; also the split between brightness (left)
+  /// and volume (right).
+  Offset _swipeOrigin = Offset.zero;
+
+  bool _onSwipeStart(Offset origin, bool horizontal) {
+    if (_locked || _holdSpeedActive || !_swipeGesturesEnabled) return false;
+    _swipeOrigin = origin;
+    _dragStartPos = origin;
+    _hideTimer?.cancel();
+    if (horizontal) {
+      _horizDragStartX = origin.dx;
+      _horizSeekStartPos = _realPosition;
+      _horizSeekDelta = 0;
+    }
+    return true;
+  }
+
+  void _onSwipeUpdate(Offset position, Offset delta, bool horizontal) {
+    if (horizontal) {
+      final startX = _horizDragStartX;
+      if (startX == null || _holdSpeedActive) return;
+      final realDur = _realDuration;
+      if (realDur.inSeconds <= 0) return;
+      // Vitesse adaptative : un swipe pleine largeur couvre ~1/4 de la durée du
+      // flux (clip de 20 min → précis, film de 2 h → rapide).
+      final width = MediaQuery.sizeOf(context).width;
+      final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
+      _horizSeekDelta = ((position.dx - startX) / width * secondsPerScreen)
+          .round();
+      setState(() => _showSeekSwipeHUD = true);
+      final target = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
+      _requestThumb(
+        (target.inMilliseconds / realDur.inMilliseconds).clamp(0.0, 1.0),
+      );
+      return;
+    }
+    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, MediaQuery.sizeOf(context));
+  }
+
+  void _onSwipeEnd(bool horizontal, bool cancelled) {
+    _dragStartPos = null;
+    if (horizontal) {
+      if (!cancelled && _horizDragStartX != null && _horizSeekDelta != 0) {
+        final realDur = _realDuration;
+        final next = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
+        _seekReal(
+          next < Duration.zero
+              ? Duration.zero
+              : (next > realDur ? realDur : next),
+        );
+        _tapResolver.suppressPendingTap();
+      }
+      _horizDragStartX = null;
+      _horizSeekDelta = 0;
+      setState(() => _showSeekSwipeHUD = false);
+      _thumbPreview.clearRequest();
+    } else if (_showBrightnessHUD || _showVolumeHUD) {
+      _tapResolver.suppressPendingTap();
+    }
+    _resetHideTimer();
   }
 
   // ── Pilule Luminosité/Volume — horizontale, en haut au centre ────────────
@@ -3682,7 +3768,14 @@ class _FullscreenControlsOverlayState
           return wt.Video(uri, widget.selectedQuality ?? 'auto', uri);
         }
       }
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     return null;
   }
 
@@ -3769,9 +3862,7 @@ class _FullscreenControlsOverlayState
         // below this overlay would never receive a double-tap while the
         // controls are visible. Only the real bars/buttons absorb their taps.
         const Positioned.fill(
-          child: IgnorePointer(
-            child: ColoredBox(color: Color(0x55000000)),
-          ),
+          child: IgnorePointer(child: ColoredBox(color: Color(0x55000000))),
         ),
         Padding(
           padding: EdgeInsets.only(
@@ -4127,7 +4218,9 @@ class _FullscreenControlsOverlayState
                                     ? realTarget
                                     : Duration(
                                         milliseconds: plan
-                                            .resolveSeek(realTarget.inMilliseconds)
+                                            .resolveSeek(
+                                              realTarget.inMilliseconds,
+                                            )
                                             .compressedMs,
                                       ),
                               );
@@ -4452,8 +4545,7 @@ class _FullscreenControlsOverlayState
         if (downloaded_video_preference.videoLanguageOf(v.quality)
             case final lang?)
           lang,
-    ].toSet().toList()
-      ..sort();
+    ].toSet().toList()..sort();
     final videos = languages.length > 1 && _pickerLanguage != null
         ? all
               .where(
@@ -4554,10 +4646,7 @@ class _FullscreenControlsOverlayState
                   ),
                   child: Text(
                     context.l10n.player_no_quality,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 13,
-                    ),
+                    style: const TextStyle(color: Colors.white54, fontSize: 13),
                   ),
                 )
               else
@@ -5233,7 +5322,14 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
       } else {
         plat.setProperty('secondary-sid', 'no');
       }
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
   }
 
   /// Apply subtitle styling via mpv properties.
@@ -5247,7 +5343,14 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
         _subBoldBox ? '&H80000000' : '&H00000000',
       );
       plat.setProperty('sub-shadow', '0');
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
   }
 
   Widget _subSizeBtn(IconData icon, double delta) {
@@ -5475,8 +5578,9 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
                                           ? t.title!
                                           : (t.language?.isNotEmpty == true
                                                 ? t.language!
-                                                : context.l10n
-                                                    .player_track_n(t.id));
+                                                : context.l10n.player_track_n(
+                                                    t.id,
+                                                  ));
                                       return _TrackTile(
                                         label: label,
                                         selected: sel,
@@ -5571,8 +5675,9 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
                                               ? t.title!
                                               : (t.language?.isNotEmpty == true
                                                     ? t.language!
-                                                    : context.l10n
-                                                        .player_sub_n(t.id));
+                                                    : context.l10n.player_sub_n(
+                                                        t.id,
+                                                      ));
                                           return _TrackTile(
                                             label: label,
                                             selected: sel,
@@ -5620,7 +5725,14 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
                                                     'sub-delay',
                                                     newVal.toStringAsFixed(1),
                                                   );
-                                                } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+                                                } catch (error) {
+                                                  AppLogger.log(
+                                                    'Ignored error (watch_player_io.dart)',
+                                                    logLevel: LogLevel.debug,
+                                                    tag: LogTag.watch,
+                                                    error: error,
+                                                  );
+                                                }
                                               },
                                               child: Container(
                                                 padding: const EdgeInsets.all(
@@ -5666,7 +5778,14 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
                                                     'sub-delay',
                                                     newVal.toStringAsFixed(1),
                                                   );
-                                                } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+                                                } catch (error) {
+                                                  AppLogger.log(
+                                                    'Ignored error (watch_player_io.dart)',
+                                                    logLevel: LogLevel.debug,
+                                                    tag: LogTag.watch,
+                                                    error: error,
+                                                  );
+                                                }
                                               },
                                               child: Container(
                                                 padding: const EdgeInsets.all(
@@ -5724,15 +5843,17 @@ class _SettingsPanelState extends ConsumerState<_SettingsPanel> {
                                             ),
                                             const SizedBox(width: 8),
                                             _styleChip(
-                                              context.l10n
+                                              context
+                                                  .l10n
                                                   .player_style_background,
                                               _subBoldBox,
                                               () {
-                                              setState(
-                                                () => _subBoldBox = true,
-                                              );
-                                              _applySubStyle();
-                                            }),
+                                                setState(
+                                                  () => _subBoldBox = true,
+                                                );
+                                                _applySubStyle();
+                                              },
+                                            ),
                                             const Spacer(),
                                             _subSizeBtn(
                                               Icons.remove_rounded,
@@ -5946,8 +6067,7 @@ class _PlayerSettingsPanelState extends State<_PlayerSettingsPanel> {
   void initState() {
     super.initState();
     // Luminosité actuelle récupérée en tâche de fond (API asynchrone).
-    ScreenBrightness()
-        .application
+    ScreenBrightness().application
         .then((v) {
           if (mounted) {
             setState(() => _brightness = v.clamp(0.0, 1.0));
@@ -6083,7 +6203,12 @@ class _PlayerSettingsPanelState extends State<_PlayerSettingsPanel> {
                             if (widget.onSeekSeconds != null) ...[
                               _sectionTitle(context.l10n.player_seek_interval),
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  6,
+                                  12,
+                                  10,
+                                ),
                                 child: Wrap(
                                   spacing: 8,
                                   runSpacing: 8,
@@ -6122,11 +6247,15 @@ class _PlayerSettingsPanelState extends State<_PlayerSettingsPanel> {
                             ),
                             Container(height: 0.6, color: Colors.white12),
                             // ── Ajustement vidéo ────────────────────────
-                            if (widget.onFit != null &&
-                                widget.fit != null) ...[
+                            if (widget.onFit != null && widget.fit != null) ...[
                               _sectionTitle(context.l10n.player_video_adjust),
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  6,
+                                  12,
+                                  10,
+                                ),
                                 child: Wrap(
                                   spacing: 8,
                                   runSpacing: 8,
@@ -6212,7 +6341,14 @@ class _PlayerSettingsPanelState extends State<_PlayerSettingsPanel> {
                                                 .setApplicationScreenBrightness(
                                                   v,
                                                 );
-                                          } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+                                          } catch (error) {
+                                            AppLogger.log(
+                                              'Ignored error (watch_player_io.dart)',
+                                              logLevel: LogLevel.debug,
+                                              tag: LogTag.watch,
+                                              error: error,
+                                            );
+                                          }
                                         },
                                       ),
                                     ),
@@ -6330,7 +6466,8 @@ class _PortraitPlayerOverlay extends ConsumerStatefulWidget {
       _PortraitPlayerOverlayState();
 }
 
-class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> {
+class _PortraitPlayerOverlayState
+    extends ConsumerState<_PortraitPlayerOverlay> {
   bool _showControls = true;
   bool _showSettingsPanel = false;
   Timer? _hideTimer;
@@ -6370,6 +6507,13 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
     onTap: _onTap,
     onTapRevert: _revertTap,
     onDoubleTap: (x) => _dispatchDoubleTap(x),
+    // Swipes ride the same pointer stream as the taps for the same reason as in
+    // the fullscreen overlay: one slop, so a press is a tap or a swipe, never
+    // both and never neither.
+    swipeGesturesEnabled: _swipeGesturesEnabled,
+    onSwipeStart: _onSwipeStart,
+    onSwipeUpdate: _onSwipeUpdate,
+    onSwipeEnd: _onSwipeEnd,
   );
 
   // ── Horizontal seek (swipe timeline) ─────────────────────────────────────
@@ -6396,13 +6540,27 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
   Future<void> _initMedia() async {
     try {
       _brightness = await ScreenBrightness().application;
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     try {
       // Hide the native OS volume overlay (Android/iOS) — we draw our own
       // in-app volume HUD, so the system one must not appear on top of it.
       VolumeController.instance.showSystemUI = false;
       _volume = await VolumeController.instance.getVolume();
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
   }
 
   @override
@@ -6528,50 +6686,67 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
     }
   }
 
-  void _onHorizDragStart(DragStartDetails d) {
-    if (!_swipeGesturesEnabled) return;
-    _horizDragStartX = d.globalPosition.dx;
-    _horizSeekStartPos = _realPosition;
-    _horizSeekDelta = 0;
+  // ── Swipes, driven by [PlayerTapResolver] ─────────────────────────────────
+  // One slop decides tap vs swipe, so a press drifting under the resolver's
+  // 48 px never becomes a swipe behind the tap's back.
+
+  /// Where the current swipe started; also the brightness (left) / volume
+  /// (right) split.
+  Offset _swipeOrigin = Offset.zero;
+
+  bool _onSwipeStart(Offset origin, bool horizontal) {
+    if (!_swipeGesturesEnabled) return false;
+    _swipeOrigin = origin;
+    _dragStartPos = origin;
     _hideTimer?.cancel();
+    if (horizontal) {
+      _horizDragStartX = origin.dx;
+      _horizSeekStartPos = _realPosition;
+      _horizSeekDelta = 0;
+    }
+    return true;
   }
 
-  void _onHorizDragUpdate(DragUpdateDetails d, Size size) {
-    if (_horizDragStartX == null) return;
-    final dx = d.globalPosition.dx - _horizDragStartX!;
-    if (dx.abs() > PlayerTapResolver.defaultTapSlop) {
-      _tapResolver.notifyDragStarted();
-    }
-    final realDur = _realDuration;
-    final dur = realDur.inSeconds;
-    if (dur <= 0) return;
-    // Vitesse adaptative : ~1/4 de la durée par swipe pleine largeur.
-    final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
-    _horizSeekDelta = (dx / size.width * secondsPerScreen).round();
-    setState(() => _showSeekSwipeHUD = true);
-    // Vignette de la position cible (style YouTube)
-    final target = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
-    if (realDur > Duration.zero) {
+  void _onSwipeUpdate(Offset position, Offset delta, bool horizontal) {
+    if (horizontal) {
+      final startX = _horizDragStartX;
+      if (startX == null) return;
+      final realDur = _realDuration;
+      if (realDur.inSeconds <= 0) return;
+      // Vitesse adaptative : ~1/4 de la durée par swipe pleine largeur.
+      final width = MediaQuery.sizeOf(context).width;
+      final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
+      _horizSeekDelta = ((position.dx - startX) / width * secondsPerScreen)
+          .round();
+      setState(() => _showSeekSwipeHUD = true);
+      // Vignette de la position cible (style YouTube)
+      final target = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
       _requestThumb(
         (target.inMilliseconds / realDur.inMilliseconds).clamp(0.0, 1.0),
       );
+      return;
     }
+    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, MediaQuery.sizeOf(context));
   }
 
-  void _onHorizDragEnd(DragEndDetails _) {
-    if (_horizDragStartX != null && _horizSeekDelta != 0) {
-      final dur = _realDuration;
-      final next = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
-      final clamped = next < Duration.zero
-          ? Duration.zero
-          : (next > dur ? dur : next);
-      _seekReal(clamped);
+  void _onSwipeEnd(bool horizontal, bool cancelled) {
+    _dragStartPos = null;
+    if (horizontal) {
+      if (!cancelled && _horizDragStartX != null && _horizSeekDelta != 0) {
+        final dur = _realDuration;
+        final next = _horizSeekStartPos + Duration(seconds: _horizSeekDelta);
+        _seekReal(
+          next < Duration.zero ? Duration.zero : (next > dur ? dur : next),
+        );
+        _tapResolver.suppressPendingTap();
+      }
+      _horizDragStartX = null;
+      _horizSeekDelta = 0;
+      setState(() => _showSeekSwipeHUD = false);
+      _thumbPreview.clearRequest();
+    } else if (_showBrightnessHUD || _showVolumeHUD) {
       _tapResolver.suppressPendingTap();
     }
-    _horizDragStartX = null;
-    _horizSeekDelta = 0;
-    setState(() => _showSeekSwipeHUD = false);
-    _thumbPreview.clearRequest();
     _resetHideTimer();
   }
 
@@ -6598,7 +6773,14 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
           return wt.Video(uri, widget.selectedQuality ?? 'auto', uri);
         }
       }
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     return null;
   }
 
@@ -6654,16 +6836,21 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
     );
   }
 
-  void _handleSwipeDrag(DragUpdateDetails d, Size size) {
-    final startX = _dragStartPos?.dx ?? d.globalPosition.dx;
-    final dy = d.delta.dy;
+  void _handleSwipeDrag(double startX, double dy, Size size) {
     final isLeft = startX < size.width / 2;
     if (isLeft) {
       final next = (_brightness - dy / size.height * 2.5).clamp(0.0, 1.0);
       _brightness = next;
       try {
         ScreenBrightness().setApplicationScreenBrightness(next);
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
       _hudTimer?.cancel();
       setState(() {
         _showBrightnessHUD = true;
@@ -6678,7 +6865,14 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
       _volume = next;
       try {
         VolumeController.instance.setVolume(next.clamp(0.0, 1.0));
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
       widget.player.setVolume(next * 100);
       _hudTimer?.cancel();
       setState(() {
@@ -6756,10 +6950,7 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
   }
 
   // Skip HUD double-tap — flèches qui s'accumulent : ‹ → ‹‹ → ‹‹‹
-  Widget _buildSkipHUD({
-    required bool isRight,
-    required int seconds,
-  }) {
+  Widget _buildSkipHUD({required bool isRight, required int seconds}) {
     // Re-keyed per double-tap: a fresh State replays `>` → `>>` → `>>+15`
     // from the start every time, instead of resuming mid-animation.
     return PlayerSkipHud(
@@ -6774,231 +6965,205 @@ class _PortraitPlayerOverlayState extends ConsumerState<_PortraitPlayerOverlay> 
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     final safeTop = MediaQuery.of(context).padding.top;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onVerticalDragStart: (d) {
-        if (!_swipeGesturesEnabled) return;
-        _dragStartPos = d.globalPosition;
-        _hideTimer?.cancel();
-      },
-      onVerticalDragUpdate: (d) {
-        if (!_swipeGesturesEnabled) return;
-        final start = _dragStartPos;
-        if (start != null &&
-            (d.globalPosition - start).distance >
-                PlayerTapResolver.defaultTapSlop) {
-          _tapResolver.notifyDragStarted();
-        }
-        _handleSwipeDrag(d, size);
-      },
-      onVerticalDragEnd: (_) {
-        if (_showBrightnessHUD || _showVolumeHUD) {
-          _tapResolver.suppressPendingTap();
-        }
-        _dragStartPos = null;
-        if (!_showBrightnessHUD && !_showVolumeHUD) _resetHideTimer();
-      },
-      onHorizontalDragStart: _onHorizDragStart,
-      onHorizontalDragUpdate: (d) => _onHorizDragUpdate(d, size),
-      onHorizontalDragEnd: _onHorizDragEnd,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          IgnorePointer(
-            child: Video(
-              controller: widget.controller,
-              fit: BoxFit.contain,
-              controls: NoVideoControls,
+    // No GestureDetector: swipes come from [_tapResolver] like the taps, so a
+    // press cannot be swallowed by a drag recognizer that wins at kTouchSlop.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: Video(
+            controller: widget.controller,
+            fit: BoxFit.contain,
+            controls: NoVideoControls,
+          ),
+        ),
+        // Bottom gradient
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: Container(
+              height: 80,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Color(0xEE000000), Colors.transparent],
+                ),
+              ),
             ),
           ),
-          // Bottom gradient
+        ),
+        // Loading / buffering overlay
+        Positioned.fill(
+          child: _PlayerStateOverlay(
+            player: widget.player,
+            seekingNotifier: widget.seekingNotifier,
+          ),
+        ),
+        // ── Tap layer: raw pointer events (no GestureDetector). See the
+        // fullscreen overlay for why a double-tap recognizer was replaced:
+        // it lost the gesture arena to the overlay's drag recognizers.
+        Positioned.fill(
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: _tapResolver.onPointerDown,
+            onPointerMove: _tapResolver.onPointerMove,
+            onPointerUp: _tapResolver.onPointerUp,
+            onPointerCancel: _tapResolver.onPointerCancel,
+          ),
+        ),
+        // ── Skip HUD double-tap — flèches cumulées ‹ ‹‹ ‹‹‹, bien posées
+        // au centre-gauche / centre-droite (pas collées au bord)
+        if (_showLeftSkipHUD || _showRightSkipHUD)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Align(
+                alignment: _showRightSkipHUD
+                    ? const Alignment(0.4, 0)
+                    : const Alignment(-0.4, 0),
+                child: _buildSkipHUD(
+                  isRight: _showRightSkipHUD,
+                  seconds: _skipBurst.total == 0
+                      ? _seekSeconds
+                      : _skipBurst.total,
+                ),
+              ),
+            ),
+          ),
+        // ── Luminosité/Volume — pilule horizontale en HAUT au centre ─────
+        if (_gestureOverlayEnabled && (_showBrightnessHUD || _showVolumeHUD))
+          Positioned(
+            top: safeTop + 8,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: _showBrightnessHUD
+                    ? _buildTopMediaHud(icon: Broken.sun, value: _brightness)
+                    : _buildTopMediaHud(
+                        icon: _volume <= 0
+                            ? Broken.volume_slash
+                            : _volume < 0.5
+                            ? Broken.volume_low
+                            : Broken.volume_high,
+                        value: _volume,
+                      ),
+              ),
+            ),
+          ),
+        // ── Seek swipe HUD — juste au-dessus de la barre de progression ──
+        if (_gestureOverlayEnabled && _showSeekSwipeHUD)
+          Positioned(
+            bottom: 52,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Vignette position cible (style YouTube)
+                    ValueListenableBuilder<Uint8List?>(
+                      valueListenable: _thumbPreview.frame,
+                      builder: (_, frame, _) => frame == null
+                          ? const SizedBox.shrink()
+                          : Container(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: Colors.white24,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(7),
+                                child: Image.memory(
+                                  frame,
+                                  width: 160,
+                                  height: 90,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                ),
+                              ),
+                            ),
+                    ),
+                    _buildSeekSwipeHUD(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        // ── Icône Paramètres haut-droite (portrait only) — cercle opaque
+        // et ouvre la même box glissante que les sous-titres ───────────────
+        if (_showControls && !_showSettingsPanel)
+          Positioned(
+            top: safeTop + 2,
+            right: 6,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _hideTimer?.cancel();
+                setState(() => _showSettingsPanel = true);
+              },
+              child: Container(
+                padding: const EdgeInsets.all(9),
+                decoration: const BoxDecoration(
+                  color: Colors.black54,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Broken.setting_2,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+          ),
+        // ── Inline controls bas — visible quand _showControls ─────────────
+        if (_showControls)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: IgnorePointer(
-              child: Container(
-                height: 80,
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [Color(0xEE000000), Colors.transparent],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          // Loading / buffering overlay
-          Positioned.fill(
-            child: _PlayerStateOverlay(
-              player: widget.player,
-              seekingNotifier: widget.seekingNotifier,
-            ),
-          ),
-          // ── Tap layer: raw pointer events (no GestureDetector). See the
-          // fullscreen overlay for why a double-tap recognizer was replaced:
-          // it lost the gesture arena to the overlay's drag recognizers.
-          Positioned.fill(
-            child: Listener(
+            child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onPointerDown: _tapResolver.onPointerDown,
-              onPointerMove: _tapResolver.onPointerMove,
-              onPointerUp: _tapResolver.onPointerUp,
-              onPointerCancel: _tapResolver.onPointerCancel,
+              onTap: () {}, // absorb taps on controls area
+              child: _InlineControls(
+                player: widget.player,
+                controller: widget.controller,
+                accent: widget.accent,
+                title: widget.title,
+                seekingNotifier: widget.seekingNotifier,
+                loadedVideos: widget.loadedVideos,
+                onSwitchQuality: widget.onSwitchQuality,
+                selectedQuality: widget.selectedQuality,
+                onPrevEpisode: widget.onPrevEpisode,
+                onNextEpisode: widget.onNextEpisode,
+                onNextEntry: widget.onNextEntry,
+                chapters: widget.chapters,
+                onEpisodeTap: widget.onEpisodeTap,
+                fallbackCoverUrl: widget.coverUrl,
+                partialPlan: widget.partialPlan,
+              ),
             ),
           ),
-          // ── Skip HUD double-tap — flèches cumulées ‹ ‹‹ ‹‹‹, bien posées
-          // au centre-gauche / centre-droite (pas collées au bord)
-          if (_showLeftSkipHUD || _showRightSkipHUD)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Align(
-                  alignment: _showRightSkipHUD
-                      ? const Alignment(0.4, 0)
-                      : const Alignment(-0.4, 0),
-                  child: _buildSkipHUD(
-                    isRight: _showRightSkipHUD,
-                    seconds: _skipBurst.total == 0
-                        ? _seekSeconds
-                        : _skipBurst.total,
-                  ),
-                ),
-              ),
+        // ── Réglages du lecteur (portrait) — même box glissante que le
+        // panneau sous-titres, au-dessus de toutes les barres ──────────────
+        if (_showSettingsPanel)
+          Positioned.fill(
+            child: _PlayerSettingsPanel(
+              player: widget.player,
+              accent: widget.accent,
+              onClose: () {
+                setState(() => _showSettingsPanel = false);
+                _resetHideTimer();
+              },
             ),
-          // ── Luminosité/Volume — pilule horizontale en HAUT au centre ─────
-          if (_gestureOverlayEnabled && (_showBrightnessHUD || _showVolumeHUD))
-            Positioned(
-              top: safeTop + 8,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: _showBrightnessHUD
-                      ? _buildTopMediaHud(icon: Broken.sun, value: _brightness)
-                      : _buildTopMediaHud(
-                          icon: _volume <= 0
-                              ? Broken.volume_slash
-                              : _volume < 0.5
-                              ? Broken.volume_low
-                              : Broken.volume_high,
-                          value: _volume,
-                        ),
-                ),
-              ),
-            ),
-          // ── Seek swipe HUD — juste au-dessus de la barre de progression ──
-          if (_gestureOverlayEnabled && _showSeekSwipeHUD)
-            Positioned(
-              bottom: 52,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Vignette position cible (style YouTube)
-                      ValueListenableBuilder<Uint8List?>(
-                        valueListenable: _thumbPreview.frame,
-                        builder: (_, frame, _) => frame == null
-                            ? const SizedBox.shrink()
-                            : Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: Colors.white24,
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(7),
-                                  child: Image.memory(
-                                    frame,
-                                    width: 160,
-                                    height: 90,
-                                    fit: BoxFit.cover,
-                                    gaplessPlayback: true,
-                                  ),
-                                ),
-                              ),
-                      ),
-                      _buildSeekSwipeHUD(),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          // ── Icône Paramètres haut-droite (portrait only) — cercle opaque
-          // et ouvre la même box glissante que les sous-titres ───────────────
-          if (_showControls && !_showSettingsPanel)
-            Positioned(
-              top: safeTop + 2,
-              right: 6,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  _hideTimer?.cancel();
-                  setState(() => _showSettingsPanel = true);
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(9),
-                  decoration: const BoxDecoration(
-                    color: Colors.black54,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Broken.setting_2,
-                    color: Colors.white,
-                    size: 22,
-                  ),
-                ),
-              ),
-            ),
-          // ── Inline controls bas — visible quand _showControls ─────────────
-          if (_showControls)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {}, // absorb taps on controls area
-                child: _InlineControls(
-                  player: widget.player,
-                  controller: widget.controller,
-                  accent: widget.accent,
-                  title: widget.title,
-                  seekingNotifier: widget.seekingNotifier,
-                  loadedVideos: widget.loadedVideos,
-                  onSwitchQuality: widget.onSwitchQuality,
-                  selectedQuality: widget.selectedQuality,
-                  onPrevEpisode: widget.onPrevEpisode,
-                  onNextEpisode: widget.onNextEpisode,
-                  onNextEntry: widget.onNextEntry,
-                  chapters: widget.chapters,
-                  onEpisodeTap: widget.onEpisodeTap,
-                  fallbackCoverUrl: widget.coverUrl,
-                  partialPlan: widget.partialPlan,
-                ),
-              ),
-            ),
-          // ── Réglages du lecteur (portrait) — même box glissante que le
-          // panneau sous-titres, au-dessus de toutes les barres ──────────────
-          if (_showSettingsPanel)
-            Positioned.fill(
-              child: _PlayerSettingsPanel(
-                player: widget.player,
-                accent: widget.accent,
-                onClose: () {
-                  setState(() => _showSettingsPanel = false);
-                  _resetHideTimer();
-                },
-              ),
-            ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -7083,7 +7248,14 @@ class _InlineControlsState extends State<_InlineControls> {
           return wt.Video(uri, widget.selectedQuality ?? 'auto', uri);
         }
       }
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     return null;
   }
 
@@ -8169,9 +8341,7 @@ class _EpisodePanelState extends State<_EpisodePanel> {
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        context.l10n.media_season_n(
-                                          row.season,
-                                        ),
+                                        context.l10n.media_season_n(row.season),
                                         style: const TextStyle(
                                           color: Colors.white70,
                                           fontSize: 13,
@@ -8369,10 +8539,7 @@ class _NextEpCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   context.l10n.player_next_episode_in,
-                  style: const TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                  ),
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
                 ),
               ],
             ),
@@ -8637,7 +8804,14 @@ class _ReelPlayerPageState extends State<_ReelPlayerPage> {
     _current.isBookmarked = _bookmarked;
     try {
       isar.writeTxnSync(() => isar.chapters.putSync(_current));
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
   }
 
   void _share() {
@@ -9354,10 +9528,24 @@ class _SeekThumbPreview {
           _ready = false;
           try {
             await p.setVolume(0.0);
-          } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+          } catch (error) {
+            AppLogger.log(
+              'Ignored error (watch_player_io.dart)',
+              logLevel: LogLevel.debug,
+              tag: LogTag.watch,
+              error: error,
+            );
+          }
           try {
             await (p.platform as dynamic).setProperty('audio', 'no');
-          } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+          } catch (error) {
+            AppLogger.log(
+              'Ignored error (watch_player_io.dart)',
+              logLevel: LogLevel.debug,
+              tag: LogTag.watch,
+              error: error,
+            );
+          }
           await p.open(Media(url, httpHeaders: headers), play: false);
           // Attend que le flux soit prêt (durée connue) avant de seeker.
           await p.stream.duration
@@ -9377,7 +9565,14 @@ class _SeekThumbPreview {
         if (shot != null && mySeq == _seq) {
           frame.value = shot;
         }
-      } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+      } catch (error) {
+        AppLogger.log(
+          'Ignored error (watch_player_io.dart)',
+          logLevel: LogLevel.debug,
+          tag: LogTag.watch,
+          error: error,
+        );
+      }
     });
   }
 
@@ -9391,7 +9586,14 @@ class _SeekThumbPreview {
     _debounce?.cancel();
     try {
       _player?.dispose();
-    } catch (error) { AppLogger.log('Ignored error (watch_player_io.dart)', logLevel: LogLevel.debug, tag: LogTag.watch, error: error); }
+    } catch (error) {
+      AppLogger.log(
+        'Ignored error (watch_player_io.dart)',
+        logLevel: LogLevel.debug,
+        tag: LogTag.watch,
+        error: error,
+      );
+    }
     frame.dispose();
   }
 }

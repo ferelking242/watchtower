@@ -14,6 +14,16 @@ import 'package:flutter/gestures.dart';
 /// palm or the resting thumb touches the glass before the tapping finger: a
 /// resolver that only watches the *first* pointer down ignored the real tap for
 /// as long as the palm stayed on screen.
+///
+/// Swipes are resolved here too, and that is what fixes the landscape taps. The
+/// overlays used to own the swipes with their own `GestureDetector`
+/// recognizers, which won the arena at `kTouchSlop` (18 px) — well below the
+/// [tapSlop] this resolver uses. In landscape a thumb resting on the glass
+/// drifts past 18 px during a tap, so the drag recognizer won, the overlay
+/// showed its brightness/volume HUD and called [suppressPendingTap], and the
+/// tap (or the first half of a double-tap) was silently dropped: "un tap sur
+/// six". One threshold now decides what a tap is, so a press can never be both
+/// a tap and a swipe.
 class PlayerTapResolver {
   PlayerTapResolver({
     required this.onTap,
@@ -22,6 +32,10 @@ class PlayerTapResolver {
     this.onHoldStart,
     this.onHoldMove,
     this.onHoldEnd,
+    this.onSwipeStart,
+    this.onSwipeUpdate,
+    this.onSwipeEnd,
+    this.swipeGesturesEnabled = true,
     this.doubleTapWindow = defaultDoubleTapWindow,
     this.holdDelay = defaultHoldDelay,
     this.tapSlop = defaultTapSlop,
@@ -50,6 +64,24 @@ class PlayerTapResolver {
   final bool Function(double x)? onHoldStart;
   final void Function(double dxFromOrigin)? onHoldMove;
   final VoidCallback? onHoldEnd;
+
+  /// Optional swipe callbacks, owned here so no `GestureDetector` recognizer
+  /// competes with the tap detection.
+  ///
+  /// [onSwipeStart] fires once the press has travelled past [tapSlop], with the
+  /// press origin and the locked axis. It returns `true` only when the overlay
+  /// accepts the swipe (a locked player, disabled gestures and the like reject
+  /// it). [onSwipeUpdate] then fires for every move with the current position,
+  /// the delta since the previous update, and the axis — the same information a
+  /// drag recognizer would hand over. [onSwipeEnd] closes the gesture with
+  /// `cancelled` true when the pointer was cancelled rather than lifted.
+  final bool Function(Offset origin, bool horizontal)? onSwipeStart;
+  final void Function(Offset position, Offset delta, bool horizontal)?
+  onSwipeUpdate;
+  final void Function(bool horizontal, bool cancelled)? onSwipeEnd;
+
+  /// When false the press still resolves as a tap, but never as a swipe.
+  final bool swipeGesturesEnabled;
 
   /// Window within which a second tap is treated as a double-tap, measured from
   /// the previous tap's *release* to the new tap's *press*.
@@ -82,6 +114,11 @@ class PlayerTapResolver {
   Timer? _windowTimer;
   bool _awaitSecond = false;
   DateTime? _lastUpAt;
+
+  /// Pointer currently owning the swipe, and its locked axis.
+  int? _swipePointer;
+  bool _swipeHorizontal = false;
+  Offset _swipeLast = Offset.zero;
 
   bool get isHolding => _holdPointer != null;
 
@@ -156,9 +193,33 @@ class PlayerTapResolver {
       onHoldMove?.call(e.position.dx - press.pos.dx);
       return;
     }
-    if ((e.position - press.pos).distance > tapSlop) {
-      press.moved = true;
-      _holdTimer?.cancel();
+
+    if (e.pointer == _swipePointer) {
+      final delta = e.position - _swipeLast;
+      _swipeLast = e.position;
+      if (delta != Offset.zero) {
+        onSwipeUpdate?.call(e.position, delta, _swipeHorizontal);
+      }
+      return;
+    }
+
+    if ((e.position - press.pos).distance <= tapSlop) return;
+    press.moved = true;
+    _holdTimer?.cancel();
+    if (!swipeGesturesEnabled || onSwipeStart == null) return;
+
+    // Axis is locked on the first move past the slop: a mostly-vertical drag is
+    // brightness/volume for the whole gesture, even if it later drifts sideways.
+    final delta = e.position - press.pos;
+    final horizontal = delta.dx.abs() > delta.dy.abs();
+    if (!onSwipeStart!(press.pos, horizontal)) return;
+    _swipePointer = e.pointer;
+    _swipeHorizontal = horizontal;
+    _swipeLast = e.position;
+    _awaitSecond = false;
+    _windowTimer?.cancel();
+    if (delta != Offset.zero) {
+      onSwipeUpdate?.call(e.position, delta, horizontal);
     }
   }
 
@@ -168,6 +229,13 @@ class PlayerTapResolver {
       _holdPointer = null;
       _holdTimer?.cancel();
       onHoldEnd?.call();
+      _awaitSecond = false;
+      _windowTimer?.cancel();
+      return;
+    }
+    if (e.pointer == _swipePointer) {
+      _swipePointer = null;
+      onSwipeEnd?.call(_swipeHorizontal, false);
       _awaitSecond = false;
       _windowTimer?.cancel();
       return;
@@ -193,6 +261,10 @@ class PlayerTapResolver {
     if (e.pointer == _holdPointer) {
       _holdPointer = null;
       _holdTimer?.cancel();
+    }
+    if (e.pointer == _swipePointer) {
+      _swipePointer = null;
+      onSwipeEnd?.call(_swipeHorizontal, true);
     }
     if (_presses.isEmpty) {
       _awaitSecond = false;

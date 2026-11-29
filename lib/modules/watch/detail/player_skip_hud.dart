@@ -45,7 +45,14 @@ class SkipBurst {
   }
 }
 
-/// Skip HUD shown on a double-tap: the reveal is always `>` → `>>` → `>>+15`.
+/// Skip HUD shown on a double-tap: `>` → `>>` → `>> +15`.
+///
+/// The reveal is drawn with the *single*-chevron glyph, then the *double*
+/// chevron one (`Broken.forward` / `Broken.backward` already contain two
+/// chevrons each). An earlier version stacked two `Broken.forward` icons, so a
+/// double-tap painted four chevrons — `>>>>` — and a second double-tap kept
+/// them on screen. There is exactly one icon slot now and only its glyph is
+/// swapped by stage, so the sequence cannot grow past `>>`.
 ///
 /// The animation is driven by an [AnimationController] started in `initState`
 /// and the parent passes a `ValueKey(token)` so every double-tap mounts a fresh
@@ -58,7 +65,6 @@ class PlayerSkipHud extends StatefulWidget {
     required this.isRight,
     required this.seconds,
     this.token = 0,
-    this.arrowCount = 2,
   });
 
   final bool isRight;
@@ -69,9 +75,6 @@ class PlayerSkipHud extends StatefulWidget {
   /// Bumped on every double-tap so the reveal replays from the first arrow.
   final int token;
 
-  /// Fixed at two: the reveal must never grow the stack with the tap count.
-  final int arrowCount;
-
   @override
   State<PlayerSkipHud> createState() => _PlayerSkipHudState();
 }
@@ -80,14 +83,14 @@ class _PlayerSkipHudState extends State<PlayerSkipHud>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
 
-  int get _stages => widget.arrowCount + 1;
+  static const _stage = 1 / 3;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 520),
     )..forward();
   }
 
@@ -111,71 +114,54 @@ class _PlayerSkipHudState extends State<PlayerSkipHud>
 
   @override
   Widget build(BuildContext context) {
-    final icon = widget.isRight ? Broken.forward : Broken.backward;
-    final slice = 1.0 / _stages;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < widget.arrowCount; i++)
-          _AnimatedSkipArrow(
-            icon: icon,
-            size: widget.isRight ? 24 : 26,
-            animation: CurvedAnimation(
-              parent: _ctrl,
-              curve: Interval(
-                i * slice,
-                (i + 1) * slice,
-                curve: Curves.easeOutBack,
+    final single = widget.isRight ? Broken.arrow_right : Broken.arrow_left;
+    final doubled = widget.isRight ? Broken.forward : Broken.backward;
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, _) {
+        final t = _ctrl.value;
+        final showDouble = t >= _stage;
+        final showLabel = t >= _stage * 2;
+        final glyphT = showDouble
+            ? ((t - _stage) / _stage).clamp(0.0, 1.0)
+            : (t / _stage).clamp(0.0, 1.0);
+        final labelT = ((t - _stage * 2) / _stage).clamp(0.0, 1.0);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Fixed slot, swapped glyph: the row never gains a second icon, so
+            // a repeated double-tap replays `>` then `>>` instead of `>>>>`.
+            Opacity(
+              opacity: showDouble ? 0.4 + 0.6 * glyphT : glyphT,
+              child: Transform.scale(
+                scale: showDouble ? 0.85 + 0.15 * glyphT : 0.7 + 0.3 * glyphT,
+                child: Icon(
+                  showDouble ? doubled : single,
+                  color: Colors.white,
+                  size: widget.isRight ? 26 : 28,
+                ),
               ),
             ),
-          ),
-        const SizedBox(width: 8),
-        FadeTransition(
-          opacity: CurvedAnimation(
-            parent: _ctrl,
-            curve: Interval(
-              widget.arrowCount * slice,
-              1.0,
-              curve: Curves.easeOut,
-            ),
-          ),
-          child: Text(
-            '${widget.isRight ? '+' : '-'}${widget.seconds.abs()}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AnimatedSkipArrow extends StatelessWidget {
-  const _AnimatedSkipArrow({
-    required this.icon,
-    required this.size,
-    required this.animation,
-  });
-
-  final IconData icon;
-  final double size;
-  final Animation<double> animation;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (_, child) => Opacity(
-        opacity: animation.value.clamp(0.0, 1.0),
-        child: Transform.translate(
-          offset: Offset((1 - animation.value) * 8, 0),
-          child: child,
-        ),
-      ),
-      child: Icon(icon, color: Colors.white, size: size),
+            if (showLabel) ...[
+              const SizedBox(width: 8),
+              Opacity(
+                opacity: labelT,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - labelT) * 6),
+                  child: Text(
+                    '${widget.isRight ? '+' : '-'}${widget.seconds.abs()}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
