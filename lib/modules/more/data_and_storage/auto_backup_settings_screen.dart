@@ -13,6 +13,9 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/auto_backup.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/backup_compression.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/restore.dart';
+import 'package:watchtower/modules/more/data_and_storage/providers/restore_job.dart';
+import 'package:watchtower/services/restore_notification_service.dart';
+import 'package:watchtower/widgets/centered_toast.dart';
 import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
@@ -75,9 +78,7 @@ class _AutoBackupSettingsScreenState
     if (!mounted) return;
     setState(() => _busy = false);
     final l10n = l10nLocalizations(context)!;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.auto_backup_done)),
-    );
+    showCenteredToast(context, l10n.auto_backup_done);
   }
 
   Future<void> _restoreNow() async {
@@ -86,12 +87,20 @@ class _AutoBackupSettingsScreenState
     if (!mounted) return;
     setState(() => _busy = false);
     final l10n = l10nLocalizations(context)!;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          ok ? l10n.auto_backup_restored : l10n.auto_backup_none,
-        ),
-      ),
+    showCenteredToast(
+      context,
+      ok ? l10n.auto_backup_restored : l10n.auto_backup_none,
+      icon: ok ? Icons.check_circle_rounded : Icons.info_rounded,
+    );
+    if (!ok) return;
+    // The snapshot is swapped in on the next launch, so the only useful next
+    // step is a restart — offered from the notification, not from a bar that
+    // disappears with the page.
+    final notifications = RestoreNotificationService.instance;
+    await notifications.init(locale: Localizations.localeOf(context));
+    await notifications.finish(
+      title: l10n.auto_backup_restored,
+      body: l10n.restore_notif_done_body,
     );
   }
 
@@ -148,10 +157,26 @@ class _AutoBackupSettingsScreenState
 
   Future<void> _restoreFromFile() async {
     final result = await FilePicker.pickFiles(allowMultiple: false);
-    if (result == null || !mounted) return;
-    ref.watch(
-      doRestoreProvider(path: result.files.first.path!, context: context),
-    );
+    final path = result?.files.first.path;
+    if (path == null || !mounted) return;
+
+    // `.tachibk` / `.proto.gz` (Mihon, Tachiyomi, Neko…) hold tens of thousands
+    // of chapters. Running that restore here froze the page, so it now runs as
+    // a job with a notification, a foreground service and a real progress box.
+    final lowerPath = path.toLowerCase();
+    if (lowerPath.endsWith('.tachibk') || lowerPath.endsWith('.proto.gz')) {
+      // The job publishes its first progress state synchronously, before its
+      // first await, so the box opens on "reading" instead of a blank idle
+      // frame.
+      final job = ref
+          .read(restoreJobProvider)
+          .startMihon(path: path, locale: Localizations.localeOf(context));
+      context.push(RestoreNotificationService.progressRoute);
+      await job;
+      return;
+    }
+
+    ref.watch(doRestoreProvider(path: path, context: context));
   }
 
   @override
@@ -161,7 +186,7 @@ class _AutoBackupSettingsScreenState
     final autoBackupLocation = ref.watch(autoBackupLocationStateProvider);
     final compression = ref.watch(backupCompressionLevelProvider);
     return SettingsSubpageScaffold(
-      title: l10n.auto_backup_title,
+      title: l10n.data_and_storage,
       showSearch: false,
       leading: IconButton(
         icon: const Icon(Broken.arrow_left_2),

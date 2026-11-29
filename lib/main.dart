@@ -17,6 +17,7 @@ import 'package:watchtower/modules/home/services/home_prewarm.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/services/settings_store.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
+import 'package:watchtower/services/restore_notification_service.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
 import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:hive_flutter/adapters.dart';
@@ -671,6 +672,10 @@ Future<void> _postLaunchInit(StorageProvider storage) async {
   // Start the automatic snapshot of the database, Hive boxes and preferences
   // into <storage root>/.backup, so a reinstall can restore everything.
   if (!kIsWeb) unawaited(AutoBackupService.startAutoBackup());
+  // The restore notification carries the only "Redémarrer" affordance after a
+  // backup is applied, and tapping it can be what launched the process, so its
+  // response handler has to exist from the first frame.
+  if (!kIsWeb) unawaited(RestoreNotificationService.instance.init());
   if (!kIsWeb) {
     // The pool size is also the number of chapters that may download at once,
     // and every worker is a full isolate with its own HTTP client and Rust

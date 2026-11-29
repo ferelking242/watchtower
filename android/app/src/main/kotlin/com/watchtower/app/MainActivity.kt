@@ -571,6 +571,35 @@ package com.watchtower.app
                   result.error("SVC_ERR", e.message, null)
               }
           }
+          // ── 12c. Backup restore foreground service + app restart ───────────
+          // The restore job posts its own progress notification from Dart; this
+          // channel only keeps the process alive and can relaunch the app once
+          // the user taps "Redémarrer".
+          MethodChannel(
+              flutterEngine.dartExecutor.binaryMessenger,
+              "watchtower/restore_service"
+          ).setMethodCallHandler { call, result ->
+              try {
+                  when (call.method) {
+                      "start" -> {
+                          val title = call.argument<String>("title") ?: "Restauration en cours…"
+                          RestoreForegroundService.start(applicationContext, title)
+                          result.success(null)
+                      }
+                      "stop" -> {
+                          RestoreForegroundService.stop(applicationContext)
+                          result.success(null)
+                      }
+                      "restart" -> {
+                          restartApp()
+                          result.success(null)
+                      }
+                      else -> result.notImplemented()
+                  }
+              } catch (e: Exception) {
+                  result.error("SVC_ERR", e.message, null)
+              }
+          }
           // ── 13. Volume-key navigation (reader) ─────────────────────────────
           io.flutter.plugin.common.EventChannel(
               flutterEngine.dartExecutor.binaryMessenger,
@@ -706,6 +735,30 @@ package com.watchtower.app
               }
           }
           return super.dispatchKeyEvent(event)
+      }
+
+      /**
+       * Relaunches the app after a restore.
+       *
+       * `System.exit(0)` on its own leaves the launcher with a dead task, so an
+       * alarm schedules the launch intent first and the process exits right
+       * after. A restore rewrites the database and the settings, and several of
+       * them are only read at startup.
+       */
+      private fun restartApp() {
+          val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+          launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+          val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+          else PendingIntent.FLAG_UPDATE_CURRENT
+          val pending = PendingIntent.getActivity(this, 4711, launch, flags)
+          val alarm = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+          alarm.set(
+              android.app.AlarmManager.RTC,
+              System.currentTimeMillis() + 150,
+              pending
+          )
+          Runtime.getRuntime().exit(0)
       }
 
       private fun openDownloadedFile(filePath: String?) {

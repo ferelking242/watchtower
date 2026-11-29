@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/eval/model/m_bridge.dart';
@@ -30,6 +32,7 @@ import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/router/router.dart';
 import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'restore.g.dart';
 
@@ -352,8 +355,72 @@ void restoreKotatsuBackup(Ref ref, Archive archive) {
   }
 }
 
+/// Progress callback for a Mihon restore. `phase` is `reading`, `parsing`,
+/// `library` or `done`; `done`/`total` count mangas.
+typedef MihonRestoreProgress = void Function(String phase, int done, int total);
+
+/// The two Riverpod operations a restore needs. `Ref` (provider side) and
+/// `WidgetRef` (screen side) both offer them but share no base type, so the
+/// restore code talks to this thin interface instead of duplicating itself.
+abstract interface class RestoreRef {
+  T read<T>(dynamic provider);
+  void invalidate(dynamic provider);
+}
+
+class _ProviderRestoreRef implements RestoreRef {
+  _ProviderRestoreRef(this._ref);
+
+  final Ref _ref;
+
+  @override
+  T read<T>(dynamic provider) => _ref.read(provider);
+
+  @override
+  void invalidate(dynamic provider) => _ref.invalidate(provider);
+}
+
+class _WidgetRestoreRef implements RestoreRef {
+  _WidgetRestoreRef(this._ref);
+
+  final WidgetRef _ref;
+
+  @override
+  T read<T>(dynamic provider) => _ref.read(provider);
+
+  @override
+  void invalidate(dynamic provider) => _ref.invalidate(provider);
+}
+
+/// Adapts a provider [Ref] to [RestoreRef], for callers that already hold one
+/// (the restore job).
+RestoreRef providerRestoreRef(Ref ref) => _ProviderRestoreRef(ref);
+
 @riverpod
 void restoreMihonBackup(Ref ref, String path) {
+  unawaited(restoreMihonBackupAsync(_ProviderRestoreRef(ref), path));
+}
+
+/// Restores a Mihon backup from a screen that only holds a [WidgetRef].
+Future<void> restoreMihonBackupFromWidget(
+  WidgetRef ref,
+  String path, {
+  MihonRestoreProgress? onProgress,
+}) => restoreMihonBackupAsync(
+  _WidgetRestoreRef(ref),
+  path,
+  onProgress: onProgress,
+);
+
+/// Reads and parses a Mihon/Tachiyomi backup.
+///
+/// Parsing a multi-megabyte protobuf stream is CPU-bound, so it runs on a
+/// worker isolate: on the UI isolate it was the first half of the freeze seen
+/// right after picking a file.
+Future<MihonBackup> readMihonBackupFile(
+  String path, {
+  void Function(String phase)? onPhase,
+}) async {
+  onPhase?.call('reading');
   final inputStream = InputFileStream(path);
   Uint8List raw;
   try {
@@ -368,8 +435,37 @@ void restoreMihonBackup(Ref ref, String path) {
       ? Uint8List.fromList(GZipDecoder().decodeBytes(raw))
       : raw;
 
-  final backup = MihonBackup.parse(bytes);
+  onPhase?.call('parsing');
+  return compute(_parseMihonBackupBytes, bytes);
+}
+
+MihonBackup _parseMihonBackupBytes(Uint8List bytes) => MihonBackup.parse(bytes);
+
+Future<void> restoreMihonBackupAsync(
+  RestoreRef ref,
+  String path, {
+  MihonRestoreProgress? onProgress,
+}) async {
+  final backup = await readMihonBackupFile(
+    path,
+    onPhase: (phase) => onProgress?.call(phase, 0, 0),
+  );
+  await applyMihonBackup(ref, backup, onProgress: onProgress);
+}
+
+/// Applies an already parsed backup in small write transactions.
+///
+/// The single `writeTxnSync` this replaces wrote tens of thousands of chapters
+/// in one blocking call: the UI thread never yielded, so the app looked frozen
+/// and no progress could be reported. Batching keeps each transaction short and
+/// gives the event loop a turn between batches.
+Future<void> applyMihonBackup(
+  RestoreRef ref,
+  MihonBackup backup, {
+  MihonRestoreProgress? onProgress,
+}) async {
   final now = DateTime.now().millisecondsSinceEpoch;
+  final total = backup.mangas.length;
 
   final settings = isar.settings.getSync(kSettingsId) ?? Settings();
   // A restore replaces the whole library, so per-manga overrides start empty.
@@ -402,7 +498,6 @@ void restoreMihonBackup(Ref ref, String path) {
   // Mihon references categories by *order* in each manga, while the category
   // record carries a separate id. Join on order, not on id.
   final orderToCategoryId = <int, int>{};
-  final toBuild = <_MihonMangaBuild>[];
 
   isar.writeTxnSync(() {
     isar.categorys.clearSync();
@@ -424,44 +519,58 @@ void restoreMihonBackup(Ref ref, String path) {
       isar.categorys.putSync(local);
       orderToCategoryId[category.order] = local.id!;
     }
+  });
 
-    for (final manga in backup.mangas) {
-      final sourceName = backup.sources
-              .where((s) => s.sourceId == manga.source)
-              .firstOrNull
-              ?.name ??
-          '';
-      final localSource = _resolveMihonSource(sourceName);
-      final restored = Manga(
-        source: localSource?.name ??
-            (sourceName.isNotEmpty ? sourceName : 'Unknown'),
-        sourceId: localSource?.id,
-        author: manga.author,
-        artist: manga.artist,
-        genre: manga.genre,
-        imageUrl: manga.thumbnailUrl,
-        lang: localSource?.lang ?? 'en',
-        link: manga.url,
-        name: manga.title,
-        status: _convertMihonStatus(manga.status),
-        description: manga.description,
-        categories: manga.categories
-            .map((order) => orderToCategoryId[order])
-            .whereType<int>()
-            .toList(),
-        itemType: ItemType.manga,
-        favorite: manga.favorite,
-        dateAdded: manga.dateAdded > 0 ? manga.dateAdded : now,
-        updatedAt: now,
-      );
-      isar.mangas.putSync(restored);
-      toBuild.add(_MihonMangaBuild(restored, manga));
-    }
+  const batchSize = 25;
+  for (var start = 0; start < total; start += batchSize) {
+    final end = start + batchSize < total ? start + batchSize : total;
+    isar.writeTxnSync(() {
+      final toBuild = <_MihonMangaBuild>[];
+      for (var index = start; index < end; index++) {
+        final manga = backup.mangas[index];
+        final sourceName = backup.sources
+                .where((s) => s.sourceId == manga.source)
+                .firstOrNull
+                ?.name ??
+            '';
+        final localSource = _resolveMihonSource(sourceName);
+        final restored = Manga(
+          source:
+              localSource?.name ??
+              (sourceName.isNotEmpty ? sourceName : 'Unknown'),
+          sourceId: localSource?.id,
+          author: manga.author,
+          artist: manga.artist,
+          genre: manga.genre,
+          imageUrl: manga.thumbnailUrl,
+          lang: localSource?.lang ?? 'en',
+          link: manga.url,
+          name: manga.title,
+          status: _convertMihonStatus(manga.status),
+          description: manga.description,
+          categories: manga.categories
+              .map((order) => orderToCategoryId[order])
+              .whereType<int>()
+              .toList(),
+          itemType: ItemType.manga,
+          favorite: manga.favorite,
+          dateAdded: manga.dateAdded > 0 ? manga.dateAdded : now,
+          updatedAt: now,
+        );
+        isar.mangas.putSync(restored);
+        toBuild.add(_MihonMangaBuild(restored, manga));
+      }
 
-    for (final entry in toBuild) {
-      _restoreMihonManga(entry, settings, now);
-    }
+      for (final entry in toBuild) {
+        _restoreMihonManga(entry, settings, now);
+      }
+    });
+    onProgress?.call('library', end, total);
+    // Yield so the progress bar, the notification and back gestures run.
+    await Future<void>.delayed(Duration.zero);
+  }
 
+  isar.writeTxnSync(() {
     for (final preference in sourcePrefs) {
       isar.sourcePreferences.putSync(preference);
     }
@@ -471,6 +580,7 @@ void restoreMihonBackup(Ref ref, String path) {
   });
 
   _invalidateCommonState(ref);
+  onProgress?.call('done', total, total);
 }
 
 class _MihonMangaBuild {
@@ -964,7 +1074,7 @@ ReaderMode _convertMihonReadingMode(int flag) {
   }
 }
 
-void _invalidateCommonState(Ref ref) {
+void _invalidateCommonState(dynamic ref) {
   ref.read(synchingProvider(syncId: 1).notifier).clearAllChangedParts(false);
   ref.invalidate(followSystemThemeStateProvider);
   ref.invalidate(themeModeStateProvider);

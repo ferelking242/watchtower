@@ -26,6 +26,7 @@ import 'package:watchtower/modules/manga/detail/widgets/watch_order_screen.dart'
 import 'package:watchtower/modules/more/data_and_storage/create_backup.dart';
 import 'package:watchtower/modules/more/data_and_storage/data_and_storage.dart';
 import 'package:watchtower/modules/more/data_and_storage/auto_backup_settings_screen.dart';
+import 'package:watchtower/modules/more/data_and_storage/restore_progress_screen.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/custom_navigation_settings.dart';
 import 'package:watchtower/modules/more/settings/browse/source_repositories.dart';
@@ -542,6 +543,10 @@ class RouterNotifier extends ChangeNotifier {
     _genericRoute(
       name: "autoBackup",
       child: const AutoBackupSettingsScreen(),
+    ),
+    _genericRoute(
+      name: "restoreProgress",
+      child: const RestoreProgressScreen(),
     ),
     _genericRoute(name: "security", child: const SecurityScreen()),
     _genericRoute(name: "advanced", child: const AdvancedScreen()),

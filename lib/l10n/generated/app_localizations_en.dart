@@ -13412,4 +13412,100 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chapter_sheet_sort_alpha => 'A–Z';
+
+  @override
+  String get restore_notif_channel => 'Restore';
+
+  @override
+  String get restore_notif_channel_desc => 'Progress of a backup restore';
+
+  @override
+  String get restore_notif_title => 'Restore in progress';
+
+  @override
+  String get restore_phase_reading => 'Reading the backup file…';
+
+  @override
+  String get restore_phase_parsing => 'Parsing the backup…';
+
+  @override
+  String get restore_phase_applying => 'Restoring the library';
+
+  @override
+  String get restore_phase_extensions => 'Checking extensions…';
+
+  @override
+  String restore_progress_count(int done, int total) {
+    return '$done of $total';
+  }
+
+  @override
+  String get restore_notif_done_title => 'Backup restored';
+
+  @override
+  String get restore_notif_done_body =>
+      'Restart Watchtower to apply every setting.';
+
+  @override
+  String get restore_notif_failed_title => 'Restore failed';
+
+  @override
+  String get restore_action_view => 'View';
+
+  @override
+  String get restore_action_restart => 'Restart';
+
+  @override
+  String get restore_action_later => 'Later';
+
+  @override
+  String get restore_screen_title => 'Restore';
+
+  @override
+  String get restore_screen_running => 'Restore in progress';
+
+  @override
+  String get restore_screen_done => 'Restore complete';
+
+  @override
+  String get restore_screen_failed => 'The restore failed';
+
+  @override
+  String get restore_screen_waiting =>
+      'The restore keeps running in the background.';
+
+  @override
+  String get restore_missing_title => 'Missing extensions';
+
+  @override
+  String get restore_missing_body =>
+      'This backup uses extensions that are not installed on this device.';
+
+  @override
+  String get restore_missing_install => 'Install extensions';
+
+  @override
+  String get restore_missing_unavailable => 'Not found in any repository';
+
+  @override
+  String get restore_missing_copy => 'Copy list';
+
+  @override
+  String get restore_missing_copied => 'List copied to the clipboard.';
+
+  @override
+  String get restore_missing_installing => 'Installing extensions…';
+
+  @override
+  String restore_missing_installed(int count) {
+    return '$count extension(s) installed.';
+  }
+
+  @override
+  String get restore_missing_none =>
+      'Every extension used by this backup is installed.';
+
+  @override
+  String get restore_done_restart_hint =>
+      'Restart the app to apply every setting.';
 }

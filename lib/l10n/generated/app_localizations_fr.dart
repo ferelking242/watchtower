@@ -13568,4 +13568,101 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get chapter_sheet_sort_alpha => 'A–Z';
+
+  @override
+  String get restore_notif_channel => 'Restauration';
+
+  @override
+  String get restore_notif_channel_desc =>
+      'Progression de la restauration d’une sauvegarde';
+
+  @override
+  String get restore_notif_title => 'Restauration en cours';
+
+  @override
+  String get restore_phase_reading => 'Lecture du fichier…';
+
+  @override
+  String get restore_phase_parsing => 'Analyse de la sauvegarde…';
+
+  @override
+  String get restore_phase_applying => 'Restauration de la bibliothèque';
+
+  @override
+  String get restore_phase_extensions => 'Vérification des extensions…';
+
+  @override
+  String restore_progress_count(int done, int total) {
+    return '$done sur $total';
+  }
+
+  @override
+  String get restore_notif_done_title => 'Sauvegarde restaurée';
+
+  @override
+  String get restore_notif_done_body =>
+      'Redémarrez Watchtower pour appliquer tous les réglages.';
+
+  @override
+  String get restore_notif_failed_title => 'Restauration échouée';
+
+  @override
+  String get restore_action_view => 'Voir';
+
+  @override
+  String get restore_action_restart => 'Redémarrer';
+
+  @override
+  String get restore_action_later => 'Plus tard';
+
+  @override
+  String get restore_screen_title => 'Restauration';
+
+  @override
+  String get restore_screen_running => 'Restauration en cours';
+
+  @override
+  String get restore_screen_done => 'Restauration terminée';
+
+  @override
+  String get restore_screen_failed => 'La restauration a échoué';
+
+  @override
+  String get restore_screen_waiting =>
+      'La restauration continue en arrière-plan.';
+
+  @override
+  String get restore_missing_title => 'Extensions manquantes';
+
+  @override
+  String get restore_missing_body =>
+      'La sauvegarde utilise des extensions qui ne sont pas installées sur cet appareil.';
+
+  @override
+  String get restore_missing_install => 'Installer les extensions';
+
+  @override
+  String get restore_missing_unavailable => 'Introuvables dans les dépôts';
+
+  @override
+  String get restore_missing_copy => 'Copier la liste';
+
+  @override
+  String get restore_missing_copied => 'Liste copiée dans le presse-papiers.';
+
+  @override
+  String get restore_missing_installing => 'Installation des extensions…';
+
+  @override
+  String restore_missing_installed(int count) {
+    return '$count extension(s) installée(s).';
+  }
+
+  @override
+  String get restore_missing_none =>
+      'Toutes les extensions de la sauvegarde sont installées.';
+
+  @override
+  String get restore_done_restart_hint =>
+      'Redémarrez l’application pour appliquer tous les réglages.';
 }

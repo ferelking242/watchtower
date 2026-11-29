@@ -134,12 +134,12 @@ class DataAndStorage extends ConsumerWidget {
               ),
             ),
             // The full backup & restore controls now live in the Settings page
-            // (Settings -> Sauvegarde automatique). This tile keeps the old
-            // entry point working for deep links and the profile shortcut.
+            // (Settings -> Data & storage). This tile keeps the old entry point
+            // working for deep links and the profile shortcut.
             ListTile(
               onTap: () => context.push('/autoBackup'),
               leading: const Icon(Icons.cloud_sync_outlined),
-              title: Text(context.l10n.auto_backup_title),
+              title: Text(context.l10n.backup_and_restore),
               subtitle: Text(
                 context.l10n.data_storage_subtitle,
                 style: const TextStyle(fontSize: 11),

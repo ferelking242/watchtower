@@ -23825,6 +23825,180 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A–Z'**
   String get chapter_sheet_sort_alpha;
+
+  /// No description provided for @restore_notif_channel.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get restore_notif_channel;
+
+  /// No description provided for @restore_notif_channel_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Progress of a backup restore'**
+  String get restore_notif_channel_desc;
+
+  /// No description provided for @restore_notif_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore in progress'**
+  String get restore_notif_title;
+
+  /// No description provided for @restore_phase_reading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading the backup file…'**
+  String get restore_phase_reading;
+
+  /// No description provided for @restore_phase_parsing.
+  ///
+  /// In en, this message translates to:
+  /// **'Parsing the backup…'**
+  String get restore_phase_parsing;
+
+  /// No description provided for @restore_phase_applying.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring the library'**
+  String get restore_phase_applying;
+
+  /// No description provided for @restore_phase_extensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking extensions…'**
+  String get restore_phase_extensions;
+
+  /// No description provided for @restore_progress_count.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total}'**
+  String restore_progress_count(int done, int total);
+
+  /// No description provided for @restore_notif_done_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup restored'**
+  String get restore_notif_done_title;
+
+  /// No description provided for @restore_notif_done_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart Watchtower to apply every setting.'**
+  String get restore_notif_done_body;
+
+  /// No description provided for @restore_notif_failed_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore failed'**
+  String get restore_notif_failed_title;
+
+  /// No description provided for @restore_action_view.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get restore_action_view;
+
+  /// No description provided for @restore_action_restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get restore_action_restart;
+
+  /// No description provided for @restore_action_later.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get restore_action_later;
+
+  /// No description provided for @restore_screen_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get restore_screen_title;
+
+  /// No description provided for @restore_screen_running.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore in progress'**
+  String get restore_screen_running;
+
+  /// No description provided for @restore_screen_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore complete'**
+  String get restore_screen_done;
+
+  /// No description provided for @restore_screen_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The restore failed'**
+  String get restore_screen_failed;
+
+  /// No description provided for @restore_screen_waiting.
+  ///
+  /// In en, this message translates to:
+  /// **'The restore keeps running in the background.'**
+  String get restore_screen_waiting;
+
+  /// No description provided for @restore_missing_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing extensions'**
+  String get restore_missing_title;
+
+  /// No description provided for @restore_missing_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This backup uses extensions that are not installed on this device.'**
+  String get restore_missing_body;
+
+  /// No description provided for @restore_missing_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install extensions'**
+  String get restore_missing_install;
+
+  /// No description provided for @restore_missing_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not found in any repository'**
+  String get restore_missing_unavailable;
+
+  /// No description provided for @restore_missing_copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy list'**
+  String get restore_missing_copy;
+
+  /// No description provided for @restore_missing_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'List copied to the clipboard.'**
+  String get restore_missing_copied;
+
+  /// No description provided for @restore_missing_installing.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing extensions…'**
+  String get restore_missing_installing;
+
+  /// No description provided for @restore_missing_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} extension(s) installed.'**
+  String restore_missing_installed(int count);
+
+  /// No description provided for @restore_missing_none.
+  ///
+  /// In en, this message translates to:
+  /// **'Every extension used by this backup is installed.'**
+  String get restore_missing_none;
+
+  /// No description provided for @restore_done_restart_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart the app to apply every setting.'**
+  String get restore_done_restart_hint;
 }
 
 class _AppLocalizationsDelegate

@@ -115,7 +115,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         keywords: ['téléchargement', 'download'],
       ),
       _SettingItem(
-        title: l10n.settings_auto_backup,
+        title: l10n.data_and_storage,
         subtitle: l10n.settings_auto_backup_subtitle,
         icon: Broken.document_download,
         route: '/autoBackup',

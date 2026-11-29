@@ -135,6 +135,12 @@
             android:name="com.watchtower.app.SmartLibraryScanForegroundService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
+        <!-- Backup restore foreground service: keeps a long Mihon/Tachiyomi
+             restore alive while the app is backgrounded. -->
+        <service
+            android:name="com.watchtower.app.RestoreForegroundService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
         <!-- NFile: FTP Server foreground service -->
         <service
             android:name="com.watchtower.app.nfile.FtpForegroundService"

@@ -141,7 +141,7 @@ class MigrationImportService {
           ? null
           : isar.settings.getSync(kSettingsId);
       final before = await isar.mangas.count();
-      ref.read(restoreMihonBackupProvider(backupPath));
+      await restoreMihonBackupFromWidget(ref, backupPath);
       if (!importHistory) {
         isar.writeTxnSync(() => isar.historys.clearSync());
       }

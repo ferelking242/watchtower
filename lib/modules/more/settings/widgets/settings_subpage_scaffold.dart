@@ -265,7 +265,13 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
       elevation: 0,
       scrolledUnderElevation: 0,
       toolbarHeight: kToolbarHeight,
-      backgroundColor: showBar ? cs.surface : Colors.transparent,
+      // The page paints `scaffoldBackgroundColor`, which the dark theme sets to
+      // the cinematic near-black (0xFF080A14) while `cs.surface` stays a
+      // different, greyer tone. Using `cs.surface` here made the pinned bar read
+      // as a black band over the page background.
+      backgroundColor: showBar
+          ? Theme.of(context).scaffoldBackgroundColor
+          : Colors.transparent,
       surfaceTintColor: Colors.transparent,
       bottom: widget.bottom,
       automaticallyImplyLeading: false,

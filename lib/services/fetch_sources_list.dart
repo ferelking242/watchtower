@@ -178,60 +178,7 @@ Future<void> fetchSourcesList({
     http: http,
     forceRefresh: refresh,
   );
-  final info = await PackageInfo.fromPlatform();
-
-  // Decoding a multi-megabyte extension index is pure CPU. For large bodies,
-  // run it on a worker isolate so the list parse does not jank the UI.
-  final decoded = body.length > _isolateDecodeThreshold
-      ? await compute(_decodeIndexList, body)
-      : _decodeIndexList(body);
-  final sourceList = decoded
-      .expand((e) sync* {
-        if (e['id'] is String &&
-            e['name'] != null &&
-            e['site'] != null &&
-            e['lang'] != null &&
-            e['version'] != null &&
-            e['url'] != null &&
-            e['iconUrl'] != null) {
-          final src = Source.fromJson(e)
-            ..apiUrl = ''
-            ..appMinVerReq = ''
-            ..dateFormat = ''
-            ..dateFormatLocale = ''
-            ..hasCloudflare = false
-            ..headers = ''
-            ..isActive = true
-            ..isAdded = false
-            ..isFullData = false
-            ..isNsfw = false
-            ..isPinned = false
-            ..lastUsed = false
-            ..sourceCode = ''
-            ..typeSource = ''
-            ..versionLast = '0.0.1'
-            ..isObsolete = false
-            ..isLocal = false
-            ..lang = _convertLang(e)
-            ..baseUrl = e['site']
-            ..sourceCodeUrl = e['url']
-            ..sourceCodeLanguage = SourceCodeLanguage.javascript
-            ..itemType = ItemType.novel
-            ..notes = "";
-          src.id = 'lnreader-plugin-"${src.name}"."${src.lang}"'.hashCode;
-          yield src;
-        } else {
-          yield Source.fromJson(e)..isActive = true;
-        }
-      })
-      .where(
-        (source) =>
-            source.itemType == itemType &&
-            (source.appMinVerReq == null ||
-                source.appMinVerReq!.isEmpty ||
-                compareVersions(info.version, source.appMinVerReq!) > -1),
-      )
-      .toList();
+  final sourceList = await _mapIndexBody(body, itemType);
 
   if (id != null) {
     final matchingSource = sourceList.firstWhere(
@@ -871,4 +818,81 @@ String _convertLang(dynamic e) {
 
 /// Decodes an extension index into raw maps. Top-level so it can run inside a
 /// `compute()` isolate.
+Future<List<Source>> _mapIndexBody(String body, ItemType itemType) async {
+  final info = await PackageInfo.fromPlatform();
+
+  // Decoding a multi-megabyte extension index is pure CPU. For large bodies,
+  // run it on a worker isolate so the list parse does not jank the UI.
+  final decoded = body.length > _isolateDecodeThreshold
+      ? await compute(_decodeIndexList, body)
+      : _decodeIndexList(body);
+  return decoded
+      .expand((e) sync* {
+        if (e['id'] is String &&
+            e['name'] != null &&
+            e['site'] != null &&
+            e['lang'] != null &&
+            e['version'] != null &&
+            e['url'] != null &&
+            e['iconUrl'] != null) {
+          final src = Source.fromJson(e)
+            ..apiUrl = ''
+            ..appMinVerReq = ''
+            ..dateFormat = ''
+            ..dateFormatLocale = ''
+            ..hasCloudflare = false
+            ..headers = ''
+            ..isActive = true
+            ..isAdded = false
+            ..isFullData = false
+            ..isNsfw = false
+            ..isPinned = false
+            ..lastUsed = false
+            ..sourceCode = ''
+            ..typeSource = ''
+            ..versionLast = '0.0.1'
+            ..isObsolete = false
+            ..isLocal = false
+            ..lang = _convertLang(e)
+            ..baseUrl = e['site']
+            ..sourceCodeUrl = e['url']
+            ..sourceCodeLanguage = SourceCodeLanguage.javascript
+            ..itemType = ItemType.novel
+            ..notes = "";
+          src.id = 'lnreader-plugin-"${src.name}"."${src.lang}"'.hashCode;
+          yield src;
+        } else {
+          yield Source.fromJson(e)..isActive = true;
+        }
+      })
+      .where(
+        (source) =>
+            source.itemType == itemType &&
+            (source.appMinVerReq == null ||
+                source.appMinVerReq!.isEmpty ||
+                compareVersions(info.version, source.appMinVerReq!) > -1),
+      )
+      .toList();
+}
+
+/// Loads a repository index without writing anything to the database.
+///
+/// The restore flow uses it to find out whether an extension referenced by a
+/// backup is still published, and under which id it can be installed.
+Future<List<Source>> loadRepoCatalogue({
+  required Repo? repo,
+  required ItemType itemType,
+  bool refresh = false,
+}) async {
+  final url = repo?.jsonUrl;
+  if (url == null) return const [];
+  final http = MClient.init(reqcopyWith: {'useDartHttpClient': true});
+  final body = await _fetchIndexBody(
+    url: url,
+    http: http,
+    forceRefresh: refresh,
+  );
+  return _mapIndexBody(body, itemType);
+}
+
 List<dynamic> _decodeIndexList(String body) => jsonDecode(body) as List<dynamic>;
