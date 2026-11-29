@@ -25,6 +25,33 @@ class BackgroundKeepAlive {
   BackgroundKeepAlive._();
 
   static const _ch = MethodChannel('watchtower/download_service');
+
+  /// Called when Android revokes the foreground service: the `dataSync`
+  /// budget (six hours per day on Android 15) is exhausted, or the system
+  /// refused the promotion. The queue keeps running, but only while the app
+  /// is in the foreground, so the caller is expected to say so.
+  static void Function()? onForegroundTimeout;
+
+  static bool _timeoutHandlerInstalled = false;
+
+  /// Listens for the native `timeout` call. Safe to call repeatedly.
+  static void _installTimeoutHandler() {
+    if (_timeoutHandlerInstalled || kIsWeb || !Platform.isAndroid) return;
+    _timeoutHandlerInstalled = true;
+    _ch.setMethodCallHandler(handleNativeCall);
+  }
+
+  /// Dispatches a call coming from the Android service. Extracted so the
+  /// timeout path is reachable from a test: the channel handler is only
+  /// installed on Android.
+  @visibleForTesting
+  static Future<void> handleNativeCall(MethodCall call) async {
+    if (call.method != 'timeout') return;
+    try {
+      onForegroundTimeout?.call();
+    } catch (_) {}
+  }
+
   static bool _wakelockHeld = false;
   static DateTime? _lastNotificationUpdate;
   static int _lastNotificationProgress = -2;
@@ -47,6 +74,7 @@ class BackgroundKeepAlive {
   }) async {
     await _acquireWakelock();
     if (!kIsWeb && Platform.isAndroid) {
+      _installTimeoutHandler();
       try {
         await _ch.invokeMethod<void>('start', {'count': count, 'title': title});
       } catch (_) {}
@@ -72,6 +100,7 @@ class BackgroundKeepAlive {
     bool force = false,
   }) async {
     if (!kIsWeb && Platform.isAndroid) {
+      _installTimeoutHandler();
       // Normalise before comparing: a null cover must equal the empty string
       // the field starts with, or every tick would look like a change and
       // defeat the throttle below.

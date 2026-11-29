@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 
 /**
@@ -63,7 +64,13 @@ class SmartLibraryScanForegroundService : Service() {
             val i = Intent(context, SmartLibraryScanForegroundService::class.java).apply {
                 action = ACTION_STOP
             }
-            context.startService(i)
+            try {
+                // The service may already be gone (scan finished, process
+                // restarted): a background start is banned on Android 12+ and
+                // would throw into the method-channel handler.
+                context.startService(i)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -117,6 +124,25 @@ class SmartLibraryScanForegroundService : Service() {
             @Suppress("DEPRECATION")
             stopForeground(false)
         }
+    }
+
+    /**
+     * The `dataSync` foreground-service budget (six hours per day on Android
+     * 15) applies to a device-wide scan too. Android raises
+     * ForegroundServiceDidNotStopInTimeException — killing the process, the
+     * scan and any download with it — unless the service stops itself here.
+     */
+    override fun onTimeout(startId: Int) {
+        stopForegroundCompat()
+        stopSelf(startId)
+        MainActivity.notifyScanServiceTimeout()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForegroundCompat()
+        stopSelf(startId)
+        MainActivity.notifyScanServiceTimeout()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

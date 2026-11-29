@@ -3705,6 +3705,20 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
   }
 
   registerDownloadLimitApplier(applyLoweredLimitsNow);
+  // Android 15 gives a dataSync foreground service six hours per day and then
+  // revokes it. Say so instead of letting the user wonder why the queue died
+  // the moment the screen turned off.
+  BackgroundKeepAlive.onForegroundTimeout = () {
+    log(
+      '[processDownloads] foreground service revoked by Android '
+      '(dataSync budget) — downloads continue while the app is open',
+    );
+    botToast(
+      "Android a limité le téléchargement en arrière-plan. "
+      "Garde l'app ouverte pour terminer la file.",
+      second: 8,
+    );
+  };
   // Acquire wakelock + start Android foreground service so the OS does not
   // kill the process while downloads are running in the background.
   unawaited(BackgroundKeepAlive.start());

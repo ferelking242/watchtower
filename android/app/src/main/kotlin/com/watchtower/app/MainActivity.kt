@@ -33,6 +33,39 @@ package com.watchtower.app
           private const val SHIZUKU_CODE    = 1042
           private const val VOLUME_KEY_TAG = "ReaderVolumeKeys"
           private const val MAX_PENDING_VOLUME_KEYS = 8
+
+          /**
+           * Channel to the download service bridge, kept so the foreground
+           * service can report that Android revoked it. The service runs in
+           * the same process, but its callbacks are not on a Dart thread.
+           */
+          @Volatile
+          private var downloadServiceChannel: MethodChannel? = null
+
+          @Volatile
+          private var smartScanChannel: MethodChannel? = null
+
+          /** Tells Dart that Android ended the scan foreground service. */
+          fun notifyScanServiceTimeout() {
+              val channel = smartScanChannel ?: return
+              android.os.Handler(android.os.Looper.getMainLooper()).post {
+                  try {
+                      channel.invokeMethod("timeout", null)
+                  } catch (_: Exception) {
+                  }
+              }
+          }
+
+          /** Tells Dart that Android ended the dataSync foreground service. */
+          fun notifyDownloadServiceTimeout() {
+              val channel = downloadServiceChannel ?: return
+              android.os.Handler(android.os.Looper.getMainLooper()).post {
+                  try {
+                      channel.invokeMethod("timeout", null)
+                  } catch (_: Exception) {
+                  }
+              }
+          }
       }
 
       // ── Shizuku permission callback ────────────────────────────────────────
@@ -472,10 +505,12 @@ package com.watchtower.app
           // ── 12. Download Foreground Service control ────────────────────────
           // Flutter calls start/stop/update to drive DownloadForegroundService.
           // This keeps the download queue alive when the app is backgrounded.
-          MethodChannel(
+          val downloadChannel = MethodChannel(
               flutterEngine.dartExecutor.binaryMessenger,
               "watchtower/download_service"
-          ).setMethodCallHandler { call, result ->
+          )
+          downloadServiceChannel = downloadChannel
+          downloadChannel.setMethodCallHandler { call, result ->
               try {
                   val count    = call.argument<Int>("count")    ?: 0
                   val title    = call.argument<String>("title")    ?: "Téléchargement en cours…"
@@ -513,10 +548,12 @@ package com.watchtower.app
               }
           }
           // ── 12b. Smart Library scan foreground service ─────────────────────
-          MethodChannel(
+          val smartScanCh = MethodChannel(
               flutterEngine.dartExecutor.binaryMessenger,
               "watchtower/smart_scan_service"
-          ).setMethodCallHandler { call, result ->
+          )
+          smartScanChannel = smartScanCh
+          smartScanCh.setMethodCallHandler { call, result ->
               try {
                   when (call.method) {
                       "start" -> {
