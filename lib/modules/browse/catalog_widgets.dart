@@ -5,6 +5,7 @@ import 'package:watchtower/models/catalog_entry.dart';
 import 'package:watchtower/models/catalog_shelf.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
+import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 /// Card geometry shared by every shelf, so two shelves never disagree on how
@@ -508,12 +509,13 @@ class CatalogIcon extends StatelessWidget {
         height: size,
         child: url == null || url.isEmpty
             ? _fallback(context)
-            : Image.network(
-                url,
+            : cachedNetworkImage(
+                imageUrl: url,
+                width: size,
+                height: size,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _fallback(context),
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : _fallback(context),
+                loadingWidget: _fallback(context),
+                errorWidget: _fallback(context),
               ),
       ),
     );

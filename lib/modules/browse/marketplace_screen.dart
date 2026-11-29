@@ -32,10 +32,12 @@ import 'package:watchtower/services/catalog_shelf_builder.dart';
 import 'package:watchtower/services/fetch_sources_list.dart';
 import 'package:watchtower/services/extension_catalog_notifications.dart';
 import 'package:watchtower/services/layout_registry.dart';
+import 'package:watchtower/services/marketplace_index_cache.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/browse/plugins_section.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/modules/more/settings/browse/extension_repositories_screen.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/provider/metadata_plugin/metadata_plugin_provider.dart';
@@ -211,6 +213,11 @@ class _ExtEntry implements CatalogEntryView {
     ...descriptions.values,
     ...subCategories,
   ].join(' ').toLowerCase();
+
+  /// Lower-cased name, computed once: the catalogue is re-sorted on every tab
+  /// switch and keystroke, and lower-casing inside the comparator cost more
+  /// than the comparisons themselves.
+  late final String sortName = name.toLowerCase();
 
   /// Description to show for [entry] in the current [l10n] locale.
   ///
@@ -554,6 +561,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       _all = _cachedAll!;
       _loading = false;
     } else {
+      // Paint the last catalogue from disk while the fresh one downloads.
+      unawaited(_restoreDiskCache());
       _loadAll();
     }
     _refreshInstalled();
@@ -660,6 +669,9 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     });
   }
 
+  /// Raw index bodies from the last successful fetch, keyed by URL.
+  final Map<String, String> _rawBodies = {};
+
   Future<List<_ExtEntry>> _fetch(String url) async {
     final bust = '?_=${DateTime.now().millisecondsSinceEpoch}';
     final bustUrl = url.contains('?') ? url : url + bust;
@@ -673,6 +685,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       throw Exception('Empty response for $url');
     }
     final decodedBody = utf8.decode(r.bodyBytes, allowMalformed: true);
+    _rawBodies[url] = decodedBody;
     final maps = r.bodyBytes.length > 80000
         ? await compute(parseMarketplaceIndex, {
             'body': decodedBody,
@@ -739,43 +752,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
             },
           );
 
-      if (failures < catalogUrls.length) {
-        final published = <ExtensionPublicationNotice>[];
-        for (var index = 0; index < catalogUrls.length; index++) {
-          if (!catalogLoaded[index]) continue;
-          try {
-            published.addAll(
-              await ExtensionCatalogNotifications.observeCatalog(
-                catalogUrl: catalogUrls[index],
-                entries: results[index].map(
-                  (entry) => ExtensionPublicationNotice(
-                    id: entry.id,
-                    name: entry.name,
-                    itemType: entry.contentType,
-                    version: entry.version,
-                    lang: entry.lang,
-                    iconUrl: entry.iconUrl,
-                  ),
-                ),
-              ),
-            );
-          } catch (error, stackTrace) {
-            AppLogger.log(
-              'Could not record new marketplace extensions',
-              logLevel: LogLevel.warning,
-              tag: LogTag.repo,
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }
-        }
-        if (published.isNotEmpty) {
-          unawaited(
-            WatchtowerNotificationService.instance.showNewExtensions(published),
-          );
-        }
-      }
-
       if (mounted)
         setState(() {
           _all = results.expand((l) => l).toList();
@@ -790,6 +766,18 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       // Entries are loaded now — recompute the installed set (music
       // plugins included) so cards show their real state on first paint.
       _refreshInstalled();
+
+      if (_all.isNotEmpty) {
+        unawaited(MarketplaceIndexCache.instance.write(Map.of(_rawBodies)));
+      }
+      // The "new extensions" ledger is bookkeeping, not content: it used to be
+      // awaited before the catalogue was published, so the page waited on
+      // SharedPreferences for every index before showing a single card.
+      if (failures < catalogUrls.length) {
+        unawaited(
+          _recordPublishedExtensions(catalogUrls, catalogLoaded, results),
+        );
+      }
     } catch (e) {
       if (mounted)
         setState(() {
@@ -797,6 +785,74 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
           _loading = false;
           _refreshing = false;
         });
+    }
+  }
+
+  /// Shows the catalogue saved by the previous session until the refresh
+  /// lands. Parsing runs off the UI isolate for the same reason the network
+  /// path does: the index is a few hundred entries.
+  Future<void> _restoreDiskCache() async {
+    final bodies = await MarketplaceIndexCache.instance.read();
+    if (bodies == null || !mounted || _all.isNotEmpty) return;
+    final parsed = <_ExtEntry>[];
+    for (final entry in bodies.entries) {
+      try {
+        final body = entry.value;
+        final maps = body.length > 80000
+            ? await compute(parseMarketplaceIndex, {
+                'body': body,
+                'url': entry.key,
+              })
+            : parseMarketplaceIndex({'body': body, 'url': entry.key});
+        parsed.addAll(_mapsToEntries(maps));
+      } catch (_) {
+        // One unreadable cached index must not hide the others.
+      }
+    }
+    if (parsed.isEmpty || !mounted || _all.isNotEmpty) return;
+    setState(() {
+      _all = parsed;
+      _loading = false;
+    });
+  }
+
+  /// Records newly published extensions so the app can announce them later.
+  Future<void> _recordPublishedExtensions(
+    List<String> catalogUrls,
+    List<bool> catalogLoaded,
+    List<List<_ExtEntry>> results,
+  ) async {
+    final published = <ExtensionPublicationNotice>[];
+    for (var index = 0; index < catalogUrls.length; index++) {
+      if (!catalogLoaded[index]) continue;
+      try {
+        published.addAll(
+          await ExtensionCatalogNotifications.observeCatalog(
+            catalogUrl: catalogUrls[index],
+            entries: results[index].map(
+              (entry) => ExtensionPublicationNotice(
+                id: entry.id,
+                name: entry.name,
+                itemType: entry.contentType,
+                version: entry.version,
+                lang: entry.lang,
+                iconUrl: entry.iconUrl,
+              ),
+            ),
+          ),
+        );
+      } catch (error, stackTrace) {
+        AppLogger.log(
+          'Could not record new marketplace extensions',
+          logLevel: LogLevel.warning,
+          tag: LogTag.repo,
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (published.isNotEmpty) {
+      await WatchtowerNotificationService.instance.showNewExtensions(published);
     }
   }
 
@@ -992,29 +1048,21 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     if (source == null ||
         source.isAdded != true ||
         (source.sourceCode ?? '').trim().isEmpty) {
-      throw StateError(
-        l10n.marketplace_error_not_installed(entry.name),
-      );
+      throw StateError(l10n.marketplace_error_not_installed(entry.name));
     }
     if (entry.uiLayout?.isNotEmpty == true) {
       if (source.uiLayout != entry.uiLayout ||
           source.uiLayoutVersion != entry.uiLayoutVersion) {
-        throw StateError(
-          l10n.marketplace_error_layout_not_saved(entry.name),
-        );
+        throw StateError(l10n.marketplace_error_layout_not_saved(entry.name));
       }
       await LayoutRegistry.instance.load(source);
       if (!LayoutRegistry.instance.has(source)) {
-        throw StateError(
-          l10n.marketplace_error_layout_unreadable(entry.name),
-        );
+        throw StateError(l10n.marketplace_error_layout_unreadable(entry.name));
       }
     }
     if (entry.subCategories.isNotEmpty &&
         !_sameStrings(source.subCategories, entry.subCategories)) {
-      throw StateError(
-        l10n.marketplace_error_categories_not_saved(entry.name),
-      );
+      throw StateError(l10n.marketplace_error_categories_not_saved(entry.name));
     }
     if (entry.contentSubtype.isNotEmpty &&
         !_sameStrings(source.contentSubtype, entry.contentSubtype)) {
@@ -3246,19 +3294,17 @@ class _ExtIcon extends StatelessWidget {
                         radius: 12,
                       ),
                     )
-                  : Image.network(
-                      iconUrl!,
+                  : cachedNetworkImage(
+                      imageUrl: iconUrl!,
                       width: size,
                       height: size,
                       fit: BoxFit.cover,
-                      loadingBuilder: (_, child, progress) => progress == null
-                          ? child
-                          : _SkeletonShimmer(
-                              width: size,
-                              height: size,
-                              radius: 12,
-                            ),
-                      errorBuilder: (_, _, _) => _fallback(cs, color),
+                      loadingWidget: _SkeletonShimmer(
+                        width: size,
+                        height: size,
+                        radius: 12,
+                      ),
+                      errorWidget: _fallback(cs, color),
                     )
             : _fallback(cs, color),
       ),
@@ -3276,56 +3322,26 @@ class _ExtIcon extends StatelessWidget {
 
 // ─── Skeleton shimmer ────────────────────────────────────────────────────────
 
-class _SkeletonShimmer extends StatefulWidget {
+/// Placeholder shown while an icon downloads.
+///
+/// It used to own an [AnimationController]; a catalogue grid shows dozens of
+/// them at once, so every pending icon cost a ticker and a repaint. A static
+/// block reads the same and costs nothing.
+class _SkeletonShimmer extends StatelessWidget {
   final double width, height, radius;
   const _SkeletonShimmer({
     required this.width,
     required this.height,
     this.radius = 8,
   });
-  @override
-  State<_SkeletonShimmer> createState() => _SkeletonShimmerState();
-}
-
-class _SkeletonShimmerState extends State<_SkeletonShimmer>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _anim;
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    )..repeat(reverse: true);
-    _anim = CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut);
-  }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _anim,
-    builder: (_, _) => Container(
-      width: widget.width,
-      height: widget.height,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(widget.radius),
-        gradient: LinearGradient(
-          begin: Alignment(-1 + 2 * _anim.value, 0),
-          end: Alignment(1 + 2 * _anim.value, 0),
-          colors: [
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-            Theme.of(context).colorScheme.surfaceContainerHighest,
-            Theme.of(context).colorScheme.surfaceContainerHigh,
-          ],
-          stops: const [0.0, 0.5, 1.0],
-        ),
-      ),
+  Widget build(BuildContext context) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
     ),
   );
 }
@@ -5176,39 +5192,89 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     setState(() => _searchFocused = _searchFocus.hasFocus);
   }
 
-  List<_ExtEntry> get _visible {
-    final query = _searchController.text.trim().toLowerCase();
-    var list = widget.entries.where((entry) {
-      if (!widget.showNsfw && entry.isNsfw) return false;
-      if (query.isEmpty) return true;
-      return entry.searchText.contains(query);
-    }).toList();
+  // ── Derived catalogue views ────────────────────────────────────────────────
+  //
+  // [_visible] used to filter and sort the whole catalogue on every access, and
+  // the page asks for it several times per frame (nsfw gate, rows, shelves).
+  // With a few hundred extensions that is what made the page stutter on every
+  // keystroke and tab switch. The result is now cached against the inputs that
+  // can change it, and the sort compares precomputed keys instead of parsing
+  // versions inside the comparator.
 
-    if (_tab == _kLiveTab) {
-      // Live providers are not extension entries: the tab renders its own
-      // section, so no catalogue row must leak into it. A search started from
-      // this tab still queries the whole catalogue, like everywhere else.
-      if (!_searching) list = const [];
-    } else {
+  String? _derivedKey;
+  List<_ExtEntry>? _visibleCache;
+  List<_ExtEntry>? _updatesCache;
+  List<String>? _languagesCache;
+  Map<String, int>? _languageCountsCache;
+  final Map<int, List<CatalogShelfContent<_ExtEntry>>> _shelvesByTab = {};
+  Object? _shelvesSource;
+  bool? _shelvesNsfw;
+
+  String get _derivedSignature => [
+    identityHashCode(widget.entries),
+    _tab,
+    _searchController.text.trim().toLowerCase(),
+    widget.showNsfw,
+    identityHashCode(widget.installed),
+    identityHashCode(widget.installedVersions),
+    identityHashCode(widget.installedSources),
+    _searching,
+  ].join('|');
+
+  void _ensureDerived() {
+    final signature = _derivedSignature;
+    if (signature == _derivedKey) return;
+    _derivedKey = signature;
+
+    final query = _searchController.text.trim().toLowerCase();
+    final visible = <_ExtEntry>[];
+    final updates = <_ExtEntry>[];
+    final updateIds = <int>{};
+    final counts = <String, int>{};
+    for (final entry in widget.entries) {
+      if (!widget.showNsfw && entry.isNsfw) continue;
+      final language = entry.lang.toLowerCase();
+      if (language.isNotEmpty) {
+        counts[language] = (counts[language] ?? 0) + 1;
+      }
+      if (_hasUpdate(entry)) {
+        updateIds.add(entry.id);
+        updates.add(entry);
+      }
+      if (query.isNotEmpty && !entry.searchText.contains(query)) continue;
       switch (_tab) {
         case 1:
         case 2:
         case 3:
         case 4:
         case 5:
-          list = list.where(_tabMatches).toList();
-          break;
+          if (!_tabMatches(entry)) continue;
       }
+      visible.add(entry);
     }
-    list.sort((a, b) {
-      final aNeedsUpdate = _hasUpdate(a);
-      final bNeedsUpdate = _hasUpdate(b);
+    // Live providers are not extension entries: the tab renders its own
+    // section, so no catalogue row must leak into it. A search started from
+    // this tab still queries the whole catalogue, like everywhere else.
+    if (_tab == _kLiveTab && !_searching) visible.clear();
+    visible.sort((a, b) {
+      final aNeedsUpdate = updateIds.contains(a.id);
+      final bNeedsUpdate = updateIds.contains(b.id);
       if (aNeedsUpdate != bNeedsUpdate) return aNeedsUpdate ? -1 : 1;
       final rating = _playRating(b).compareTo(_playRating(a));
       if (rating != 0) return rating;
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return a.sortName.compareTo(b.sortName);
     });
-    return list;
+    updates.sort((a, b) => a.sortName.compareTo(b.sortName));
+
+    _visibleCache = visible;
+    _updatesCache = updates;
+    _languagesCache = counts.keys.toList()..sort();
+    _languageCountsCache = counts;
+  }
+
+  List<_ExtEntry> get _visible {
+    _ensureDerived();
+    return _visibleCache ?? const [];
   }
 
   /// Results of the search view: [_visible] narrowed by the search filter menu
@@ -5270,19 +5336,8 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   }
 
   List<_ExtEntry> get _availableUpdates {
-    final updates =
-        widget.entries
-            .where(
-              (entry) =>
-                  widget.installed.contains(entry.id) &&
-                  _hasUpdate(entry) &&
-                  (widget.showNsfw || !entry.isNsfw),
-            )
-            .toList()
-          ..sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-          );
-    return updates;
+    _ensureDerived();
+    return _updatesCache ?? const [];
   }
 
   /// Live providers are published in their own index and are not `_ExtEntry`
@@ -5329,7 +5384,20 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
 
   List<CatalogShelfContent<_ExtEntry>> _shelvesFor(
     List<CatalogShelfSpec> specs,
-  ) => _shelfBuilder.shelves(specs, showNsfw: widget.showNsfw);
+  ) {
+    if (!identical(_shelvesSource, widget.entries) ||
+        _shelvesNsfw != widget.showNsfw) {
+      _shelvesSource = widget.entries;
+      _shelvesNsfw = widget.showNsfw;
+      _shelvesByTab.clear();
+    }
+    // Shelves scan and sort the whole catalogue once per spec, so resolving
+    // them on every rebuild was the second half of the marketplace stutter.
+    return _shelvesByTab[_tab] ??= _shelfBuilder.shelves(
+      specs,
+      showNsfw: widget.showNsfw,
+    );
+  }
 
   /// The shelves a catalogue tab is built from.
   ///
@@ -5455,14 +5523,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     return featured.take(6).toList();
   }
 
-  List<String> get _catalogueLanguages =>
-      widget.entries
-          .where((entry) => widget.showNsfw || !entry.isNsfw)
-          .map((entry) => entry.lang.toLowerCase())
-          .where((language) => language.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
+  List<String> get _catalogueLanguages {
+    _ensureDerived();
+    return _languagesCache ?? const [];
+  }
 
   /// Name suggestions for the current query, best matches first.
   ///
@@ -6086,13 +6150,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         separatorBuilder: (_, _) => const SizedBox(width: 10),
         itemBuilder: (_, index) {
           final language = languages[index];
-          final count = widget.entries
-              .where(
-                (entry) =>
-                    entry.lang.toLowerCase() == language &&
-                    (widget.showNsfw || !entry.isNsfw),
-              )
-              .length;
+          final count = _languageCountsCache?[language] ?? 0;
           return InkWell(
             onTap: () {
               _searchController.text = language;
@@ -7284,12 +7342,13 @@ class _PlayStoreIcon extends StatelessWidget {
                 placeholderBuilder: (_) => _fallback(context),
                 errorBuilder: (_, _, _) => _fallback(context),
               )
-            : Image.network(
-                url,
+            : cachedNetworkImage(
+                imageUrl: url,
+                width: size,
+                height: size,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _fallback(context),
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : _fallback(context),
+                loadingWidget: _fallback(context),
+                errorWidget: _fallback(context),
               ),
       ),
     );

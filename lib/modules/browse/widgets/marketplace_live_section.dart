@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:watchtower/utils/cached_network.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
@@ -376,10 +377,13 @@ class _ProviderAvatar extends StatelessWidget {
         width: 38,
         height: 38,
         child: url != null && url.isNotEmpty
-            ? Image.network(
-                url,
+            ? cachedNetworkImage(
+                imageUrl: url,
+                width: 38,
+                height: 38,
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _fallback(palette, icon),
+                loadingWidget: _fallback(palette, icon),
+                errorWidget: _fallback(palette, icon),
               )
             : _fallback(palette, icon),
       ),

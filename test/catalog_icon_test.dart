@@ -1,5 +1,7 @@
+import 'package:extended_image/extended_image.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/modules/browse/catalog_widgets.dart';
+import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:flutter/material.dart';
 
 /// The catalogue publishes one logo per plugin, and every catalogue card
@@ -8,7 +10,9 @@ import 'package:flutter/material.dart';
 /// fallback), and one with a logo must request it.
 void main() {
   group('CatalogIcon', () {
-    testWidgets('renders initials when no icon URL is published', (tester) async {
+    testWidgets('renders initials when no icon URL is published', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
@@ -43,9 +47,11 @@ void main() {
         ),
       );
 
-      final image = tester.widget<Image>(find.byType(Image));
+      // Logos go through the app's disk cache instead of a plain
+      // `Image.network`, which re-downloaded every icon on each visit.
+      final image = tester.widget<ExtendedImage>(find.byType(ExtendedImage));
       expect(
-        (image.image as NetworkImage).url,
+        (image.image as CustomExtendedNetworkImageProvider).url,
         'https://example.test/spotify.png',
       );
     });
