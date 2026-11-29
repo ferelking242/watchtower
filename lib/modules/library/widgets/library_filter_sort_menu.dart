@@ -625,7 +625,15 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
         label: label,
         selected: selected,
         enabled: enabled,
-        trailing: enabled ? null : _soonBadge(context),
+        trailing: !enabled
+            ? _soonBadge(context)
+            : selected
+            ? Icon(
+                reverse ? Broken.arrow_down : Broken.arrow_up_3,
+                size: 16,
+                color: context.primaryColor,
+              )
+            : null,
         onTap: enabled ? () => notifier.set(index) : null,
       );
     }
@@ -667,19 +675,6 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
         sortItem(l10n.chapter_fetch_date, 10),
         sortItem(l10n.nsfw_only, 11),
         sortItem(l10n.random, 9),
-        const AdaptiveOverlayDivider(),
-        AdaptiveOverlayItem(
-          icon: Broken.arrow_up_3,
-          label: context.l10n.common_ascending,
-          selected: !reverse,
-          onTap: () => notifier.setReverse(false),
-        ),
-        AdaptiveOverlayItem(
-          icon: Broken.arrow_down,
-          label: context.l10n.common_descending,
-          selected: reverse,
-          onTap: () => notifier.setReverse(true),
-        ),
       ],
     );
   }

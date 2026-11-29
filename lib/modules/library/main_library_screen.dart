@@ -486,6 +486,9 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
 
     final mangaList = mangaAsync.asData?.value ?? <Manga>[];
     _cachedMangaList = mangaList;
+    final isSelecting =
+        ref.watch(isLongPressedStateProvider) ||
+        ref.watch(mangasListStateProvider).isNotEmpty;
 
     final cats = catsAsync.maybeWhen(
       data: (c) => c,
@@ -522,7 +525,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
           entries: mangaList,
         );
     final filterButton = AdaptiveOverlayMenuButton(
-      menuWidth: 250,
+      menuWidth: 280,
       trigger: ValueListenableBuilder<Set<String>>(
         valueListenable: selectedLibrarySourcesFilter(_currentType),
         builder: (context, selectedSources, _) =>
@@ -576,12 +579,19 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
     return SafeArea(
       bottom: false,
       child: PopScope(
-        // Back closes the search overlay before it leaves the library: while the
-        // field is open the system back gesture should undo the search, not
-        // navigate away from the tab.
-        canPop: !_showSearch,
+        // Back first undoes search, then cancels a bulk selection, before it
+        // leaves the library.
+        canPop: !_showSearch && !isSelecting,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _showSearch) unawaited(_toggleSearch());
+          if (didPop) return;
+          if (_showSearch) {
+            unawaited(_toggleSearch());
+            return;
+          }
+          if (isSelecting) {
+            ref.read(mangasListStateProvider.notifier).clear();
+            ref.read(isLongPressedStateProvider.notifier).update(false);
+          }
         },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1205,6 +1215,21 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
                       itemType: _currentType,
                     ),
                     message: (purged) => purgeMissingToastMessage(l10n, purged),
+                  ),
+                ),
+                _LibraryMenuItem(
+                  icon: Broken.image,
+                  label: l10n.settings_refresh_library_covers,
+                  subtitle: l10n.settings_refreshing_covers,
+                  onTap: () => _runMaintenance(
+                    context,
+                    notifTitle: l10n.settings_refresh_library_covers,
+                    busyMessage: l10n.settings_refreshing_covers,
+                    run: (onProgress) => refreshLibraryCovers(
+                      onProgress: onProgress,
+                      itemType: _currentType,
+                    ),
+                    message: (_) => l10n.cover_updated,
                   ),
                 ),
                 _LibraryMenuItem(
@@ -2007,15 +2032,13 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
           icon: Broken.clock,
           label: l10n.library_menu_activity,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () =>
-              setState(() => _page = _LibraryOverflowPage.activity),
+          onTap: () => setState(() => _page = _LibraryOverflowPage.activity),
         ),
         AdaptiveOverlayItem(
           icon: Broken.setting,
           label: l10n.library_menu_maintenance,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () =>
-              setState(() => _page = _LibraryOverflowPage.maintenance),
+          onTap: () => setState(() => _page = _LibraryOverflowPage.maintenance),
         ),
         const AdaptiveOverlayDivider(),
         AdaptiveOverlayItem(
@@ -2026,9 +2049,7 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
       ]);
     } else {
       final isActivity = _page == _LibraryOverflowPage.activity;
-      final items = isActivity
-          ? widget.activityItems
-          : widget.maintenanceItems;
+      final items = isActivity ? widget.activityItems : widget.maintenanceItems;
       children.addAll([
         AdaptiveOverlayItem(
           icon: Broken.arrow_left_2,

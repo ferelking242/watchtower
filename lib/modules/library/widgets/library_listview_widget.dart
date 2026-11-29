@@ -54,7 +54,6 @@ class LibraryListViewWidget extends ConsumerWidget {
         bool isLocalArchive = entry.isLocalArchive ?? false;
         return Consumer(
           builder: (context, ref, child) {
-            final isLongPressed = ref.watch(isLongPressedStateProvider);
             final overlay = ref.watch(libraryOverlayProvider);
             return LibrarySwipeWrapper(
               manga: entry,
@@ -64,8 +63,11 @@ class LibraryListViewWidget extends ConsumerWidget {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: () async {
-                    if (isLongPressed) {
-                      ref.read(mangasListStateProvider.notifier).update(entry);
+                    final selecting =
+                        ref.read(isLongPressedStateProvider) ||
+                        ref.read(mangasListStateProvider).isNotEmpty;
+                    if (selecting) {
+                      _toggleSelection(ref, entry);
                     } else {
                       await pushToMangaReaderDetail(
                         ref: ref,
@@ -84,32 +86,18 @@ class LibraryListViewWidget extends ConsumerWidget {
                       // read of every chapter of the library — on the tap.
                     }
                   },
-                  onLongPress: () {
-                    if (!isLongPressed) {
-                      ref.read(mangasListStateProvider.notifier).update(entry);
-
-                      ref
-                          .read(isLongPressedStateProvider.notifier)
-                          .update(!isLongPressed);
-                    } else {
-                      ref.read(mangasListStateProvider.notifier).update(entry);
-                    }
-                  },
-                  onSecondaryTap: () {
-                    if (!isLongPressed) {
-                      ref.read(mangasListStateProvider.notifier).update(entry);
-
-                      ref
-                          .read(isLongPressedStateProvider.notifier)
-                          .update(!isLongPressed);
-                    } else {
-                      ref.read(mangasListStateProvider.notifier).update(entry);
-                    }
-                  },
+                  onLongPress: () => _toggleSelection(ref, entry),
+                  onSecondaryTap: () => _toggleSelection(ref, entry),
                   child: Container(
-                    color: mangaIdsList.contains(entry.id)
-                        ? context.primaryColor.withValues(alpha: 0.4)
-                        : Colors.transparent,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      color: mangaIdsList.contains(entry.id)
+                          ? context.primaryColor.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      border: mangaIdsList.contains(entry.id)
+                          ? Border.all(color: context.primaryColor, width: 2)
+                          : null,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -379,5 +367,15 @@ class LibraryListViewWidget extends ConsumerWidget {
         );
       },
     );
+  }
+
+  void _toggleSelection(WidgetRef ref, Manga entry) {
+    final selecting =
+        ref.read(isLongPressedStateProvider) ||
+        ref.read(mangasListStateProvider).isNotEmpty;
+    ref.read(mangasListStateProvider.notifier).update(entry);
+    if (!selecting) {
+      ref.read(isLongPressedStateProvider.notifier).update(true);
+    }
   }
 }

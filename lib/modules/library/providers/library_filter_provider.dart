@@ -207,25 +207,24 @@ List<Manga> _filterAndSortManga({
       case 0:
         return a.name!.compareTo(b.name!);
       case 1:
-        return a.lastRead!.compareTo(b.lastRead!);
+        return (a.lastRead ?? 0).compareTo(b.lastRead ?? 0);
       case 2:
-        return a.lastUpdate?.compareTo(b.lastUpdate ?? 0) ?? 0;
+        return (a.lastUpdate ?? 0).compareTo(b.lastUpdate ?? 0);
       case 3:
         return (unreadCounts![a.id] ?? 0).compareTo(unreadCounts[b.id] ?? 0);
       case 4:
         return chaptersOf(a).length.compareTo(chaptersOf(b).length);
       case 5:
-        return (chaptersOf(a).lastOrNull?.dateUpload ?? "").compareTo(
-          chaptersOf(b).lastOrNull?.dateUpload ?? "",
+        return _latestUpload(chaptersOf(a)).compareTo(
+          _latestUpload(chaptersOf(b)),
         );
       case 6:
-        return a.dateAdded?.compareTo(b.dateAdded ?? 0) ?? 0;
+        return (a.dateAdded ?? 0).compareTo(b.dateAdded ?? 0);
       // "Date de sortie" — release date of the series, i.e. the earliest
-      // chapter upload date. Chapters are ordered newest-first, so the last
-      // entry is the oldest.
+      // chapter upload date.
       case 7:
-        return (chaptersOf(a).lastOrNull?.dateUpload ?? "").compareTo(
-          chaptersOf(b).lastOrNull?.dateUpload ?? "",
+        return _earliestUpload(chaptersOf(a)).compareTo(
+          _earliestUpload(chaptersOf(b)),
         );
       // "Nom du dossier" — the on-disk folder name for local archives, falling
       // back to the title when there is no path.
@@ -237,8 +236,8 @@ List<Manga> _filterAndSortManga({
       // "Date de récupération du chapitre" — when the latest chapter was
       // fetched into the library.
       case 10:
-        return (chaptersOf(a).lastOrNull?.updatedAt ?? 0).compareTo(
-          chaptersOf(b).lastOrNull?.updatedAt ?? 0,
+        return _latestFetched(chaptersOf(a)).compareTo(
+          _latestFetched(chaptersOf(b)),
         );
       default:
         return 0;
@@ -246,6 +245,37 @@ List<Manga> _filterAndSortManga({
   });
 
   return mangas;
+}
+
+String _latestUpload(List<Chapter> chapters) {
+  var latest = '';
+  for (final chapter in chapters) {
+    final date = chapter.dateUpload ?? '';
+    if (date.compareTo(latest) > 0) latest = date;
+  }
+  return latest;
+}
+
+String _earliestUpload(List<Chapter> chapters) {
+  var earliest = '';
+  var seen = false;
+  for (final chapter in chapters) {
+    final date = chapter.dateUpload ?? '';
+    if (!seen || date.compareTo(earliest) < 0) {
+      earliest = date;
+      seen = true;
+    }
+  }
+  return earliest;
+}
+
+int _latestFetched(List<Chapter> chapters) {
+  var latest = 0;
+  for (final chapter in chapters) {
+    final value = chapter.updatedAt ?? 0;
+    if (value > latest) latest = value;
+  }
+  return latest;
 }
 
 /// Folder name used by the "Nom du dossier" sort: the basename of the stored

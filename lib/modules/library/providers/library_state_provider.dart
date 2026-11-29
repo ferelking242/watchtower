@@ -808,8 +808,12 @@ class SortLibraryMangaState extends _$SortLibraryMangaState {
   }
 
   void set(int index) {
-    final reverse = isReverse();
-    update(reverse, index);
+    // A new criterion starts ascending; tapping the current one flips it.
+    if (state.index != index) {
+      update(false, index);
+      return;
+    }
+    update(isReverse(), index);
   }
 
   /// Sets the direction explicitly instead of toggling it.

@@ -1,24 +1,23 @@
 import 'dart:io'
     if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 
+import 'package:flutter/painting.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path/path.dart' as p;
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/local_indexer/engine/pipeline/discovery_stage.dart';
 import 'package:watchtower/main.dart';
+import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/download.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
+import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 
 typedef MaintenanceProgress = void Function(int done, int total);
-
-/// Files smaller than this are treated as noise (thumbnails, samples, cover
-/// art) and skipped by the download-folder import.
-const _kMinimumImportBytes = 1024 * 1024;
 
 class ReindexResult {
   const ReindexResult({
@@ -138,6 +137,10 @@ Future<ReindexResult> reindexDownloads({
 
 /// Adds to the library every series present in `watchtower/download` but not
 /// yet a favourite. [itemType] keeps a Watch run from importing manga folders.
+///
+/// Series are detected at folder level, not file level: a manga chapter is a
+/// folder of images and a season is a folder of videos, so scanning only
+/// recognised files silently found Watch and missed Manga/Novel.
 Future<int> addDownloadedToLibrary({
   MaintenanceProgress? onProgress,
   ItemType? itemType,
@@ -148,36 +151,37 @@ Future<int> addDownloadedToLibrary({
   final root = await _downloadRoot();
   if (root == null || !await root.exists()) return added;
 
-  final tracked = <String>{};
+  final tracked = <String>[];
   for (final dl in await isar.downloads.where().findAll()) {
     final path = dl.filePath;
     if (path != null && path.isNotEmpty) tracked.add(p.normalize(path));
   }
 
-  final mediaFiles = (await _collectMediaFiles(root))
-      .where((f) => !tracked.contains(p.normalize(f.path)))
-      .where((f) => itemType == null || _typeOfFile(f.path) == itemType)
-      .toList();
-  final total = mediaFiles.length;
+  final existing = await isar.mangas.filter().sourceEqualTo('local').findAll();
+  final existingLinks = {
+    for (final m in existing)
+      if ((m.link ?? '').trim().isNotEmpty) p.normalize(m.link!),
+  };
+
+  final folders = await _collectSeriesFolders(root);
+  final total = folders.length;
   onProgress?.call(0, total);
 
-  final bySeries = <String, List<File>>{};
-  for (final file in mediaFiles) {
-    bySeries.putIfAbsent(p.dirname(file.path), () => []).add(file);
-  }
-
-  final existing = await isar.mangas.filter().sourceEqualTo('local').findAll();
-  final existingLinks = {for (final m in existing) m.link ?? ''};
-
   var processed = 0;
-  for (final entry in bySeries.entries) {
-    final folderPath = entry.key;
-    final files = entry.value;
-    processed += files.length;
+  for (final folder in folders) {
+    processed++;
     onProgress?.call(processed, total);
 
+    final folderPath = p.normalize(folder.path);
     if (existingLinks.contains(folderPath)) continue;
-    final type = _classify(files);
+    // A Download row already points inside this folder: the original source
+    // entry exists (or was promoted above), so a local duplicate would only
+    // split the series in two.
+    if (tracked.any((path) => _isInside(path, folderPath))) continue;
+
+    final files = await _seriesFiles(folder);
+    final chapterDirs = await _imageChapterDirs(folder);
+    final type = _classifyFolder(files, chapterDirs);
     if (type == null || (itemType != null && type != itemType)) continue;
 
     final metadata = await readSeriesMetadata(folderPath);
@@ -211,27 +215,36 @@ Future<int> addDownloadedToLibrary({
     }
 
     try {
-      final sizesKb = <String, String>{};
-      for (final file in files) {
-        var kb = 0;
-        try {
-          kb = (await file.length() / 1024).ceil();
-        } catch (_) {}
-        sizesKb[file.path] = '$kb';
+      final chapters = <Chapter>[];
+      for (final dir in chapterDirs) {
+        chapters.add(
+          Chapter(
+            mangaId: 0,
+            name: p.basename(dir.path),
+            url: '',
+            archivePath: dir.path,
+            downloadSize: '${await _countImages(dir)}',
+          ),
+        );
       }
+      for (final file in files) {
+        chapters.add(
+          Chapter(
+            mangaId: 0,
+            name: p.basenameWithoutExtension(file.path),
+            url: '',
+            archivePath: file.path,
+            downloadSize: '${await _fileSizeKb(file)}',
+          ),
+        );
+      }
+      if (chapters.isEmpty) continue;
+
       await isar.writeTxn(() async {
         final id = await isar.mangas.put(manga);
-        final chapters = <Chapter>[];
-        for (final file in files) {
-          chapters.add(
-            Chapter(
-              mangaId: id,
-              name: p.basenameWithoutExtension(file.path),
-              url: '',
-              archivePath: file.path,
-              downloadSize: sizesKb[file.path] ?? '0',
-            )..manga.value = manga,
-          );
+        for (final chapter in chapters) {
+          chapter.mangaId = id;
+          chapter.manga.value = manga;
         }
         await isar.chapters.putAll(chapters);
       });
@@ -242,6 +255,228 @@ Future<int> addDownloadedToLibrary({
     } catch (_) {}
   }
   return added;
+}
+
+/// A series folder contains either media files directly (episodes, archives,
+/// novels) or chapter folders full of images. Walking stops at the first
+/// folder that matches, so a chapter folder is never imported as a series.
+Future<List<Directory>> _collectSeriesFolders(Directory root) async {
+  final result = <Directory>[];
+
+  Future<void> walk(Directory dir, int depth) async {
+    if (depth > 4) return;
+    final List<FileSystemEntity> children;
+    try {
+      children = await dir.list(followLinks: false).toList();
+    } catch (_) {
+      return;
+    }
+    final dirs = children
+        .whereType<Directory>()
+        .where((d) => !p.basename(d.path).startsWith('.'))
+        .toList();
+    final files = children.whereType<File>().toList();
+    final hasMedia = files.any(
+      (f) => _kImportExtensions.contains(p.extension(f.path).toLowerCase()),
+    );
+    var hasImageChapter = false;
+    for (final child in dirs) {
+      if (await _directoryHasImages(child)) {
+        hasImageChapter = true;
+        break;
+      }
+    }
+    if ((hasMedia || hasImageChapter) && dir.path != root.path) {
+      result.add(dir);
+      return;
+    }
+    for (final child in dirs) {
+      await walk(child, depth + 1);
+    }
+  }
+
+  await walk(root, 0);
+  return result;
+}
+
+Future<bool> _directoryHasImages(Directory dir) async {
+  try {
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File && _isImagePath(entity.path)) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+Future<int> _countImages(Directory dir) async {
+  var count = 0;
+  try {
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is File && _isImagePath(entity.path)) count++;
+    }
+  } catch (_) {}
+  return count;
+}
+
+Future<List<Directory>> _imageChapterDirs(Directory folder) async {
+  final result = <Directory>[];
+  try {
+    await for (final entity in folder.list(followLinks: false)) {
+      if (entity is Directory &&
+          !p.basename(entity.path).startsWith('.') &&
+          await _directoryHasImages(entity)) {
+        result.add(entity);
+      }
+    }
+  } catch (_) {}
+  result.sort((a, b) => a.path.compareTo(b.path));
+  return result;
+}
+
+Future<List<File>> _seriesFiles(Directory folder) async {
+  final result = <File>[];
+  try {
+    await for (final entity in folder.list(followLinks: false)) {
+      if (entity is File &&
+          _kImportExtensions.contains(p.extension(entity.path).toLowerCase())) {
+        result.add(entity);
+      }
+    }
+  } catch (_) {}
+  result.sort((a, b) => a.path.compareTo(b.path));
+  return result;
+}
+
+ItemType? _classifyFolder(List<File> files, List<Directory> imageChapters) {
+  if (files.any(
+    (f) => DiscoveryStage.videoExtensions.contains(
+      p.extension(f.path).toLowerCase(),
+    ),
+  )) {
+    return ItemType.anime;
+  }
+  if (files.any(
+    (f) => DiscoveryStage.novelExtensions.contains(
+      p.extension(f.path).toLowerCase(),
+    ),
+  )) {
+    return ItemType.novel;
+  }
+  if (files.any(
+    (f) => DiscoveryStage.mangaArchiveExtensions.contains(
+      p.extension(f.path).toLowerCase(),
+    ),
+  )) {
+    return ItemType.manga;
+  }
+  return imageChapters.isEmpty ? null : ItemType.manga;
+}
+
+final _kImportExtensions = {
+  ...DiscoveryStage.mangaArchiveExtensions,
+  ...DiscoveryStage.novelExtensions,
+  ...DiscoveryStage.videoExtensions,
+};
+
+bool _isImagePath(String path) => const {
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.avif',
+  '.gif',
+}.contains(p.extension(path).toLowerCase());
+
+bool _isInside(String path, String folder) =>
+    path == folder || path.startsWith('$folder${p.separator}');
+
+Future<int> _fileSizeKb(File file) async {
+  try {
+    return (await file.length() / 1024).ceil();
+  } catch (_) {
+    return 0;
+  }
+}
+
+class CoverRefreshResult {
+  const CoverRefreshResult({required this.total, required this.restored});
+
+  final int total;
+
+  /// Entries whose empty cover was filled from a download poster or sidecar.
+  final int restored;
+}
+
+/// Re-fetches library covers after clearing both the memory and disk caches.
+///
+/// The cover URL is unchanged, so the image pipeline would otherwise keep
+/// serving the cached bytes forever; bumping `updatedAt` makes the Isar stream
+/// rebuild the cards once the caches are empty.
+Future<CoverRefreshResult> refreshLibraryCovers({
+  MaintenanceProgress? onProgress,
+  ItemType? itemType,
+}) async {
+  final mangas = itemType == null
+      ? await isar.mangas.where().findAll()
+      : await isar.mangas.filter().itemTypeEqualTo(itemType).findAll();
+  final total = mangas.length;
+  var done = 0;
+  var restored = 0;
+  final changed = <Manga>[];
+  onProgress?.call(0, total);
+
+  for (final manga in mangas) {
+    done++;
+    if (manga.id == null) {
+      onProgress?.call(done, total);
+      continue;
+    }
+    if ((manga.imageUrl ?? '').trim().isEmpty) {
+      final folder = manga.isLocalArchive == true ? manga.link : null;
+      var poster = '';
+      if (folder != null && folder.isNotEmpty) {
+        poster =
+            (await readSeriesMetadata(folder))?.imageUrl ??
+            await _posterForFolder(folder);
+      } else {
+        poster = await _posterFromDownloads(manga.id!);
+      }
+      if (poster.isNotEmpty) {
+        manga.imageUrl = poster;
+        restored++;
+      }
+    }
+    manga.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    changed.add(manga);
+    onProgress?.call(done, total);
+  }
+  if (changed.isNotEmpty) {
+    await isar.writeTxn(() => isar.mangas.putAll(changed));
+  }
+
+  await CacheStorageManager.instance.clearLocations(const [
+    CacheStorageManager.libraryCoverLabel,
+    CacheStorageManager.coverLabel,
+    CacheStorageManager.legacyCoverLabel,
+  ]);
+  clearImageMemoryCache();
+  PaintingBinding.instance.imageCache
+    ..clear()
+    ..clearLiveImages();
+  return CoverRefreshResult(total: total, restored: restored);
+}
+
+Future<String> _posterFromDownloads(int mangaId) async {
+  final chapters = await isar.chapters
+      .where()
+      .mangaIdEqualTo(mangaId)
+      .findAll();
+  for (final chapter in chapters) {
+    if (chapter.id == null) continue;
+    final dl = isar.downloads.getSync(chapter.id!);
+    if ((dl?.posterUrl ?? '').isNotEmpty) return dl!.posterUrl!;
+  }
+  return '';
 }
 
 /// Promotes every downloaded chapter whose parent series is not yet a
@@ -276,6 +511,11 @@ Future<int> _promoteDownloadedRecords(ItemType? itemType) async {
       );
     }
 
+    if (manga.dateAdded == null) {
+      manga.dateAdded =
+          chapter.updatedAt ?? DateTime.now().millisecondsSinceEpoch;
+      await isar.writeTxn(() => isar.mangas.put(manga));
+    }
     if (manga.favorite == true) continue;
     await isar.writeTxn(() async {
       final m = await isar.mangas.get(manga.id!);
@@ -358,8 +598,14 @@ Future<_FoundFile?> _locateChapterFile(
       final images = await chapterDir.list(followLinks: false).where((f) {
         if (f is! File) return false;
         final ext = p.extension(f.path).toLowerCase();
-        return const ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif']
-            .contains(ext);
+        return const [
+          '.jpg',
+          '.jpeg',
+          '.png',
+          '.webp',
+          '.avif',
+          '.gif',
+        ].contains(ext);
       }).toList();
       if (images.isNotEmpty) {
         return _FoundFile(chapterDir.path, images.length, mangaDir);
@@ -414,8 +660,7 @@ Future<void> _repairSeries(
     }
     return;
   }
-  if ((manga.imageUrl ?? '').isEmpty &&
-      (download.posterUrl ?? '').isNotEmpty) {
+  if ((manga.imageUrl ?? '').isEmpty && (download.posterUrl ?? '').isNotEmpty) {
     await _setCoverAndMetadata(
       manga,
       download.posterUrl!,
@@ -487,7 +732,8 @@ Future<int> _discoverFilesWithoutRows(
         ..status = 'completed'
         ..title = chapter.name
         ..quality = existing?.quality
-        ..posterUrl = existing?.posterUrl ?? chapter.thumbnailUrl ?? manga.imageUrl;
+        ..posterUrl =
+            existing?.posterUrl ?? chapter.thumbnailUrl ?? manga.imageUrl;
       if (found.sizeKb > 0) {
         record
           ..succeeded = found.sizeKb
@@ -523,59 +769,6 @@ Future<Directory?> _downloadRoot() async {
   return Directory(p.join(base.path, 'download'));
 }
 
-Future<List<File>> _collectMediaFiles(Directory root) async {
-  final result = <File>[];
-  Future<void> walk(Directory dir, int depth) async {
-    if (depth > 4) return;
-    final List<FileSystemEntity> children;
-    try {
-      children = await dir.list(followLinks: false).toList();
-    } catch (_) {
-      return;
-    }
-    for (final child in children) {
-      if (child is Directory) {
-        if (p.basename(child.path).startsWith('.')) continue;
-        await walk(child, depth + 1);
-      } else if (child is File) {
-        final ext = p.extension(child.path).toLowerCase();
-        if (!_kImportExtensions.contains(ext)) continue;
-        try {
-          if (await child.length() < _kMinimumImportBytes) continue;
-        } catch (_) {
-          continue;
-        }
-        result.add(child);
-      }
-    }
-  }
-
-  await walk(root, 0);
-  return result;
-}
-
-final _kImportExtensions = {
-  ...DiscoveryStage.mangaArchiveExtensions,
-  ...DiscoveryStage.novelExtensions,
-  ...DiscoveryStage.videoExtensions,
-};
-
-ItemType? _typeOfFile(String path) {
-  final ext = p.extension(path).toLowerCase();
-  if (DiscoveryStage.videoExtensions.contains(ext)) return ItemType.anime;
-  if (DiscoveryStage.mangaArchiveExtensions.contains(ext)) return ItemType.manga;
-  if (DiscoveryStage.novelExtensions.contains(ext)) return ItemType.novel;
-  return null;
-}
-
-ItemType? _classify(List<File> files) {
-  for (final file in files) {
-    final type = _typeOfFile(file.path);
-    if (type != null) return type;
-  }
-  return null;
-}
-
 /// Finds a poster for a folder that has no sidecar by borrowing the poster of
 /// one of its Download rows.
 Future<String> _posterForFolder(String folderPath) async {
@@ -583,7 +776,7 @@ Future<String> _posterForFolder(String folderPath) async {
   for (final dl in await isar.downloads.where().findAll()) {
     final path = dl.filePath;
     if (path == null || path.isEmpty) continue;
-    if (!p.normalize(path).startsWith(normalized)) continue;
+    if (!_isInside(p.normalize(path), normalized)) continue;
     if ((dl.posterUrl ?? '').isNotEmpty) return dl.posterUrl!;
   }
   return '';

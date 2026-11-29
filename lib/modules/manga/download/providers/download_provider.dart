@@ -2139,12 +2139,15 @@ Future<void> downloadChapter(
       // add it automatically so the user can find their downloads in Library.
       if (progress.isCompleted) {
         final parentManga = chapter.manga.value;
-        if (parentManga != null && parentManga.id != null && parentManga.favorite != true) {
+        if (parentManga != null && parentManga.id != null) {
           try {
             final mangaRecord = isar.mangas.getSync(parentManga.id!);
-            if (mangaRecord != null && mangaRecord.favorite != true) {
+            if (mangaRecord != null &&
+                (mangaRecord.favorite != true ||
+                    mangaRecord.dateAdded == null)) {
               isar.writeTxnSync(() {
                 mangaRecord.favorite = true;
+                mangaRecord.dateAdded ??= DateTime.now().millisecondsSinceEpoch;
                 isar.mangas.putSync(mangaRecord);
               });
             }

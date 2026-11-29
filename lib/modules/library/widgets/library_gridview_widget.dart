@@ -50,7 +50,6 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
   Widget build(BuildContext context) {
     return Consumer(
       builder: (context, ref, child) {
-        final isLongPressed = ref.watch(isLongPressedStateProvider);
         final itemType = widget.itemType;
         final showUnread = ref.watch(libraryShowUnreadChaptersProvider);
         final overlay = ref.watch(libraryOverlayProvider);
@@ -135,10 +134,11 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                                     ),
                             ),
                       onTap: () async {
-                        if (isLongPressed) {
-                          ref
-                              .read(mangasListStateProvider.notifier)
-                              .update(entry);
+                        final selecting =
+                            ref.read(isLongPressedStateProvider) ||
+                            ref.read(mangasListStateProvider).isNotEmpty;
+                        if (selecting) {
+                          _toggleSelection(ref, entry);
                         } else {
                           await pushToMangaReaderDetail(
                             ref: ref,
@@ -162,12 +162,8 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                           // opening a title.
                         }
                       },
-                      onLongPress: () {
-                        _handleLongOrSecondaryTap(isLongPressed, ref, entry);
-                      },
-                      onSecondaryTap: () {
-                        _handleLongOrSecondaryTap(isLongPressed, ref, entry);
-                      },
+                      onLongPress: () => _toggleSelection(ref, entry),
+                      onSecondaryTap: () => _toggleSelection(ref, entry),
                       children: [
                         Stack(
                           children: [
@@ -195,7 +191,9 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                                             borderRadius:
                                                 const BorderRadius.only(
                                                   topLeft: Radius.circular(7),
-                                                  bottomLeft: Radius.circular(7),
+                                                  bottomLeft: Radius.circular(
+                                                    7,
+                                                  ),
                                                 ),
                                             color: Theme.of(context).hintColor,
                                           ),
@@ -362,16 +360,13 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
     );
   }
 
-  void _handleLongOrSecondaryTap(
-    bool isLongPressed,
-    WidgetRef ref,
-    Manga entry,
-  ) {
-    if (!isLongPressed) {
-      ref.read(mangasListStateProvider.notifier).update(entry);
-      ref.read(isLongPressedStateProvider.notifier).update(!isLongPressed);
-    } else {
-      ref.read(mangasListStateProvider.notifier).update(entry);
+  void _toggleSelection(WidgetRef ref, Manga entry) {
+    final selecting =
+        ref.read(isLongPressedStateProvider) ||
+        ref.read(mangasListStateProvider).isNotEmpty;
+    ref.read(mangasListStateProvider.notifier).update(entry);
+    if (!selecting) {
+      ref.read(isLongPressedStateProvider.notifier).update(true);
     }
   }
 }

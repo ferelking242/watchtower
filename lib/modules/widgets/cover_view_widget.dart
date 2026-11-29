@@ -42,9 +42,21 @@ class CoverViewWidget extends StatelessWidget {
                 splashColor: Colors.transparent,
                 highlightColor: Colors.transparent,
                 child: Container(
-                  color: isLongPressed != null && isLongPressed!
-                      ? context.primaryColor.withValues(alpha: 0.4)
-                      : Colors.transparent,
+                  foregroundDecoration: isLongPressed == true
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(
+                            color: context.primaryColor,
+                            width: 2.5,
+                          ),
+                        )
+                      : null,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(5),
+                    color: isLongPressed == true
+                        ? context.primaryColor.withValues(alpha: 0.18)
+                        : Colors.transparent,
+                  ),
                   child: image == null
                       ? isComfortableGrid
                             ? Column(children: [...children, bottomTextWidget!])
@@ -62,9 +74,8 @@ class CoverViewWidget extends StatelessWidget {
                                     sync || frame != null
                                     ? child
                                     : const SizedBox.shrink(),
-                                errorBuilder: (_, _, _) => const ColoredBox(
-                                  color: Color(0xFF1C1C1E),
-                                ),
+                                errorBuilder: (_, _, _) =>
+                                    const ColoredBox(color: Color(0xFF1C1C1E)),
                               ),
                             ),
                             Stack(children: children),
@@ -81,9 +92,8 @@ class CoverViewWidget extends StatelessWidget {
                                   sync || frame != null
                                   ? child
                                   : const SizedBox.shrink(),
-                              errorBuilder: (_, _, _) => const ColoredBox(
-                                color: Color(0xFF1C1C1E),
-                              ),
+                              errorBuilder: (_, _, _) =>
+                                  const ColoredBox(color: Color(0xFF1C1C1E)),
                             ),
                             Stack(children: children),
                           ],

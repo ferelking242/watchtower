@@ -405,7 +405,7 @@ class AdaptiveOverlayItem extends StatelessWidget {
           : null,
       child: Container(
         color: selected ? cs.primary.withValues(alpha: 0.10) : null,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
             if (icon != null) ...[

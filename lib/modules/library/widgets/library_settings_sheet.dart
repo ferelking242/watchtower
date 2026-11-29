@@ -323,22 +323,25 @@ class _DisplayTab extends ConsumerWidget {
               children: DisplayType.values.map((e) {
                 final selected = e == display;
                 return Padding(
-                  padding: const EdgeInsets.only(right: 5),
+                  padding: const EdgeInsets.only(right: 4, bottom: 4),
                   child: ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 15),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 19,
+                        vertical: 8,
+                      ),
                       surfaceTintColor: Colors.transparent,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      side: selected
-                          ? null
-                          : BorderSide(
-                              color: context.isLight
-                                  ? Colors.black
-                                  : Colors.white,
-                              width: 0.8,
-                            ),
+                      // Keep the border in both states: removing it on select
+                      // shrank the chip by its width and made the row jump.
+                      side: BorderSide(
+                        color: selected
+                            ? Colors.transparent
+                            : (context.isLight ? Colors.black : Colors.white),
+                        width: 0.8,
+                      ),
                       shadowColor: Colors.transparent,
                       elevation: 0,
                       backgroundColor: selected
@@ -430,9 +433,7 @@ class _DisplayTab extends ConsumerWidget {
                   label: l10n.overlay,
                   type: overlay ? 1 : 0,
                   onTap: () {
-                    ref
-                        .read(libraryOverlayProvider.notifier)
-                        .set(!overlay);
+                    ref.read(libraryOverlayProvider.notifier).set(!overlay);
                   },
                 ),
                 ListTileChapterFilter(
