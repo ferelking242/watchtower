@@ -20,12 +20,12 @@ import 'package:watchtower/services/extension_catalog_notifications.dart';
 import 'package:watchtower/services/http/m_client.dart';
 import 'package:watchtower/services/app_updater/app_update_service.dart'
     if (dart.library.js_interop) 'package:watchtower/services/app_updater/app_update_service_web.dart';
-import 'package:watchtower/services/app_updater/update_models.dart';
 import 'package:watchtower/services/connectivity_service.dart';
 import 'package:watchtower/services/icon_cache_service.dart';
 import 'package:watchtower/services/silent_installer_service.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/services/notification_response_router.dart';
 
 const int _kUpdateNotifId = 9910;
 const int _kReminderNotifId = 9911;
@@ -88,6 +88,9 @@ const String _kActionDownload = 'action_download';
 const String _kActionWhatsNew = 'action_whats_new';
 const String _kActionInstall = 'action_install';
 const String _kActionUpdateDownload = 'action_update_download';
+const String _kActionUpdatePause = 'action_update_pause';
+const String _kActionUpdateResume = 'action_update_resume';
+const String _kActionUpdateCancel = 'action_update_cancel';
 const String _kActionInstallExtensions = 'action_install_extensions';
 const String _kActionPlay = 'action_play';
 const String _kActionMediaPause = 'action_media_pause';
@@ -408,9 +411,10 @@ class WatchtowerNotificationService {
 
       await _plugin.initialize(
         initSettings,
-        onDidReceiveNotificationResponse: _handleAction,
+        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
         onDidReceiveBackgroundNotificationResponse: _handleBackgroundAction,
       );
+      NotificationResponseRouter.register(_handleAction);
 
       if (Platform.isAndroid) {
         final androidPlugin = _plugin
@@ -487,7 +491,13 @@ class WatchtowerNotificationService {
     final actionId = response.actionId;
     // Update notifications carry their own payload: tapping the body opens the
     // update page, it never installs or downloads behind the user's back.
-    if (response.payload?.contains('"type":"app_update"') == true) {
+    // The action id is checked too: a lost payload must not turn "Télécharger"
+    // into a no-op.
+    if (response.payload?.contains('"type":"app_update"') == true ||
+        actionId == _kActionUpdateDownload ||
+        actionId == _kActionUpdatePause ||
+        actionId == _kActionUpdateResume ||
+        actionId == _kActionUpdateCancel) {
       unawaited(_handleAppUpdateAction(response));
       return;
     }
@@ -917,11 +927,22 @@ class WatchtowerNotificationService {
   }
 
   Future<void> _handleAppUpdateAction(NotificationResponse response) async {
+    AppLogger.log(
+      'app_updater: notification action ${response.actionId}',
+      logLevel: LogLevel.debug,
+      tag: LogTag.network,
+    );
     switch (response.actionId) {
       case _kActionInstall:
         await _installPending();
       case _kActionUpdateDownload:
         await _downloadAppUpdate();
+      case _kActionUpdatePause:
+        AppUpdateService.instance.pauseDownload();
+      case _kActionUpdateResume:
+        await _downloadAppUpdate();
+      case _kActionUpdateCancel:
+        AppUpdateService.instance.cancelDownload();
       case _kActionWhatsNew:
         final url = _pendingReleaseUrl;
         if (url != null) {
@@ -948,16 +969,22 @@ class WatchtowerNotificationService {
         return;
       }
     }
-    for (var attempt = 0; attempt < 12; attempt++) {
-      final context = navigatorKey.currentContext;
-      if (context != null && context.mounted) {
-        await Navigator.of(context).push(
+    // A cold start needs several seconds before the router exposes a context.
+    for (var attempt = 0; attempt < 40; attempt++) {
+      final navigator = navigatorKey.currentState;
+      if (navigator != null && navigator.mounted) {
+        await navigator.push(
           MaterialPageRoute<void>(builder: (_) => UpdatePage(initial: info)),
         );
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
+    AppLogger.log(
+      'Update page: no navigator available after 10 s',
+      logLevel: LogLevel.warning,
+      tag: LogTag.network,
+    );
   }
 
   Future<void> _openMediaNotification(NotificationResponse response) async {
@@ -1024,7 +1051,12 @@ class WatchtowerNotificationService {
       if (!info.updateAvailable && info.filePath == null) {
         await AppUpdateService.instance.checkNow();
       }
-      await AppUpdateService.instance.downloadNow();
+      final state = await AppUpdateService.instance.downloadNow();
+      // Nothing to fetch (state was stale): show the update page instead of
+      // leaving the user on a screen where the tap did nothing.
+      if (state.phase == 'idle' || state.phase == 'upToDate') {
+        await _openUpdatePage();
+      }
     } catch (e) {
       AppLogger.log(
         '_downloadAppUpdate error: $e',
@@ -1092,6 +1124,89 @@ class WatchtowerNotificationService {
       '$pct %',
       NotificationDetails(android: details),
     );
+  }
+
+  /// A download or install failed; silence here leaves the user stuck on a
+  /// screen where nothing happened.
+  Future<void> showAppUpdateFailed({String? message}) async {
+    if (!_supported) return;
+    if (!_initialized) await init();
+    try {
+      final details = AndroidNotificationDetails(
+        _kUpdateChannelId,
+        _kUpdateChannelName,
+        channelDescription: 'Notifications de mise à jour de Watchtower',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+        styleInformation: BigTextStyleInformation(
+          message ?? 'Réessayez depuis Watchtower → À propos → Mise à jour.',
+          contentTitle: 'Mise à jour impossible',
+        ),
+      );
+      await _plugin.show(
+        _kUpdateNotifId,
+        'Mise à jour impossible',
+        message ?? 'Appuyez pour réessayer',
+        NotificationDetails(android: details),
+        payload: jsonEncode(const {'type': 'app_update'}),
+      );
+    } catch (e) {
+      AppLogger.log(
+        'showAppUpdateFailed failed: $e',
+        logLevel: LogLevel.warning,
+        tag: LogTag.network,
+      );
+    }
+  }
+
+  /// The transfer stopped on purpose: offer to resume it instead of losing
+  /// the bytes already received.
+  Future<void> showPaused({String? version}) async {
+    if (!_supported) return;
+    if (!_initialized) await init();
+    try {
+      final details = AndroidNotificationDetails(
+        _kUpdateChannelId,
+        _kUpdateChannelName,
+        channelDescription: 'Notifications de mise à jour de Watchtower',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+        onlyAlertOnce: true,
+        ongoing: true,
+        autoCancel: false,
+        styleInformation: BigTextStyleInformation(
+          'Le téléchargement reprendra là où il s’est arrêté.',
+          contentTitle: _updateTitle(version),
+        ),
+        actions: const [
+          AndroidNotificationAction(
+            _kActionUpdateResume,
+            'Reprendre',
+            showsUserInterface: true,
+            cancelNotification: false,
+          ),
+          AndroidNotificationAction(
+            _kActionUpdateCancel,
+            'Annuler',
+            showsUserInterface: true,
+            cancelNotification: true,
+          ),
+        ],
+      );
+      await _plugin.show(
+        _kProgressNotifId,
+        _updateTitle(version),
+        'Téléchargement en pause',
+        NotificationDetails(android: details),
+        payload: jsonEncode(const {'type': 'app_update'}),
+      );
+    } catch (e) {
+      AppLogger.log(
+        'showPaused failed: $e',
+        logLevel: LogLevel.warning,
+        tag: LogTag.network,
+      );
+    }
   }
 
   /// "Update available" notification for Watchtower itself.
@@ -2426,6 +2541,20 @@ class WatchtowerNotificationService {
             : 'Téléchargement en cours…',
         contentTitle: _updateTitle(version),
       ),
+      actions: const [
+        AndroidNotificationAction(
+          _kActionUpdatePause,
+          'Pause',
+          showsUserInterface: true,
+          cancelNotification: false,
+        ),
+        AndroidNotificationAction(
+          _kActionUpdateCancel,
+          'Annuler',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+      ],
     );
     try {
       await _plugin.show(

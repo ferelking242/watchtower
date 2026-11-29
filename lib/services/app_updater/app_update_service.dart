@@ -48,6 +48,11 @@ class WatchtowerUpdateNotifier implements UpdateNotifier {
   }
 
   @override
+  @override
+  Future<void> showPaused(UpdateState state) async =>
+      _notifications.showPaused(version: state.candidate?.version);
+
+  @override
   Future<void> showReadyToInstall(UpdateState state) async {
     final prepared = state.prepared;
     if (prepared == null) return;
@@ -67,6 +72,7 @@ class WatchtowerUpdateNotifier implements UpdateNotifier {
       logLevel: LogLevel.warning,
       tag: LogTag.network,
     );
+    await _notifications.showAppUpdateFailed(message: '${state.error}');
   }
 }
 
@@ -259,11 +265,24 @@ class AppUpdateService {
   }
 
   /// Downloads the candidate found by [checkNow] and reports progress on
-  /// [updates].
+  /// [updates]. Resumes from the bytes already received when the previous run
+  /// was paused or interrupted.
   Future<UpdateInfoView> downloadNow() async {
     final state = await controller.download();
     return _viewOf(state);
   }
+
+  /// Stops the transfer at the next chunk; the file stays resumable.
+  void pauseDownload() => controller.pauseDownload();
+
+  /// Continues from the byte where [pauseDownload] stopped.
+  Future<UpdateInfoView> resumeDownload() async {
+    final state = await controller.resumeDownload();
+    return _viewOf(state);
+  }
+
+  /// Aborts the transfer and deletes the partial file.
+  void cancelDownload() => controller.cancelDownload();
 
   /// Installs the downloaded build (silent when the platform allows it).
   ///

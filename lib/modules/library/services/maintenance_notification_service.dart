@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/services/notification_response_router.dart';
 
 /// System-notification progress for the Library maintenance actions
 /// (reindex downloads, import the download folder, purge missing downloads).
@@ -49,7 +50,10 @@ class MaintenanceNotificationService {
           requestSoundPermission: false,
         ),
       );
-      await _plugin.initialize(initSettings);
+      await _plugin.initialize(
+        initSettings,
+        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
+      );
       if (Platform.isAndroid) {
         final android = _plugin
             .resolvePlatformSpecificImplementation<

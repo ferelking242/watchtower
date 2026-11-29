@@ -30,6 +30,13 @@ class AppUpdateService {
   Future<UpdateInfoView> downloadNow() async =>
       const UpdateInfoView(currentVersion: '', phase: 'failed');
 
+  void pauseDownload() {}
+
+  Future<UpdateInfoView> resumeDownload() async =>
+      const UpdateInfoView(currentVersion: '', phase: 'failed');
+
+  void cancelDownload() {}
+
   Future<bool> installNow() async => false;
 
   Future<void> checkAndAnnounce() async {}

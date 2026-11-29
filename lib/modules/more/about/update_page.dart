@@ -44,7 +44,7 @@ class _UpdatePageState extends State<UpdatePage>
 
   bool get _isFrench => Localizations.localeOf(context).languageCode == 'fr';
   bool get _hasUpdate =>
-      _info.updateAvailable || _info.isReady || _info.isDownloading;
+      _info.updateAvailable || _info.isReady || _info.isTransferring;
 
   @override
   void initState() {
@@ -73,6 +73,30 @@ class _UpdatePageState extends State<UpdatePage>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _pause() {
+    AppUpdateService.instance.pauseDownload();
+    botToast(_isFrench ? 'Téléchargement en pause' : 'Download paused');
+  }
+
+  Future<void> _resume() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final state = await AppUpdateService.instance.resumeDownload();
+      if (!mounted) return;
+      if (state.phase == 'failed') {
+        botToast(_isFrench ? 'Reprise impossible' : 'Resume failed');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _cancelDownload() {
+    AppUpdateService.instance.cancelDownload();
+    botToast(_isFrench ? 'Téléchargement annulé' : 'Download cancelled');
   }
 
   Future<void> _install() async {
@@ -110,16 +134,6 @@ class _UpdatePageState extends State<UpdatePage>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  /// Leaves the screen while the transfer keeps running in the service.
-  void _sendToBackground() {
-    Navigator.of(context).pop();
-    botToast(
-      _isFrench
-          ? 'Téléchargement en arrière-plan'
-          : 'Downloading in the background',
-    );
   }
 
   Future<void> _openReleasePage() async {
@@ -427,9 +441,9 @@ class _UpdatePageState extends State<UpdatePage>
   }
 
   Widget _bottomBar(ColorScheme cs, bool isDark) {
-    final downloading = _info.isDownloading;
-    final secondaryLabel = downloading
-        ? (_isFrench ? 'Mettre en arrière-plan' : 'Send to background')
+    final transferring = _info.isTransferring;
+    final secondaryLabel = transferring
+        ? (_isFrench ? 'Annuler' : 'Cancel')
         : (_isFrench ? 'Pas maintenant' : 'Not now');
 
     return Container(
@@ -454,8 +468,8 @@ class _UpdatePageState extends State<UpdatePage>
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: downloading
-                          ? _sendToBackground
+                      onPressed: transferring
+                          ? _cancelDownload
                           : () => Navigator.of(context).pop(),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size.fromHeight(48),
@@ -542,6 +556,26 @@ class _UpdatePageState extends State<UpdatePage>
       );
     }
 
+    if (_info.isPaused) {
+      return _roundButton(
+        onPressed: _busy ? null : _resume,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.play_arrow_rounded, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              _isFrench ? 'Reprendre' : 'Resume',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (_info.isDownloading) {
       final progress = _info.progress;
       final total = _info.sizeBytes;
@@ -553,32 +587,58 @@ class _UpdatePageState extends State<UpdatePage>
                 '  ·  ${(progress! * 100).round()} %'
           : (_isFrench ? 'Téléchargement…' : 'Downloading…');
 
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(25),
-        child: SizedBox(
-          height: 50,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(color: cs.primary.withValues(alpha: 0.12)),
-              FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: (progress ?? 0).clamp(0.015, 1),
-                child: ColoredBox(color: cs.primary.withValues(alpha: 0.55)),
-              ),
-              Center(
-                child: Text(
-                  label,
-                  style: GoogleFonts.inter(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: cs.onPrimary,
-                  ),
+      return Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(25),
+              child: SizedBox(
+                height: 50,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(color: cs.primary.withValues(alpha: 0.12)),
+                    FractionallySizedBox(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: (progress ?? 0).clamp(0.015, 1),
+                      child: ColoredBox(
+                        color: cs.primary.withValues(alpha: 0.55),
+                      ),
+                    ),
+                    Center(
+                      child: Text(
+                        label,
+                        style: GoogleFonts.inter(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: cs.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 50,
+            height: 50,
+            child: FilledButton(
+              onPressed: _pause,
+              style: FilledButton.styleFrom(
+                padding: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(25),
+                ),
+              ),
+              child: const Tooltip(
+                message: 'Pause',
+                child: Icon(Icons.pause_rounded, size: 22),
+              ),
+            ),
+          ),
+        ],
       );
     }
 

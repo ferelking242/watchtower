@@ -28,8 +28,8 @@ class UpdateInfoView {
   final String? releaseUrl;
   final bool updateAvailable;
 
-  /// `idle`, `checking`, `available`, `downloading`, `readyToInstall`,
-  /// `installing`, `installed`, `upToDate` or `failed`.
+  /// `idle`, `checking`, `available`, `downloading`, `paused`,
+  /// `readyToInstall`, `installing`, `installed`, `upToDate` or `failed`.
   final String phase;
 
   /// 0..1 while downloading.
@@ -40,8 +40,13 @@ class UpdateInfoView {
   /// remembered one.
   final String? filePath;
 
-  bool get isDownloading => phase == 'downloading' || phase == 'checking';
+  bool get isDownloading => phase == 'downloading';
+  bool get isChecking => phase == 'checking';
+  bool get isPaused => phase == 'paused';
   bool get isReady => phase == 'readyToInstall' || phase == 'installed';
+
+  /// A transfer is running or waiting to be resumed.
+  bool get isTransferring => isDownloading || isPaused;
 
   UpdateInfoView copyWith({
     String? currentVersion,

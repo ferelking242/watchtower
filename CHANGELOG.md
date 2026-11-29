@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-22 — Mise à jour : boutons de notification réparés, pause et reprise
+
+### Notification « Mise à jour disponible »
+- **Télécharger** et **Quoi de neuf** font de nouveau ce qu'ils annoncent. Les
+  services de notification partagent un seul canal : le dernier service
+  initialisé (maintenance de bibliothèque, indexeur local, diagnostics)
+  remplaçait le gestionnaire des autres, donc les boutons ouvraient l'app sans
+  rien faire. Un routeur commun livre maintenant chaque réponse à tous les
+  services.
+- Le bouton agit même si le `payload` de la notification est perdu : l'action
+  est reconnue à son identifiant.
+- Une page de mise à jour s'ouvre aussi quand l'app démarre à froid depuis la
+  notification (la fenêtre d'attente du navigateur passe de 3 s à 10 s).
+
+### Téléchargement
+- Nouveaux contrôles **Pause**, **Reprendre** et **Annuler** dans la
+  notification de progression et sur la page de mise à jour.
+- Un téléchargement en pause **reprend au bit près** : le fichier `.part` est
+  conservé et la requête suivante demande la plage d'octets restante au lieu de
+  tout recommencer.
+- Un échec de téléchargement ou d'installation poste une notification au lieu
+  d'échouer en silence.
+- `app_updater` passe en 3.3.0 (API `pauseDownload` / `resumeDownload` /
+  `cancelDownload`, phase `paused`).
+
 ## 2026-11-24 — Music Hub : fin du 401 et réglages de plugins reconstruits
 
 ### Music Hub

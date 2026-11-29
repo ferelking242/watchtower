@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/local_indexer/engine/pipeline/discovery_stage.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/services/notification_response_router.dart';
 
 /// Smart Library scan progress notifications.
 ///
@@ -62,11 +63,15 @@ class LocalIndexerNotificationService {
           requestSoundPermission: false,
         ),
       );
-      await _plugin.initialize(initSettings);
+      await _plugin.initialize(
+        initSettings,
+        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
+      );
       if (Platform.isAndroid) {
         final android = _plugin
             .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>();
+              AndroidFlutterLocalNotificationsPlugin
+            >();
         await android?.createNotificationChannel(
           const AndroidNotificationChannel(
             _kChannelId,
@@ -83,7 +88,8 @@ class LocalIndexerNotificationService {
       } else if (Platform.isIOS) {
         await _plugin
             .resolvePlatformSpecificImplementation<
-                IOSFlutterLocalNotificationsPlugin>()
+              IOSFlutterLocalNotificationsPlugin
+            >()
             ?.requestPermissions(alert: true, badge: false, sound: false);
       }
       _initialized = true;
@@ -296,8 +302,12 @@ class LocalIndexerNotificationService {
         enableVibration: false,
         icon: '@mipmap/launcher_icon',
       );
-      await _plugin.show(_kNotifId, title, body,
-          NotificationDetails(android: android));
+      await _plugin.show(
+        _kNotifId,
+        title,
+        body,
+        NotificationDetails(android: android),
+      );
     } catch (e) {
       AppLogger.log(
         'LocalIndexerNotificationService post failed: $e',

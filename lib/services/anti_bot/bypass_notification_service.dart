@@ -15,6 +15,7 @@ import 'package:watchtower/services/anti_bot/bypass_notification_content.dart';
 import 'package:watchtower/services/anti_bot/challenge_inbox.dart';
 import 'package:watchtower/services/anti_bot/cloudflare_challenge_bus.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/services/notification_response_router.dart';
 
 typedef CloudflareSourceResolver = Source? Function(String url);
 
@@ -46,6 +47,11 @@ class BypassNotificationService {
 
   CloudflareSourceResolver? _sourceResolver;
 
+  /// Payload of the last "Battre le challenge" notification.
+  void _handleResponse(NotificationResponse response) {
+    unawaited(openBlockedSource(response.payload ?? ''));
+  }
+
   Future<void> init({CloudflareSourceResolver? sourceResolver}) async {
     _sourceResolver ??= sourceResolver;
     if (_initialized || _unavailableInIsolate) return;
@@ -69,10 +75,9 @@ class BypassNotificationService {
 
       await _plugin.initialize(
         initSettings,
-        onDidReceiveNotificationResponse: (NotificationResponse response) {
-          unawaited(openBlockedSource(response.payload ?? ''));
-        },
+        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
       );
+      NotificationResponseRouter.register(_handleResponse);
 
       try {
         final launchDetails = await _plugin.getNotificationAppLaunchDetails();
@@ -210,10 +215,7 @@ class BypassNotificationService {
     if (source == null) {
       CloudflareChallengeBus.instance.publish(url, sourceId: sourceId);
       try {
-        context.push(
-          '/cloudflareChallenge',
-          extra: (url, sourceId),
-        );
+        context.push('/cloudflareChallenge', extra: (url, sourceId));
       } catch (error) {
         AppLogger.log(
           'Opening the challenge resolver failed: $error',

@@ -1,7 +1,9 @@
-import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
+import 'dart:io'
+    if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/services/notification_response_router.dart';
 
 /// Performant progress notifications for a diagnostic run.
 ///
@@ -11,8 +13,7 @@ import 'package:watchtower/utils/log/logger.dart';
 /// finishes with a clean summary (or dismisses on abort).
 class DiagNotificationService {
   DiagNotificationService._();
-  static final DiagNotificationService instance =
-      DiagNotificationService._();
+  static final DiagNotificationService instance = DiagNotificationService._();
 
   static const _kChannelId = 'watchtower_diagnostic';
   static const _kChannelName = 'Diagnostic des extensions';
@@ -45,20 +46,26 @@ class DiagNotificationService {
           requestSoundPermission: false,
         ),
       );
-      await _plugin.initialize(initSettings);
+      await _plugin.initialize(
+        initSettings,
+        onDidReceiveNotificationResponse: NotificationResponseRouter.handle,
+      );
       if (Platform.isAndroid) {
         await _plugin
             .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>()
-            ?.createNotificationChannel(const AndroidNotificationChannel(
-          _kChannelId,
-          _kChannelName,
-          description: _kChannelDesc,
-          importance: Importance.low,
-          playSound: false,
-          enableVibration: false,
-          showBadge: false,
-        ));
+              AndroidFlutterLocalNotificationsPlugin
+            >()
+            ?.createNotificationChannel(
+              const AndroidNotificationChannel(
+                _kChannelId,
+                _kChannelName,
+                description: _kChannelDesc,
+                importance: Importance.low,
+                playSound: false,
+                enableVibration: false,
+                showBadge: false,
+              ),
+            );
       }
       _initialized = true;
     } catch (e) {
@@ -86,8 +93,7 @@ class DiagNotificationService {
     if (!supported) return;
     if (!force) {
       final now = DateTime.now();
-      if (_lastPost != null &&
-          now.difference(_lastPost!) < _kMinInterval) {
+      if (_lastPost != null && now.difference(_lastPost!) < _kMinInterval) {
         return; // too chatty — skip; a later update will catch up
       }
       _lastPost = now;
@@ -173,10 +179,7 @@ class DiagNotificationService {
     }
   }
 
-  Future<void> showInterrupted({
-    required int done,
-    required int total,
-  }) async {
+  Future<void> showInterrupted({required int done, required int total}) async {
     await _init();
     if (!supported) return;
     _lastPost = DateTime.now();
