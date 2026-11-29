@@ -17,24 +17,26 @@ import 'package:watchtower/modules/music/provider/server/server.dart';
 import 'package:watchtower/modules/music/provider/server/sourced_track_provider.dart';
 import 'package:watchtower/modules/music/services/audio_player/audio_player.dart';
 import 'package:watchtower/modules/music/services/logger/logger.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 /// Maps the YouTube CDN `c=` client param to the matching user-agent.
 /// Sending a mismatched UA makes the CDN answer 403 on the redirected stream.
-const _kClientUas = {
-  'ANDROID': 'com.google.android.youtube/19.09.37 (Linux; U; Android 13) gzip',
-  'IOS':
-      'com.google.ios.youtube/19.09.3 (iPhone14,3; U; CPU iOS 15_6_1 like Mac OS X)',
-  'MWEB':
-      'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0 Mobile Safari/537.36',
-  'SAFARI':
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15',
-};
+final _deviceClients = [
+  YoutubeApiClient.ios,
+  YoutubeApiClient.android,
+  YoutubeApiClient.androidVr,
+  YoutubeApiClient.mweb,
+  YoutubeApiClient.safari,
+];
 
 String? _userAgentForUrl(String url) {
   try {
     final c = Uri.parse(url).queryParameters['c']?.toUpperCase();
-    if (c != null && _kClientUas.containsKey(c)) {
-      return _kClientUas[c];
+    if (c == null) return null;
+    for (final client in _deviceClients) {
+      final payload = client.payload['context']?['client'];
+      final name = (payload?['clientName'] as String?)?.toUpperCase();
+      if (name == c) return payload?['userAgent'] as String?;
     }
   } catch (_) {}
   return null;
@@ -112,6 +114,7 @@ class AudioPlayerNotifier extends Notifier<AudioPlayerState> {
         ),
       );
     } else if (tracks.isNotEmpty) {
+      await _ensurePlaybackServer();
       state = state.copyWith(
         tracks: tracks,
         currentIndex: currentIndex,

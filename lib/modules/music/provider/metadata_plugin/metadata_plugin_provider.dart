@@ -108,10 +108,6 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
     // overwrites the correct default selection.
     final plugins = await database.pluginsTable.select().get();
     var pluginState = await toStatePlugins(plugins);
-    await _removeRetiredPlugins(pluginState);
-    pluginState = await toStatePlugins(
-      await database.pluginsTable.select().get(),
-    );
     await _loadDefaultPlugins(pluginState);
 
     // Now subscribe — only future DB mutations will update state.
@@ -248,22 +244,6 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
           : a;
     } catch (_) {
       return a;
-    }
-  }
-
-  /// Slugs of plugins that used to ship in the catalogue and must not stay
-  /// installed. `youtube-music` was a duplicate of the bundled `youtube-audio`
-  /// source and published a renumbered copy of the upstream 1.0.0 plugin.
-  static const _retiredPluginSlugs = {'youtube-music', 'youtubemusic'};
-
-  Future<void> _removeRetiredPlugins(MetadataPluginState pluginState) async {
-    for (final plugin in pluginState.plugins) {
-      if (!_retiredPluginSlugs.contains(plugin.slug)) continue;
-      try {
-        await removePlugin(plugin);
-      } catch (_) {
-        // A plugin that cannot be removed must not block the bundled ones.
-      }
     }
   }
 
@@ -691,33 +671,36 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
     PluginConfiguration updatedPlugin,
   ) async {
     _assertPluginApiCompatibility(updatedPlugin);
-    if (oldPlugin.name != updatedPlugin.name ||
-        oldPlugin.author != updatedPlugin.author) {
+    if (oldPlugin.name != updatedPlugin.name) {
       throw MetadataPluginException.invalidPluginConfiguration();
     }
 
-    final existing =
+    final matches =
         await (database.pluginsTable.select()
-              ..where(
-                (tbl) =>
-                    tbl.name.equals(oldPlugin.name) &
-                    tbl.author.equals(oldPlugin.author),
-              )
-              ..limit(1))
+              ..where((tbl) => tbl.name.equals(oldPlugin.name)))
             .get();
-    if (existing.isEmpty) {
+    if (matches.isEmpty) {
       await addPlugin(updatedPlugin);
       return;
     }
 
-    final oldRecord = existing.first;
-    await (database.pluginsTable.update()..where(
-          (tbl) =>
-              tbl.name.equals(oldPlugin.name) &
-              tbl.author.equals(oldPlugin.author),
-        ))
+    // Match the exact installed row when the author still agrees, but allow an
+    // update to rename the author: the old YouTube Music build was published
+    // under a different author and must still be replaceable.
+    final oldRecord =
+        matches.firstWhereOrNull(
+          (record) => record.author == oldPlugin.author,
+        ) ??
+        matches.first;
+    await (database.pluginsTable.update()
+          ..where(
+            (tbl) =>
+                tbl.name.equals(oldRecord.name) &
+                tbl.author.equals(oldRecord.author),
+          ))
         .write(
           PluginsTableCompanion(
+            author: Value(updatedPlugin.author),
             description: Value(updatedPlugin.description),
             version: Value(updatedPlugin.version),
             entryPoint: Value(updatedPlugin.entryPoint),

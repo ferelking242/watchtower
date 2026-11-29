@@ -27,6 +27,7 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 final _deviceClients = Set.unmodifiable({
   YoutubeApiClient.ios,
   YoutubeApiClient.android,
+  YoutubeApiClient.androidVr,
   YoutubeApiClient.mweb,
   YoutubeApiClient.safari,
 });
@@ -371,6 +372,11 @@ class ServerPlaybackRoutes {
         );
 
     dio_lib.Response<ResponseBody> res;
+    AppLogger.log.i(
+      'Proxy request for ${track.query.name}\n'
+      'Range: $requestedRange -> $range\n'
+      'URL: $url',
+    );
     try {
       res = await dio.get<ResponseBody>(url, options: options(url));
     } catch (e, stack) {
