@@ -33,22 +33,15 @@ final _deviceClients = Set.unmodifiable({
 });
 
 /// libmpv/FFmpeg opens HTTP streams with an open-ended range (`bytes=0-`).
-/// googlevideo rejects that on some client URLs (notably ANDROID_VR and MWEB)
-/// with 403, which surfaces as the unhelpful `Failed to open http://127.0.0.1`.
-/// Relaying the request through Dart lets us turn it into a bounded range the
-/// CDN accepts; mpv then asks for the next chunk on its own.
-const int _kRangeChunkSize = 1024 * 1024;
-
+/// Some googlevideo URLs answer a second bounded range with 403, which left
+/// mpv with a 1 MiB partial file. Relay the whole file in one request so the
+/// CDN signs and serves it from offset 0; explicit ranges are passed through.
 @visibleForTesting
 String boundedRange(String? range) {
   final raw = range?.trim();
   final match = RegExp(r'^bytes=(\d+)-(\d*)$').firstMatch(raw ?? '');
-  if (match == null) return 'bytes=0-${_kRangeChunkSize - 1}';
-
-  final start = int.parse(match.group(1)!);
-  final end = match.group(2)!;
-  if (end.isNotEmpty) return raw!;
-  return 'bytes=$start-${start + _kRangeChunkSize - 1}';
+  if (match == null) return 'bytes=0-';
+  return raw!;
 }
 
 /// Hop-by-hop headers that must not be forwarded from Dio to shelf.
@@ -377,10 +370,11 @@ class ServerPlaybackRoutes {
 
   /// Relays the CDN body through the local server.
   ///
-  /// libmpv opens every stream with `Range: bytes=0-`; some googlevideo
-  /// clients answer that (and a request with no range) with 403. We rewrite
-  /// the range to a bounded chunk and let mpv request the next one. This also
-  /// keeps libmpv on plain HTTP to loopback, away from its bundled TLS stack.
+  /// libmpv opens every stream with `Range: bytes=0-`; we forward that as-is
+  /// so the CDN serves the whole file in one response. Chunking it made the
+  /// second range 403 on some googlevideo URLs and left mpv with a partial
+  /// file. This also keeps libmpv on plain HTTP to loopback, away from its
+  /// bundled TLS stack.
   Future<Response> proxyTrack(Request request, SourcedTrack track) async {
     String url = track.url ??
         await ref
