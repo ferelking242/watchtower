@@ -187,7 +187,6 @@ import 'dart:isolate';
         requireWatchPage: false,
         ytClients: [
           YoutubeApiClient.ios,
-          YoutubeApiClient.androidVr,
           YoutubeApiClient.androidSdkless,
           YoutubeApiClient.android,
         ],
