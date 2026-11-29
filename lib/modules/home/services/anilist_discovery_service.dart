@@ -1155,8 +1155,39 @@ import 'package:watchtower/modules/home/services/anilist_home_cache.dart';
     }
   }
 
+  /// Loads the hub without leaving the skeleton up for the whole fetch.
+  ///
+  /// The request can take 30 s, and on a throttled radio it often does. The
+  /// last good payload is therefore shown after a short grace period while the
+  /// fetch keeps running, so the next visit is fresh. Without this the hub sat
+  /// on its skeleton until the network answered, which reads exactly like a
+  /// frozen app.
+  Future<AnilistHome> _loadAnilistHome() async {
+    final cached = await AnilistHomeCache.instance.read();
+    if (cached == null) return _fetchAnilistHome();
+
+    final fetch = _fetchAnilistHome();
+    final settle = Completer<AnilistHome>();
+    final grace = Timer(const Duration(milliseconds: 900), () {
+      if (!settle.isCompleted) settle.complete(cached);
+    });
+    fetch.then(
+      (home) {
+        if (!settle.isCompleted) settle.complete(home);
+      },
+      onError: (Object _) {
+        if (!settle.isCompleted) settle.complete(cached);
+      },
+    );
+    try {
+      return await settle.future;
+    } finally {
+      grace.cancel();
+    }
+  }
+
   final anilistHomeProvider =
-      FutureProvider.autoDispose<AnilistHome>((_) => _fetchAnilistHome());
+      FutureProvider.autoDispose<AnilistHome>((_) => _loadAnilistHome());
   // ─────────────────────────────────────────────────────────────────────────────
   // Detail query (expanded: staff, VA, reviews, full stats)
   // ─────────────────────────────────────────────────────────────────────────────

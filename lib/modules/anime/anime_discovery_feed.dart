@@ -884,11 +884,14 @@ class AnimeDiscoveryLoadingScreen extends StatelessWidget {
         .clamp(150.0, 220.0)
         .toDouble();
 
-    return CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: ClampingScrollPhysics(),
-      ),
-      slivers: [
+    // One shimmer for the whole skeleton: this screen nests about a hundred
+    // placeholders, and one animation each froze the UI thread.
+    return AppShimmerScope(
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: ClampingScrollPhysics(),
+        ),
+        slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.symmetric(
@@ -997,8 +1000,9 @@ class AnimeDiscoveryLoadingScreen extends StatelessWidget {
             child: _loadingCatalogueGrid(context),
           ),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: 120)),
-      ],
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
+        ],
+      ),
     );
   }
 

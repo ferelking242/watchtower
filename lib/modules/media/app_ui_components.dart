@@ -136,6 +136,54 @@ class AppLoadingColors {
       Theme.of(context).brightness == Brightness.dark ? dark : light;
 }
 
+/// Makes every loading placeholder below it share a single shimmer animation.
+///
+/// `Shimmer.fromColors` builds an AnimationController and a ShaderMask per
+/// call, and the hub skeletons nest well over a hundred placeholders. Each
+/// frame therefore rasterised a hundred masks on the UI thread, which is
+/// enough to freeze the screen on a warm phone. Inside this scope the
+/// placeholders only draw their static blocks and one mask animates the whole
+/// skeleton.
+class AppShimmerScope extends StatelessWidget {
+  const AppShimmerScope({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppLoadingColors.of(context);
+    final animates = !(MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+    if (!animates) return _ShimmerScopeMarker(child: child);
+    return Shimmer.fromColors(
+      baseColor: colors.shimmerBase,
+      highlightColor: colors.shimmerHighlight,
+      child: _ShimmerScopeMarker(child: child),
+    );
+  }
+}
+
+class _ShimmerScopeMarker extends InheritedWidget {
+  const _ShimmerScopeMarker({required this.child}) : super(child: child);
+
+  final Widget child;
+
+  @override
+  bool updateShouldNotify(_ShimmerScopeMarker oldWidget) => false;
+}
+
+bool _shimmeredByAncestor(BuildContext context) =>
+    context.dependOnInheritedWidgetOfExactType<_ShimmerScopeMarker>() != null;
+
+/// Wraps a static skeleton in a shimmer, unless an ancestor already does.
+Widget _shimmered(BuildContext context, AppLoadingColors colors, Widget child) {
+  if (_shimmeredByAncestor(context)) return child;
+  return Shimmer.fromColors(
+    baseColor: colors.shimmerBase,
+    highlightColor: colors.shimmerHighlight,
+    child: child,
+  );
+}
+
 /// Shared swipe-and-crossfade carousel behavior.
 class AppCrossfadeCarousel extends StatefulWidget {
   const AppCrossfadeCarousel({
@@ -781,10 +829,10 @@ class AppHeroShimmer extends StatelessWidget {
     final colors = AppLoadingColors.of(context);
     return SizedBox(
       height: height,
-      child: Shimmer.fromColors(
-        baseColor: colors.shimmerBase,
-        highlightColor: colors.shimmerHighlight,
-        child: Stack(
+      child: _shimmered(
+        context,
+        colors,
+        Stack(
           fit: StackFit.expand,
           children: [
             ColoredBox(color: colors.shimmerBase),
@@ -880,10 +928,10 @@ class AppMediaRowShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
     final cardWidth = itemWidth ?? AppUI.horizontalCardWidth(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: ListView.separated(
+    return _shimmered(
+      context,
+      colors,
+      ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
         itemCount: 8,
@@ -891,9 +939,12 @@ class AppMediaRowShimmer extends StatelessWidget {
         itemBuilder: (_, _) => SizedBox(
           width: cardWidth,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AspectRatio(
-                aspectRatio: 2 / 3,
+              // Expanded, not AspectRatio: the row height is fixed, so a 2:3
+              // poster wider than that height overflowed the column by a
+              // hundred pixels and painted over the next section.
+              Expanded(
                 child: _ShimmerBlock(
                   width: cardWidth,
                   height: double.infinity,
@@ -928,10 +979,10 @@ class AppMediaGridShimmer extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
     final columns = AppUI.mediaGridColumns(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: GridView.builder(
+    return _shimmered(
+      context,
+      colors,
+      GridView.builder(
         padding: EdgeInsets.fromLTRB(
           AppUI.pagePadding(context),
           12,
@@ -1027,10 +1078,10 @@ class AppGenreTileShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: ClipRRect(
+    return _shimmered(
+      context,
+      colors,
+      ClipRRect(
         borderRadius: BorderRadius.circular(17),
         child: Stack(
           fit: StackFit.expand,
@@ -1099,10 +1150,10 @@ class AppStreamingServiceTileShimmer extends StatelessWidget {
     final colors = AppLoadingColors.of(context);
     return SizedBox(
       width: 96,
-      child: Shimmer.fromColors(
-        baseColor: colors.shimmerBase,
-        highlightColor: colors.shimmerHighlight,
-        child: Column(
+      child: _shimmered(
+        context,
+        colors,
+        Column(
           children: [
             _ShimmerBlock(
               width: 88,
@@ -1137,10 +1188,10 @@ class AppLandscapeRowShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: ListView.separated(
+    return _shimmered(
+      context,
+      colors,
+      ListView.separated(
         padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
         physics: const BouncingScrollPhysics(),
         scrollDirection: Axis.horizontal,
@@ -1173,10 +1224,10 @@ class AppRankedRowShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: ListView.separated(
+    return _shimmered(
+      context,
+      colors,
+      ListView.separated(
         padding: EdgeInsets.symmetric(horizontal: AppUI.pagePadding(context)),
         physics: const BouncingScrollPhysics(),
         scrollDirection: Axis.horizontal,
@@ -1238,10 +1289,10 @@ class AppBannerRowShimmer extends StatelessWidget {
           ),
           child: AspectRatio(
             aspectRatio: 2.05,
-            child: Shimmer.fromColors(
-              baseColor: colors.shimmerBase,
-              highlightColor: colors.shimmerHighlight,
-              child: Stack(
+            child: _shimmered(
+              context,
+              colors,
+              Stack(
                 fit: StackFit.expand,
                 children: [
                   _ShimmerBlock(
@@ -1370,7 +1421,8 @@ class MediaHomeLoading extends StatelessWidget {
     final title = isSeries ? 'Series' : 'Movies';
     return RefreshIndicator(
       onRefresh: onRefresh ?? () async {},
-      child: SingleChildScrollView(
+      child: AppShimmerScope(
+        child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
@@ -1421,10 +1473,11 @@ class MediaHomeLoading extends StatelessWidget {
               AppSectionHeader(title: context.l10n.media_watch_tonight),
               const AppBannerRowShimmer(),
             ],
-            AppGenreGridShimmer(isTv: isSeries),
-            if (!isSeries) const AppStreamingServicesShimmer(),
-            const SizedBox(height: 112),
-          ],
+              AppGenreGridShimmer(isTv: isSeries),
+              if (!isSeries) const AppStreamingServicesShimmer(),
+              const SizedBox(height: 112),
+            ],
+          ),
         ),
       ),
     );
@@ -1500,10 +1553,10 @@ class AppShimmerBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AppLoadingColors.of(context);
-    return Shimmer.fromColors(
-      baseColor: colors.shimmerBase,
-      highlightColor: colors.shimmerHighlight,
-      child: DecoratedBox(
+    return _shimmered(
+      context,
+      colors,
+      DecoratedBox(
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(radius),

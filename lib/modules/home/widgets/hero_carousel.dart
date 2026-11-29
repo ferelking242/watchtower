@@ -36,7 +36,7 @@ class HeroCarousel extends ConsumerStatefulWidget {
 
 class _HeroCarouselState extends ConsumerState<HeroCarousel> {
   int _page = 0;
-  bool _warmed = false;
+  int _warmedUntil = -1;
 
   @override
   void initState() {
@@ -50,21 +50,29 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel> {
     if (!identical(oldWidget.items, widget.items)) _warmImages();
   }
 
-  /// Decode every poster/banner up front so a card never shows a bare colour
-  /// block while its artwork downloads. Runs after the first frame so the
-  /// carousel itself paints instantly, then the images snap in from cache.
+  /// Decodes the banners the carousel can show next, after the first frame so
+  /// the carousel itself paints instantly.
+  ///
+  /// Only two ahead: this used to warm every item at once, which on the anime
+  /// hub meant fifteen full-size banners decoded in a single burst. On a phone
+  /// already under memory pressure that is hundreds of megabytes of bitmaps,
+  /// and it is what drove the device into kswapd while the hub opened.
   void _warmImages() {
-    if (_warmed) return;
-    _warmed = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      for (final m in widget.items) {
-        final url = m.bannerImage ?? m.bestCover;
-        if (url == null || url.isEmpty) continue;
-        precacheImage(ExtendedNetworkImageProvider(url, cache: true), context)
-            .catchError((_) {});
-      }
+      _warmUpTo(2);
     });
+  }
+
+  void _warmUpTo(int lastIndex) {
+    final end = lastIndex.clamp(0, widget.items.length - 1);
+    for (var i = _warmedUntil + 1; i <= end; i++) {
+      final url = widget.items[i].bannerImage ?? widget.items[i].bestCover;
+      if (url == null || url.isEmpty) continue;
+      precacheImage(ExtendedNetworkImageProvider(url, cache: true), context)
+          .catchError((_) {});
+    }
+    if (end > _warmedUntil) _warmedUntil = end;
   }
 
   @override
@@ -96,6 +104,7 @@ class _HeroCarouselState extends ConsumerState<HeroCarousel> {
             showDots: false,
             onItemTap: (index) => widget.onItemTap(widget.items[index]),
             onPageChanged: (index) {
+              _warmUpTo(index + 2);
               if (_page != index) setState(() => _page = index);
             },
             itemBuilder: (ctx, i) {
