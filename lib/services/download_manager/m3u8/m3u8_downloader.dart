@@ -21,6 +21,7 @@ import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:path/path.dart' as path;
 import 'package:convert/convert.dart';
+import 'package:http/http.dart' as http;
 
 typedef TsMergeRunner =
     Future<void> Function(String outputFile, List<String> segmentPaths);
@@ -53,6 +54,20 @@ class M3u8Downloader {
       tlsSettings: TlsSettings(verifyCertificates: true),
     ),
   );
+
+  /// Client used for Surrit (MissAV) media.
+  ///
+  /// That CDN refuses the Rust client on its TLS fingerprint — with the correct
+  /// referer and even after a browser session has cleared the site — while the
+  /// same request from Dart's `HttpClient` is served. Playlists and segments
+  /// therefore go through the Dart transport; every other host keeps the pooled
+  /// Rust client it was tuned for.
+  static final _dartHttpClient = MClient.httpClient(
+    reqcopyWith: const {'useDartHttpClient': true},
+  );
+
+  http.Client _clientFor(String url) =>
+      BrowserFetchService.isMissAvMediaUrl(url) ? _dartHttpClient : httpClient;
 
   M3u8Downloader({
     required this.m3u8Url,
@@ -574,7 +589,7 @@ class M3u8Downloader {
       if (viaBrowser != null) return viaBrowser;
     }
 
-    final response = await httpClient.get(
+    final response = await _clientFor(url).get(
       Uri.parse(url),
       headers: effectiveHeaders,
     );
@@ -587,7 +602,7 @@ class M3u8Downloader {
       // Wait briefly and retry with cookies refreshed
       await Future.delayed(const Duration(seconds: 1));
       final retryHeaders = _buildEffectiveHeaders(urlOverride: url);
-      final retryResponse = await httpClient.get(
+      final retryResponse = await _clientFor(url).get(
         Uri.parse(url),
         headers: retryHeaders,
       );

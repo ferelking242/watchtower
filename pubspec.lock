@@ -1058,8 +1058,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "0028403"
-      resolved-ref: "00284030e133493d82c5ee663c505509d4d6bdac"
+      ref: a01099d
+      resolved-ref: a01099d7bb0a619c81ec5ac060b99b69e13842a3
       url: "https://github.com/ferelking242/quickjsR.git"
     source: git
     version: "0.0.1"

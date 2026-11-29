@@ -949,6 +949,12 @@ void _workerEntryPoint(_WorkerInit init) async {
       tlsSettings: TlsSettings(verifyCertificates: true),
     ),
   );
+  // Surrit (MissAV) segments are refused by the Rust client's TLS fingerprint
+  // and served to Dart's `HttpClient`. Selecting per segment keeps the pooled
+  // Rust client for every other host.
+  final dartHttpClient = MClient.httpClient(
+    reqcopyWith: const {'useDartHttpClient': true},
+  );
 
   // Create the receive ports for this worker: one for tasks, one for
   // cancel messages. The cancel port uses listen() so it processes
@@ -989,6 +995,7 @@ void _workerEntryPoint(_WorkerInit init) async {
             message.params as M3u8DownloadParams,
             message.replyPort,
             httpClient,
+            dartHttpClient,
           );
         }
       } catch (e) {
@@ -2179,6 +2186,7 @@ Future<void> _processM3u8Download(
   M3u8DownloadParams params,
   SendPort replyPort,
   Client client,
+  Client dartClient,
 ) async {
   int completed = params.initialCompletedSegments;
   final total = params.totalSegments > 0
@@ -2249,11 +2257,15 @@ Future<void> _processM3u8Download(
 
       final segment = params.segments[i];
       final capturedSlotIdx = slotIdx;
+      // Picks the transport per segment: Surrit only serves the Dart client.
+      final segmentClient = BrowserFetchService.isMissAvMediaUrl(segment.url)
+          ? dartClient
+          : client;
       slots[slotIdx] =
           _downloadSegment(
                 segment,
                 params,
-                client,
+                segmentClient,
                 throttle: throttle,
                 onChunk: (bytes) {
                   slotBytes[capturedSlotIdx] += bytes;
@@ -2470,7 +2482,12 @@ Future<void> _downloadSegment(
         final refused = response.statusCode == 403 ||
             response.statusCode == 429 ||
             response.statusCode >= 500;
-        if (refused && !browserTried) {
+        // A Surrit refusal is a verdict on the transport, not a challenge to
+        // solve: the browser session has no clearance to offer and would just
+        // replay the same 403. The Dart client above already carries the fix.
+        if (refused &&
+            !browserTried &&
+            !BrowserFetchService.isMissAvMediaUrl(ts.url)) {
           browserTried = true;
           if (await _segmentViaBrowser(ts, params, partFile, onChunk)) {
             await partFile.rename(file.path);

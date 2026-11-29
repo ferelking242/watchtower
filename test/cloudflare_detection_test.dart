@@ -446,6 +446,19 @@ void main() {
       expect(isCloudflareError('invalid OAuth code_challenge'), isFalse);
     });
 
+    test('a Surrit refusal is not a challenge the browser can clear', () {
+      // MissAV playback fails with a plain media error when the CDN refuses the
+      // client. Raising "Battre le challenge" there opened a WebView on a
+      // healthy page that could change nothing, which is exactly the dead
+      // button users reported. Only real interstitial markers may open it.
+      const surritError =
+          'Failed to open https://surrit.com/96d8d22e/playlist.m3u8 '
+          '(HTTP 403): Failed to open segment';
+      expect(isCloudflareError(surritError), isFalse);
+      expect(isCloudflareError('HTTP 403'), isFalse);
+      expect(isCloudflareError(null), isFalse);
+    });
+
     test('real Cloudflare markers are detected', () {
       expect(assessErrorMessage('Just a moment...').challenge, isTrue);
       expect(assessErrorMessage('Failed to bypass Cloudflare').blocked, isTrue);

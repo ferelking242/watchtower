@@ -275,6 +275,9 @@ class MClient {
     final interceptors = <InterceptorContract>[
       if (kIsWeb) WebProxyInterceptor(),
       if (!kIsWeb) OfflineInterceptor(),
+      // Runs before the cookie manager so the CDN sees a MissAV referer even
+      // when the extension's own header map carried a surrit.com one.
+      MissAvMediaRefererInterceptor(),
       MCookieManager(
         reqcopyWith,
         sourceId: extensionSourceId ?? source?.id,

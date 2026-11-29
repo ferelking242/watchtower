@@ -124,6 +124,26 @@ class BrowserFetchService {
     return 'https://missav.ws/';
   }
 
+  /// Returns [headers] with a `Referer` the Surrit CDN accepts, or [headers]
+  /// unchanged when the request is not a MissAV media one.
+  ///
+  /// Transport-level companion to [missAvMediaReferrer] for the code paths that
+  /// build their own client and therefore never run the interceptor chain
+  /// (the HLS probe, the player's segment prefetch, the download engines).
+  /// [headers] is not mutated: the returned map is a copy.
+  static Map<String, String> applyMissAvMediaReferer(
+    String url,
+    Map<String, String>? headers,
+  ) {
+    if (!isMissAvMediaUrl(url)) return headers ?? const {};
+    final referer = missAvMediaReferrer(url, headers);
+    if (referer == null) return headers ?? const {};
+    final result = Map<String, String>.from(headers ?? const {});
+    result.removeWhere((key, _) => key.toLowerCase() == 'referer');
+    result['Referer'] = referer;
+    return result;
+  }
+
   static bool _isSurritHost(String host) {
     final normalized = host.toLowerCase();
     return normalized == 'surrit.com' || normalized.endsWith('.surrit.com');

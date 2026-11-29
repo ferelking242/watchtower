@@ -36,7 +36,7 @@ import 'package:watchtower/services/get_video_list.dart';
 import 'package:watchtower/services/anti_bot/browser_fetch.dart';
 import 'package:watchtower/services/anti_bot/cloudflare_challenge_bus.dart';
 import 'package:watchtower/services/anti_bot/anti_bot_detection.dart'
-    show isRawMediaUrl;
+    show isCloudflareError, isRawMediaUrl;
 import 'package:watchtower/services/http/persisted_request_metadata.dart'
     show safeUrlOriginForLog;
 import 'package:watchtower/services/hls_adaptive_quality.dart';
@@ -1714,7 +1714,7 @@ class WatchInlinePlayer {
       // with no way forward — the inline panel only ever opened for page
       // requests. Surface the challenge here instead, on the exact stream that
       // failed, so the bypass panel is reachable from the player box.
-      _publishMediaChallenge(videos);
+      _publishMediaChallenge(videos, error: _lastError);
       _notifyLoadFailed();
     } catch (e, st) {
       loadFailed = true;
@@ -1735,25 +1735,30 @@ class WatchInlinePlayer {
   }
 
   /// Raises the inline bypass panel when the failed stream came from an
-  /// anti-bot CDN.
+  /// anti-bot CDN that a browser session can actually clear.
   ///
   /// Only the *page* a user browses is worth replaying in a WebView; a refused
   /// playlist is not, which is why the HTTP layer stays silent on media URLs.
-  /// But "silent" left a dead end on the one case this app cannot play around:
-  /// the CDN refuses the native client and the user has no way to open the
-  /// panel from the player. The page that hosts the stream is what the panel
-  /// loads — the MissAV detail page carried by the entry's Referer — so the
-  /// clearance cookie lands in the session mpv then reuses.
+  /// But "silent" left a dead end when a CDN challenges the app and the user
+  /// has no way to open the panel from the player. The page that hosts the
+  /// stream is what the panel loads — the detail page carried by the entry's
+  /// Referer — so the clearance cookie lands in the session the player reuses.
+  ///
+  /// MissAV's Surrit CDN is deliberately excluded: it refuses the app's TLS
+  /// fingerprint rather than challenging the user, so the panel would load a
+  /// perfectly healthy page and change nothing. A "Battre le challenge" button
+  /// that cannot beat anything is worse than no button, so that case is fixed
+  /// on the transport instead (the media requests use the Dart client).
   ///
   /// No `sourceId` is published: the chapter row carries none, and the detail
   /// screen treats a null id as "show it anyway", which is what we want here.
-  void _publishMediaChallenge(List<wt.Video> videos) {
+  void _publishMediaChallenge(List<wt.Video> videos, {String? error}) {
     if (_isDisposed) return;
+    if (!isCloudflareError(error)) return;
     for (final video in videos) {
       final url = video.url;
-      if (!BrowserFetchService.isMissAvMediaUrl(url) && !isRawMediaUrl(url)) {
-        continue;
-      }
+      if (BrowserFetchService.isMissAvMediaUrl(url)) continue;
+      if (!isRawMediaUrl(url)) continue;
       final page =
           BrowserFetchService.missAvMediaReferrer(url, video.headers) ??
           _activeChapter?.url ??

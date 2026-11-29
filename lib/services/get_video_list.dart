@@ -417,9 +417,11 @@ Future<String?> _fetchHlsPlaylist(String url, List<Video> videos) async {
   try {
     cli = HttpClient()..connectionTimeout = const Duration(seconds: 2);
     final req = await cli.getUrl(Uri.parse(url));
-    headers?.forEach((key, value) {
-      if (value.isNotEmpty) req.headers.set(key, value);
-    });
+    BrowserFetchService.applyMissAvMediaReferer(url, headers).forEach(
+      (key, value) {
+        if (value.isNotEmpty) req.headers.set(key, value);
+      },
+    );
     req.headers.set('Accept', '*/*');
     final resp = await req.close().timeout(const Duration(seconds: 2));
     if (resp.statusCode != 200) {
