@@ -115,6 +115,8 @@ jobs:
 
       - name: Run the UI tour
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
         with:
           api-level: 34
           target: google_apis
@@ -122,45 +124,9 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -u
-            fail=0
-
-            for key in window_animation_scale transition_animation_scale animator_duration_scale; do
-              adb shell settings put global "$key" 0
-            done
-
-            run_pass() {
-              tier="$1"; size="$2"; density="$3"; skip="$4"; onboarding_only="$5"
-              if [ "$size" = "reset" ]; then
-                adb shell wm size reset
-                adb shell wm density reset
-              else
-                adb shell wm size "$size"
-                adb shell wm density "$density"
-              fi
-              sleep 3
-              echo "::group::capture $tier ($(adb shell wm size))"
-              WT_SHOT_DIR="screenshots/$tier" flutter drive \
-                --driver=test_driver/screenshots.dart \
-                --target=integration_test/ui_tour_test.dart \
-                -d emulator-5554 \
-                --dart-define=WT_PROFILE="$tier" \
-                --dart-define=WT_SKIP_ONBOARDING="$skip" \
-                --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
-                --dart-define=TMDB_READ_TOKEN="${{ secrets.TMDB_READ_TOKEN }}" \
-                || fail=1
-              echo "::endgroup::"
-            }
-
-            # First launch has no onboarding marker: capture the showcase, then
-            # the tour writes the marker and the three layout passes run.
-            run_pass onboarding reset reset false true
-            run_pass phone reset reset true false
-            run_pass desktop 1440x900 160 true false
-            run_pass tv 1920x1080 160 true false
-
-            exit "$fail"
+          # The action runs each line of `script` as its own `sh -c`, so the
+          # multi-pass loop lives in a script file instead of inline YAML.
+          script: bash tool/ui_screenshots.sh
 
       - name: Build the HTML gallery
         if: always()

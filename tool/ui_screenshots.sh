@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Captures the app on the emulator started by .github/workflows/ui-screenshots.yml.
+#
+# The app chooses its layout from the available width in dp (AppUI.device), so a
+# single emulator covers every tier: resizing the display between passes is what
+# produces the phone / desktop / TV renders.
+#
+# Run locally against a booted emulator or a USB device:
+#   bash tool/ui_screenshots.sh
+set -u
+cd "$(dirname "$0")/.."
+
+fail=0
+shot_dir_root="${WT_SHOT_ROOT:-screenshots}"
+
+for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+  adb shell settings put global "$key" 0 >/dev/null 2>&1
+done
+
+# run_pass <tier> <wm-size|reset> <density|reset> <skip-onboarding> <onboarding-only>
+run_pass() {
+  tier="$1"
+  size="$2"
+  density="$3"
+  skip="$4"
+  onboarding_only="$5"
+
+  if [ "$size" = "reset" ]; then
+    adb shell wm size reset >/dev/null 2>&1
+    adb shell wm density reset >/dev/null 2>&1
+  else
+    adb shell wm size "$size" >/dev/null 2>&1
+    adb shell wm density "$density" >/dev/null 2>&1
+  fi
+  sleep 3
+  echo "::group::capture $tier — $(adb shell wm size | tr -d '\r') @ $(adb shell wm density | tr -d '\r')"
+
+  WT_SHOT_DIR="$shot_dir_root/$tier" flutter drive \
+    --driver=test_driver/screenshots.dart \
+    --target=integration_test/ui_tour_test.dart \
+    -d emulator-5554 \
+    --dart-define=WT_PROFILE="$tier" \
+    --dart-define=WT_SKIP_ONBOARDING="$skip" \
+    --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
+    --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" || fail=1
+
+  echo "::endgroup::"
+}
+
+# First launch has no onboarding marker: capture the showcase. The tour then
+# writes the marker, so the three layout passes open straight on the shell.
+run_pass onboarding reset reset false true
+run_pass phone reset reset true false
+run_pass desktop 1440x900 160 true false
+run_pass tv 1920x1080 160 true false
+
+exit "$fail"
