@@ -58,9 +58,8 @@ class IndexerEngine {
   // Statistiques courantes
   IndexerStatus _lastStatus = const IndexerStatus.idle();
 
-  IndexerEngine({required Isar isar, required LocalSearchEngine searchEngine})
+  IndexerEngine({required Isar isar, required this.searchEngine})
       : _isar = isar,
-        searchEngine = searchEngine,
         _cache = FileCache(isar);
 
   // ── Initialisation ──────────────────────────────────────────────────────────
@@ -128,6 +127,11 @@ class IndexerEngine {
 
     try {
       _writer.startAutoFlush();
+      // A database written by an older build can contain rows whose paths
+      // differ only by case. Isar's unique indexes reject the next upsert, so
+      // clean those rows once before the first batch reaches the writer.
+      await _cache.ensureLoaded();
+      await _repairDuplicateIndexedItems();
 
       // ── 1. Découverte ──────────────────────────────────────────────────────
       // On Android, MediaStore est la source de vérité : le système a déjà
@@ -315,6 +319,36 @@ class IndexerEngine {
   IndexerStatus get currentStatus => _lastStatus;
 
   // ── Internals ───────────────────────────────────────────────────────────────
+
+  Future<void> _repairDuplicateIndexedItems() async {
+    final items = await _isar.localIndexedItems.where().findAll();
+    final unique = <String, LocalIndexedItem>{};
+    final duplicateIds = <int>[];
+    for (final item in items) {
+      final key = item.filePath.toLowerCase();
+      final existing = unique[key];
+      if (existing == null) {
+        unique[key] = item;
+        continue;
+      }
+      final itemTime = item.updatedAt ?? item.indexedAt;
+      final existingTime = existing.updatedAt ?? existing.indexedAt;
+      if (itemTime > existingTime ||
+          (itemTime == existingTime && item.id > existing.id)) {
+        duplicateIds.add(existing.id);
+        unique[key] = item;
+      } else {
+        duplicateIds.add(item.id);
+      }
+    }
+    if (duplicateIds.isEmpty) return;
+    await _isar.writeTxn(
+      () => _isar.localIndexedItems.deleteAll(duplicateIds),
+    );
+    for (final id in duplicateIds) {
+      searchEngine.remove(id);
+    }
+  }
 
   Future<void> _loadExistingIndex() async {
     // Charger par pages pour éviter de tout charger en RAM d'un coup

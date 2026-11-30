@@ -167,9 +167,35 @@ class IsarWriterStage {
     // being faster on a big batch, it keeps a database migrated from an older
     // schema from failing mid-scan with `Index not found`.
     await _cache.ensureLoaded();
-    final persistedItems = await _isar.localIndexedItems.where().findAll();
+    var persistedItems = await _isar.localIndexedItems.where().findAll();
+    final uniquePersisted = <String, LocalIndexedItem>{};
+    final duplicateItemIds = <int>[];
+    for (final item in persistedItems) {
+      final key = _pathKey(item.filePath);
+      final existing = uniquePersisted[key];
+      if (existing == null) {
+        uniquePersisted[key] = item;
+        continue;
+      }
+      if (_preferItem(item, existing)) {
+        duplicateItemIds.add(existing.id);
+        uniquePersisted[key] = item;
+      } else {
+        duplicateItemIds.add(item.id);
+      }
+    }
+    if (duplicateItemIds.isNotEmpty) {
+      await _isar.writeTxn(
+        () => _isar.localIndexedItems.deleteAll(duplicateItemIds),
+      );
+      for (final id in duplicateItemIds) {
+        _searchEngine.remove(id);
+      }
+      persistedItems = uniquePersisted.values.toList();
+    }
     final existingByPath = {
-      for (final item in persistedItems) _pathKey(item.filePath): item,
+      for (final item in uniquePersisted.values)
+        _pathKey(item.filePath): item,
     };
     final existingCache = <int, LocalFileCache?>{};
     for (var i = 0; i < cacheEntries.length; i++) {
@@ -177,54 +203,76 @@ class IsarWriterStage {
     }
 
     // ── Écriture Isar en une seule transaction ─────────────────────────────
-    await _isar.writeTxn(() async {
-      // Preserve the stable local identity when a file is modified.  An
-      // auto-increment object with a unique filePath would otherwise create a
-      // second logical entry or fail on the unique index.
-      for (var i = 0; i < newItems.length; i++) {
-        final existing = existingByPath[_pathKey(newItems[i].filePath)];
-        if (existing != null) {
-          newItems[i].id = existing.id;
-          newItems[i].duplicateIds = List<int>.from(existing.duplicateIds);
-          if (existing.userLocked) {
-            // The user corrected this entry by hand; keep their title, kind and
-            // music tags instead of overwriting them with the raw analysis.
-            newItems[i]
-              ..title = existing.title
-              ..canonicalKey = existing.canonicalKey
-              ..kind = existing.kind
-              ..season = existing.season
-              ..episode = existing.episode
-              ..chapter = existing.chapter
-              ..volume = existing.volume
-              ..part = existing.part
-              ..artist = existing.artist
-              ..album = existing.album
-              ..userLocked = true;
+    Future<void> writeBatch({required bool reuseExistingIds}) {
+      return _isar.writeTxn(() async {
+        // Preserve the stable local identity when a file is modified.  An
+        // auto-increment object with a unique filePath would otherwise create a
+        // second logical entry or fail on the unique index.
+        for (var i = 0; i < newItems.length; i++) {
+          if (reuseExistingIds) {
+            final existing = existingByPath[_pathKey(newItems[i].filePath)];
+            if (existing != null) {
+              newItems[i].id = existing.id;
+              newItems[i].duplicateIds = List<int>.from(existing.duplicateIds);
+              if (existing.userLocked) {
+                // The user corrected this entry by hand; keep their title, kind
+                // and music tags instead of overwriting them with the raw
+                // analysis.
+                newItems[i]
+                  ..title = existing.title
+                  ..canonicalKey = existing.canonicalKey
+                  ..kind = existing.kind
+                  ..season = existing.season
+                  ..episode = existing.episode
+                  ..chapter = existing.chapter
+                  ..volume = existing.volume
+                  ..part = existing.part
+                  ..artist = existing.artist
+                  ..album = existing.album
+                  ..userLocked = true;
+              }
+            }
+            final cacheRow = existingCache[i];
+            if (cacheRow != null) {
+              cacheEntries[i].id = cacheRow.id;
+              cacheEntries[i].scanCount = cacheRow.scanCount + 1;
+            }
           }
         }
-        final cacheRow = existingCache[i];
-        if (cacheRow != null) {
-          cacheEntries[i].id = cacheRow.id;
-          cacheEntries[i].scanCount = cacheRow.scanCount + 1;
+
+        // Upsert des items (put = insert or replace par filePath unique)
+        await _isar.localIndexedItems.putAll(newItems);
+
+        // Mettre à jour les IDs dans le cache
+        for (var i = 0; i < cacheEntries.length; i++) {
+          final itemId = newItems[i].id;
+          cacheEntries[i].indexedItemId = itemId;
         }
-      }
 
-      // Upsert des items (put = insert or replace par filePath unique)
-      await _isar.localIndexedItems.putAll(newItems);
+        // Upsert du cache
+        await _isar.localFileCaches.putAll(cacheEntries);
+      });
+    }
 
-      // Mettre à jour les IDs dans le cache
-      for (var i = 0; i < cacheEntries.length; i++) {
-        final itemId = newItems[i].id;
-        cacheEntries[i].indexedItemId = itemId;
-      }
-
-      // Upsert du cache
-      await _isar.localFileCaches.putAll(cacheEntries);
-    });
+    var recovered = false;
+    try {
+      await writeBatch(reuseExistingIds: true);
+    } on IsarError catch (error) {
+      if (!_isUniqueViolation(error)) rethrow;
+      // The database still contains a duplicate path that the index rejects.
+      // Drop every row for this batch and insert fresh rows, then retry once.
+      await _recoverUniqueViolation(newItems, cacheEntries);
+      await writeBatch(reuseExistingIds: false);
+      recovered = true;
+    }
     _cache.rememberAll(cacheEntries);
 
     // ── Post-déduplication : relier les doublons ───────────────────────────
+    if (recovered) {
+      // The recovery deleted the old rows; linking against the stale snapshot
+      // would put those deleted ids back and recreate the duplicate path.
+      persistedItems = await _isar.localIndexedItems.where().findAll();
+    }
     await _linkDuplicates(newItems, persistedItems);
 
     // ── Mettre à jour l'index de recherche en mémoire ─────────────────────
@@ -245,6 +293,56 @@ class IsarWriterStage {
 
   /// Mirrors Isar's case-insensitive `filePath` unique index.
   static String _pathKey(String path) => path.toLowerCase();
+
+  static bool _preferItem(LocalIndexedItem candidate, LocalIndexedItem current) {
+    final candidateTime = candidate.updatedAt ?? candidate.indexedAt;
+    final currentTime = current.updatedAt ?? current.indexedAt;
+    if (candidateTime != currentTime) return candidateTime > currentTime;
+    return candidate.id > current.id;
+  }
+
+  static bool _isUniqueViolation(Object error) =>
+      error is IsarError &&
+      error.toString().toLowerCase().contains('unique');
+
+  Future<void> _recoverUniqueViolation(
+    List<LocalIndexedItem> items,
+    List<LocalFileCache> cacheEntries,
+  ) async {
+    final paths = items.map((item) => _pathKey(item.filePath)).toSet();
+    final removedItemIds = <int>[];
+    await _isar.writeTxn(() async {
+      final persistedItems = await _isar.localIndexedItems.where().findAll();
+      final itemIds = persistedItems
+          .where((item) => paths.contains(_pathKey(item.filePath)))
+          .map((item) => item.id)
+          .toList();
+      if (itemIds.isNotEmpty) {
+        removedItemIds.addAll(itemIds);
+        await _isar.localIndexedItems.deleteAll(itemIds);
+      }
+
+      final persistedCache = await _isar.localFileCaches.where().findAll();
+      final cacheIds = persistedCache
+          .where((entry) => paths.contains(_pathKey(entry.filePath)))
+          .map((entry) => entry.id)
+          .toList();
+      if (cacheIds.isNotEmpty) {
+        await _isar.localFileCaches.deleteAll(cacheIds);
+      }
+    });
+
+    for (final id in removedItemIds) {
+      _searchEngine.remove(id);
+    }
+    _cache.forgetPaths(cacheEntries.map((entry) => entry.filePath));
+    for (final item in items) {
+      item.id = Isar.autoIncrement;
+    }
+    for (final entry in cacheEntries) {
+      entry.id = Isar.autoIncrement;
+    }
+  }
 
   String _episodeKey(AnalysisResult r) {
     final parts = [r.canonicalKey];

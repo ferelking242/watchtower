@@ -33,7 +33,33 @@ class FileCache {
   Future<void> ensureLoaded() async {
     if (_ramLoaded) return;
     final rows = await _isar.localFileCaches.where().findAll();
+
+    // Older builds could leave two rows whose paths differ only by case. The
+    // unique index only applies to new writes, so keep the freshest row and
+    // delete the rest before the writer tries to upsert one of them.
+    final unique = <String, LocalFileCache>{};
+    final duplicateIds = <int>[];
     for (final row in rows) {
+      final key = _key(row.filePath);
+      final existing = unique[key];
+      if (existing == null) {
+        unique[key] = row;
+        continue;
+      }
+      if (_preferCacheRow(row, existing)) {
+        duplicateIds.add(existing.id);
+        unique[key] = row;
+      } else {
+        duplicateIds.add(row.id);
+      }
+    }
+    if (duplicateIds.isNotEmpty) {
+      await _isar.writeTxn(
+        () => _isar.localFileCaches.deleteAll(duplicateIds),
+      );
+    }
+
+    for (final row in unique.values) {
       final key = _key(row.filePath);
       if (_ramCache.containsKey(key)) continue;
       _ramCache[key] = row;
@@ -43,6 +69,16 @@ class FileCache {
       _ramCache.remove(_accessOrder.removeAt(0));
     }
     _ramLoaded = true;
+  }
+
+  static bool _preferCacheRow(LocalFileCache candidate, LocalFileCache current) {
+    if (candidate.cachedAt != current.cachedAt) {
+      return candidate.cachedAt > current.cachedAt;
+    }
+    if (candidate.scanCount != current.scanCount) {
+      return candidate.scanCount > current.scanCount;
+    }
+    return candidate.id > current.id;
   }
 
   /// Current RAM entry for [path], after [ensureLoaded].
@@ -90,6 +126,15 @@ class FileCache {
   void rememberAll(Iterable<LocalFileCache> entries) {
     for (final entry in entries) {
       _putRam(entry.filePath, entry);
+    }
+  }
+
+  /// Drops in-memory rows after the writer had to delete them from Isar.
+  void forgetPaths(Iterable<String> paths) {
+    for (final path in paths) {
+      final key = _key(path);
+      _ramCache.remove(key);
+      _accessOrder.remove(key);
     }
   }
 
