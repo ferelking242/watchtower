@@ -2138,6 +2138,31 @@ class _FloatingDockState extends State<_FloatingDock> {
     return loc == route;
   }
 
+  // The pill has to fit what _DockItemWidget stacks — icon, label and active
+  // dot — at the current text scale. A fixed height cut the labels off and
+  // painted the overflow stripes over the dock on a 411 dp phone.
+  double _dockHeight(BuildContext context, double dockScale) {
+    final double iconSize = (widget.ref.watch(navIconSizeProvider) * dockScale)
+        .clamp(16.0, 36.0)
+        .toDouble();
+    final bool showLabels = widget.ref.watch(navShowLabelsProvider);
+    final bool editMode = widget.ref.watch(navEditModeProvider);
+    final double labelHeight = showLabels
+        ? MediaQuery.textScalerOf(context).scale(10.5 * dockScale)
+        : 0.0;
+    // Active dot (3 + 4) or, in edit mode, the drag handle (3 + 12).
+    final double tailHeight = editMode ? 15 * dockScale : 7 * dockScale;
+    final double itemHeight =
+        8.0 +
+        iconSize +
+        (showLabels ? 3 * dockScale + labelHeight : 0.0) +
+        tailHeight;
+    const double pillPadding = 10.0;
+    final double base =
+        _baseDockHeight * dockScale + (dockScale > 1.0 ? 6.0 : 0.0);
+    return math.max(base, itemHeight + pillPadding + 2.0);
+  }
+
   List<_DockItemData> _buildItems(BuildContext context) {
     final l10n = context.l10n;
     final d = widget.dest;
@@ -2436,8 +2461,7 @@ class _FloatingDockState extends State<_FloatingDock> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final dockScale = _floatingDockScale(screenWidth);
     final itemWidth = _baseItemWidth * dockScale;
-    final dockHeight =
-        _baseDockHeight * dockScale + (dockScale > 1.0 ? 6.0 : 0.0);
+    final dockHeight = _dockHeight(context, dockScale);
     final visible = _isVisible();
     final items = visible ? _buildItems(context) : <_DockItemData>[];
     final bottomPad = MediaQuery.of(context).padding.bottom;
