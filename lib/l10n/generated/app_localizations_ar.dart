@@ -1415,6 +1415,12 @@ class AppLocalizationsAr extends AppLocalizations {
       'مزامنة في اتجاه واحد لتحديث تقدم الفصول في خدمات التتبع. قم بإعداد التتبع لكل مدخل على حدة من خلال زر التتبع الخاص به.';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'استخدام مناطق النقر في الصفحة';
 
   @override

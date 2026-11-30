@@ -1402,6 +1402,12 @@ class AppLocalizationsHi extends AppLocalizations {
       'ट्रैकिंग सेवाओं में अध्याय प्रगति को अपडेट करने के लिए एकतरफा समन्वय। व्यक्तिगत प्रविष्टियों के लिए ट्रैकिंग सेट करें।';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'पेज टैप ज़ोन का उपयोग करें';
 
   @override

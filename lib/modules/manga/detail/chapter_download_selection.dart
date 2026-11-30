@@ -24,8 +24,9 @@ int? chapterIndexForListItem({
   required int itemIndex,
   required int chapterCount,
   required bool reverse,
+  bool hasHeader = true,
 }) {
-  final index = itemIndex - 1;
+  final index = itemIndex - (hasHeader ? 1 : 0);
   if (index < 0 || index >= chapterCount) return null;
   return reverse ? chapterCount - index - 1 : index;
 }

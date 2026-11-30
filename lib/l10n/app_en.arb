@@ -570,6 +570,8 @@
   "restore_backup_warning_title": "Restoring a backup will overwrite all existing data.\n\nContinue restoring?",
   "services": "Services",
   "tracking_warning_info": "One-way sync to update the chapter progress in tracking services. Set up tracking for individual entries from their tracking button.",
+  "tracking_no_service": "No tracking service is connected yet.",
+  "tracking_connect_service": "Connect a service",
   "use_page_tap_zones": "Use page tap zones",
   "manage_trackers": "Manage trackers",
   "restore": "Restore",

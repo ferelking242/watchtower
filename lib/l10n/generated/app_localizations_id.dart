@@ -1406,6 +1406,12 @@ class AppLocalizationsId extends AppLocalizations {
       'Sinkronisasi satu arah untuk memperbarui kemajuan bab dalam layanan pelacakan. Atur pelacakan untuk entri individu dari tombol pelacakannya.';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'Gunakan zona ketukan halaman';
 
   @override

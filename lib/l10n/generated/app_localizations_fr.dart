@@ -1413,6 +1413,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Synchronisation à sens unique pour mettre à jour la progression du chapitre dans les services de suivi. Configurez le suivi des entrées individuelles à partir de leur boutton de suivi.';
 
   @override
+  String get tracking_no_service =>
+      'Aucun service de suivi n\'est encore connecté.';
+
+  @override
+  String get tracking_connect_service => 'Connecter un service';
+
+  @override
   String get use_page_tap_zones => 'Utiliser les zones tactiles';
 
   @override

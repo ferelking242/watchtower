@@ -1388,6 +1388,12 @@ class AppLocalizationsJa extends AppLocalizations {
       'トラッキングサービスのチャプター進度を更新するための一方向同期。トラッキングボタンから個々のエントリの追跡を設定します。';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'ページタップゾーンを使用';
 
   @override

@@ -1412,6 +1412,12 @@ class AppLocalizationsIt extends AppLocalizations {
       'Sincronizzazione unidirezionale per aggiornare il progresso dei capitoli nei servizi di tracciamento. Imposta il tracciamento per le singole voci dal loro pulsante di tracciamento.';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'Usa zone di tocco pagina';
 
   @override

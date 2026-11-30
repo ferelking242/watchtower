@@ -1403,6 +1403,12 @@ class AppLocalizationsTr extends AppLocalizations {
       'İzleme hizmetlerinde bölüm ilerlemesini güncellemek için tek yönlü senkronizasyon. Bireysel girişler için izlemeyi, izleme düğmesinden ayarlayın.';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'Sayfa Dokunma Bölgelerini Kullan';
 
   @override

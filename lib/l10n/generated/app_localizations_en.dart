@@ -1401,6 +1401,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'One-way sync to update the chapter progress in tracking services. Set up tracking for individual entries from their tracking button.';
 
   @override
+  String get tracking_no_service => 'No tracking service is connected yet.';
+
+  @override
+  String get tracking_connect_service => 'Connect a service';
+
+  @override
   String get use_page_tap_zones => 'Use page tap zones';
 
   @override

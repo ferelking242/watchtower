@@ -2603,6 +2603,18 @@ abstract class AppLocalizations {
   /// **'One-way sync to update the chapter progress in tracking services. Set up tracking for individual entries from their tracking button.'**
   String get tracking_warning_info;
 
+  /// No description provided for @tracking_no_service.
+  ///
+  /// In en, this message translates to:
+  /// **'No tracking service is connected yet.'**
+  String get tracking_no_service;
+
+  /// No description provided for @tracking_connect_service.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a service'**
+  String get tracking_connect_service;
+
   /// No description provided for @use_page_tap_zones.
   ///
   /// In en, this message translates to:

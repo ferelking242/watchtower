@@ -928,11 +928,34 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                     child: CustomScrollView(
                       controller: _scrollController,
                       slivers: [
+                        if (!context.isTablet) ...[
+                          SliverToBoxAdapter(
+                            child: _bodyContainer(
+                              chapterLength: chapters.length,
+                              showTabs: false,
+                            ),
+                          ),
+                          // The section switcher stays on screen: it is the
+                          // entry point of the page, not a block that scrolls
+                          // away with the description.
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: _DetailTabsHeader(
+                              isLoading: widget.isLoading,
+                              controller: _sectionController,
+                              onSelect: (s) {
+                                if (_detailSection != s) {
+                                  setState(() => _detailSection = s);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
                         SliverPadding(
                           padding: const EdgeInsets.only(top: 0, bottom: 60),
                           sliver: SuperSliverList.builder(
                             itemCount: _detailSection == _DetailSection.chapters
-                                ? chapters.length + 1
+                                ? chapters.length + (context.isTablet ? 1 : 0)
                                 : 1,
                             itemBuilder: (context, index) {
                               final l10n = l10nLocalizations(context)!;
@@ -960,9 +983,8 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                                   source: source,
                                 );
                               }
-                              if (index == 0) {
-                                return context.isTablet
-                                    ? Column(
+                              if (index == 0 && context.isTablet) {
+                                return Column(
                                         children: [
                                           Padding(
                                             padding: const EdgeInsets.all(8.0),
@@ -1068,15 +1090,13 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                                             ),
                                           ),
                                         ],
-                                      )
-                                    : _bodyContainer(
-                                        chapterLength: chapters.length,
                                       );
                               }
                               final chapterIndex = chapterIndexForListItem(
                                 itemIndex: index,
                                 chapterCount: chapters.length,
                                 reverse: reverse,
+                                hasHeader: context.isTablet,
                               );
                               if (chapterIndex == null) {
                                 return const SizedBox.shrink();
@@ -1598,7 +1618,7 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
     return l10n.by_name;
   }
 
-  Widget _bodyContainer({required int chapterLength}) {
+  Widget _bodyContainer({required int chapterLength, bool showTabs = true}) {
     final l10n = l10nLocalizations(context)!;
     return Stack(
       children: [
@@ -1672,17 +1692,19 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                       ),
                     ),
                   const SizedBox(height: 8),
-                  // Onglets avec séparation basse et indicateur animé.
-                  _DetailTabs(
-                    isLoading: widget.isLoading,
-                    controller: _sectionController,
-                    onSelect: (s) {
-                      if (_detailSection != s) {
-                        setState(() => _detailSection = s);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
+                  if (showTabs) ...[
+                    // Onglets avec séparation basse et indicateur animé.
+                    _DetailTabs(
+                      isLoading: widget.isLoading,
+                      controller: _sectionController,
+                      onSelect: (s) {
+                        if (_detailSection != s) {
+                          setState(() => _detailSection = s);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   if (widget.manga!.itemType == ItemType.anime)
                     SizedBox(
                       width: context.width(1),
@@ -2020,7 +2042,9 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                 backgroundColor: Theme.of(context).scaffoldBackgroundColor,
                 elevation: 0,
               ),
-              onPressed: () => context.push('/manageTrackers'),
+              // Nothing is connected yet: open the service list so the user
+              // can log in instead of landing on an empty tracker grid.
+              onPressed: () => context.push('/track'),
               child: widget.isLoading
                   ? const DetailActionButtonSkeleton(labelWidth: 44)
                   : Column(
@@ -2771,6 +2795,48 @@ class _DetailTabs extends StatelessWidget {
         ],
     );
   }
+}
+
+/// Pinned host for [_DetailTabs]: the section switcher stays at the top of the
+/// screen while the chapters, similar titles or comments scroll underneath.
+class _DetailTabsHeader extends SliverPersistentHeaderDelegate {
+  final TabController controller;
+  final ValueChanged<_DetailSection> onSelect;
+  final bool isLoading;
+
+  const _DetailTabsHeader({
+    required this.controller,
+    required this.onSelect,
+    this.isLoading = false,
+  });
+
+  @override
+  double get minExtent => DetailSkeletonMetrics.tabHeight;
+
+  @override
+  double get maxExtent => DetailSkeletonMetrics.tabHeight;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: _DetailTabs(
+        controller: controller,
+        onSelect: onSelect,
+        isLoading: isLoading,
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_DetailTabsHeader oldDelegate) =>
+      oldDelegate.isLoading != isLoading ||
+      oldDelegate.controller != controller ||
+      oldDelegate.onSelect != onSelect;
 }
 
 // ── Cover shimmer ────────────────────────────────────────────────────────────

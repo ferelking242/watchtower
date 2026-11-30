@@ -72,18 +72,37 @@ void main() {
 
     test('maps the header and reversed chapter indices safely', () {
       expect(
+        chapterIndexForListItem(itemIndex: 0, chapterCount: 59, reverse: false),
+        isNull,
+      );
+      expect(
+        chapterIndexForListItem(itemIndex: 1, chapterCount: 59, reverse: true),
+        58,
+      );
+      expect(
+        chapterIndexForListItem(itemIndex: 59, chapterCount: 59, reverse: true),
+        0,
+      );
+    });
+
+    test('without a header the first item is the first chapter', () {
+      // The phone layout renders the body outside the chapter sliver, so the
+      // list starts on a chapter instead of the count header.
+      expect(
         chapterIndexForListItem(
           itemIndex: 0,
           chapterCount: 59,
           reverse: false,
+          hasHeader: false,
         ),
-        isNull,
+        0,
       );
       expect(
         chapterIndexForListItem(
-          itemIndex: 1,
+          itemIndex: 58,
           chapterCount: 59,
-          reverse: true,
+          reverse: false,
+          hasHeader: false,
         ),
         58,
       );
@@ -91,9 +110,10 @@ void main() {
         chapterIndexForListItem(
           itemIndex: 59,
           chapterCount: 59,
-          reverse: true,
+          reverse: false,
+          hasHeader: false,
         ),
-        0,
+        isNull,
       );
     });
   });
