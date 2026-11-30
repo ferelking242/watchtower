@@ -132,7 +132,10 @@ void main() {
       } catch (error) {
         debugPrint('TOUR_SKIP $route: $error');
       } finally {
-        tester.takeException();
+        final Object? overflow = tester.takeException();
+        if (overflow != null) {
+          debugPrint('TOUR_ERROR $slug: $overflow');
+        }
       }
     }
     debugPrint('TOUR_PASS_DONE $_profile');

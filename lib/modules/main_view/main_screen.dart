@@ -2160,7 +2160,12 @@ class _FloatingDockState extends State<_FloatingDock> {
     const double pillPadding = 10.0;
     final double base =
         _baseDockHeight * dockScale + (dockScale > 1.0 ? 6.0 : 0.0);
-    return math.max(base, itemHeight + pillPadding + 2.0);
+    final double result = math.max(base, itemHeight + pillPadding + 2.0);
+    debugPrint(
+      'TOUR_DOCK scale=$dockScale base=$base icon=$iconSize labels=$showLabels '
+      'edit=$editMode label=$labelHeight tail=$tailHeight result=$result',
+    );
+    return result;
   }
 
   List<_DockItemData> _buildItems(BuildContext context) {
