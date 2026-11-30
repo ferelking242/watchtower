@@ -2138,7 +2138,6 @@ class _FloatingDockState extends State<_FloatingDock> {
     return loc == route;
   }
 
-  static bool _dockLogged = false;
 
   // The pill has to fit what _DockItemWidget stacks — icon, label and active
   // dot — at the current text scale. A fixed height cut the labels off and
@@ -2162,16 +2161,7 @@ class _FloatingDockState extends State<_FloatingDock> {
     const double pillPadding = 10.0;
     final double base =
         _baseDockHeight * dockScale + (dockScale > 1.0 ? 6.0 : 0.0);
-    final double result = math.max(base, itemHeight + pillPadding + 2.0);
-    if (!_dockLogged) {
-      _dockLogged = true;
-      debugPrint(
-        'TOUR_DOCK scale=$dockScale base=$base icon=$iconSize '
-        'labels=$showLabels edit=$editMode label=$labelHeight '
-        'tail=$tailHeight result=$result',
-      );
-    }
-    return result;
+    return math.max(base, itemHeight + pillPadding + 2.0);
   }
 
   List<_DockItemData> _buildItems(BuildContext context) {
@@ -2476,7 +2466,16 @@ class _FloatingDockState extends State<_FloatingDock> {
     final visible = _isVisible();
     final items = visible ? _buildItems(context) : <_DockItemData>[];
     final bottomPad = MediaQuery.of(context).padding.bottom;
-    final totalHeight = visible ? dockHeight + _dockBottomPad + bottomPad : 0.0;
+    // The pill is placed by this container, so the container has to be tall
+    // enough for the pill plus both of its pads. It used to add only the
+    // bottom pad and the bottom inset, which left the pill four pixels short
+    // whenever the system inset was zero: the SizedBox was squeezed, and the
+    // icon/label stack inside each destination was clipped at the bottom.
+    const double dockTopPad = 4;
+    final double dockBottomPad = _dockBottomPad + bottomPad * 0.5;
+    final double totalHeight = visible
+        ? dockHeight + dockTopPad + dockBottomPad
+        : 0.0;
 
     final isGlass = widget.ref.read(navDockStyleProvider) == 'immersive';
     final editMode = widget.ref.watch(navEditModeProvider);
@@ -2501,8 +2500,8 @@ class _FloatingDockState extends State<_FloatingDock> {
         alignment: Alignment.centerLeft,
         padding: EdgeInsets.only(
           left: 16,
-          bottom: _dockBottomPad + bottomPad * 0.5,
-          top: 4,
+          bottom: dockBottomPad,
+          top: dockTopPad,
         ),
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0.55, end: 1),
@@ -2585,8 +2584,8 @@ class _FloatingDockState extends State<_FloatingDock> {
         child: visible
             ? Padding(
                 padding: EdgeInsets.only(
-                  bottom: _dockBottomPad + bottomPad * 0.5,
-                  top: 4,
+                  bottom: dockBottomPad,
+                  top: dockTopPad,
                 ),
                 child: SizedBox(
                   width: pillWidth,
@@ -2648,8 +2647,8 @@ class _FloatingDockState extends State<_FloatingDock> {
       child: visible
           ? Padding(
               padding: EdgeInsets.only(
-                bottom: _dockBottomPad + bottomPad * 0.5,
-                top: 4,
+                bottom: dockBottomPad,
+                top: dockTopPad,
               ),
               child: SizedBox(
                 width: pillWidth,
