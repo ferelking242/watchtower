@@ -2438,6 +2438,102 @@ class AppLocalizationsZh extends AppLocalizations {
   String get catalog_tag_jav => 'JAV';
 
   @override
+  String get catalog_tag_hentai => '成人动漫';
+
+  @override
+  String get catalog_tag_amateur => '业余';
+
+  @override
+  String get catalog_tag_anal => '肛交';
+
+  @override
+  String get catalog_tag_arab => '阿拉伯';
+
+  @override
+  String get catalog_tag_asian => '亚洲';
+
+  @override
+  String get catalog_tag_bbw => '丰满';
+
+  @override
+  String get catalog_tag_bdsm => 'BDSM';
+
+  @override
+  String get catalog_tag_bisexual => '双性恋';
+
+  @override
+  String get catalog_tag_blowjob => '口交';
+
+  @override
+  String get catalog_tag_cams => '直播';
+
+  @override
+  String get catalog_tag_cartoon => '卡通';
+
+  @override
+  String get catalog_tag_cosplay => '角色扮演';
+
+  @override
+  String get catalog_tag_creampie => '内射';
+
+  @override
+  String get catalog_tag_ebony => '黑人';
+
+  @override
+  String get catalog_tag_fetish => '恋物';
+
+  @override
+  String get catalog_tag_gay => '男同';
+
+  @override
+  String get catalog_tag_hairy => '多毛';
+
+  @override
+  String get catalog_tag_indian => '印度';
+
+  @override
+  String get catalog_tag_interracial => '跨种族';
+
+  @override
+  String get catalog_tag_latina => '拉丁';
+
+  @override
+  String get catalog_tag_lesbian => '女同';
+
+  @override
+  String get catalog_tag_mature => '成熟';
+
+  @override
+  String get catalog_tag_milf => '熟女';
+
+  @override
+  String get catalog_tag_onlyfans => 'OnlyFans';
+
+  @override
+  String get catalog_tag_pictures => '图片';
+
+  @override
+  String get catalog_tag_pov => 'POV';
+
+  @override
+  String get catalog_tag_teen => '18+';
+
+  @override
+  String get catalog_tag_threesome => '3P';
+
+  @override
+  String get catalog_tag_trans => '跨性别';
+
+  @override
+  String get catalog_tag_vintage => '复古';
+
+  @override
+  String get catalog_tag_voyeur => '偷窥';
+
+  @override
+  String get catalog_tag_vr => 'VR';
+
+  @override
   String get catalog_tag_music => 'Music';
 
   @override

@@ -2476,6 +2476,102 @@ class AppLocalizationsJa extends AppLocalizations {
   String get catalog_tag_jav => 'JAV';
 
   @override
+  String get catalog_tag_hentai => 'ヘンタイ';
+
+  @override
+  String get catalog_tag_amateur => '素人';
+
+  @override
+  String get catalog_tag_anal => 'アナル';
+
+  @override
+  String get catalog_tag_arab => 'アラブ';
+
+  @override
+  String get catalog_tag_asian => 'アジア';
+
+  @override
+  String get catalog_tag_bbw => 'ぽっちゃり';
+
+  @override
+  String get catalog_tag_bdsm => 'BDSM';
+
+  @override
+  String get catalog_tag_bisexual => 'バイセクシュアル';
+
+  @override
+  String get catalog_tag_blowjob => 'フェラ';
+
+  @override
+  String get catalog_tag_cams => 'ライブカメラ';
+
+  @override
+  String get catalog_tag_cartoon => 'アニメ';
+
+  @override
+  String get catalog_tag_cosplay => 'コスプレ';
+
+  @override
+  String get catalog_tag_creampie => '中出し';
+
+  @override
+  String get catalog_tag_ebony => '黒人';
+
+  @override
+  String get catalog_tag_fetish => 'フェチ';
+
+  @override
+  String get catalog_tag_gay => 'ゲイ';
+
+  @override
+  String get catalog_tag_hairy => '毛深い';
+
+  @override
+  String get catalog_tag_indian => 'インド';
+
+  @override
+  String get catalog_tag_interracial => '異人種';
+
+  @override
+  String get catalog_tag_latina => 'ラティーナ';
+
+  @override
+  String get catalog_tag_lesbian => 'レズビアン';
+
+  @override
+  String get catalog_tag_mature => '熟女';
+
+  @override
+  String get catalog_tag_milf => 'MILF';
+
+  @override
+  String get catalog_tag_onlyfans => 'OnlyFans';
+
+  @override
+  String get catalog_tag_pictures => '画像';
+
+  @override
+  String get catalog_tag_pov => 'POV';
+
+  @override
+  String get catalog_tag_teen => '18+';
+
+  @override
+  String get catalog_tag_threesome => '3P';
+
+  @override
+  String get catalog_tag_trans => 'トランス';
+
+  @override
+  String get catalog_tag_vintage => 'ヴィンテージ';
+
+  @override
+  String get catalog_tag_voyeur => '盗撮';
+
+  @override
+  String get catalog_tag_vr => 'VR';
+
+  @override
   String get catalog_tag_music => 'Music';
 
   @override

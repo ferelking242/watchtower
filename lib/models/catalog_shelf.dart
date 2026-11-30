@@ -1,5 +1,6 @@
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/models/catalog_entry.dart';
+import 'package:watchtower/models/catalog_taxonomy.dart';
 
 /// Which catalogue a shelf draws from.
 enum CatalogMedium { watch, read, music, game }
@@ -168,12 +169,33 @@ class CatalogShelves {
     all: const ['featured'],
   );
 
+  /// A shelf for one adult tag.
+  ///
+  /// The title is the tag's localised label, so adding a shelf never means
+  /// hard-coding a language: the vocabulary already owns the translation.
+  static CatalogShelfSpec _adultTagShelf({
+    required String id,
+    required CatalogMedium medium,
+    required String tag,
+  }) {
+    return CatalogShelfSpec(
+      id: id,
+      title: (l) => CatalogTaxonomy.label(l, tag),
+      medium: medium,
+      all: [medium == CatalogMedium.watch ? 'watch' : 'read', tag],
+      includeNsfw: true,
+    );
+  }
+
   /// Shelves that only ever hold adult sources.
   ///
   /// They replace the hard-coded "Midnight World" / "Midnight Library" rows: the
   /// grouping is the same, but it is now declared as data and only rendered
   /// once the user has opted in. `includeNsfw` is what makes them adult-facing,
   /// so nothing else can drift into them.
+  ///
+  /// A shelf below [kShelfMinEntries] is dropped by the builder, so declaring a
+  /// niche with only one or two sources costs nothing.
   static final List<CatalogShelfSpec> adult = [
     CatalogShelfSpec(
       id: 'adult_watch',
@@ -188,6 +210,176 @@ class CatalogShelves {
       medium: CatalogMedium.read,
       all: const ['read'],
       includeNsfw: true,
+    ),
+    _adultTagShelf(
+      id: 'adult_jav',
+      medium: CatalogMedium.watch,
+      tag: 'jav',
+    ),
+    _adultTagShelf(
+      id: 'adult_hentai',
+      medium: CatalogMedium.watch,
+      tag: 'hentai',
+    ),
+    _adultTagShelf(
+      id: 'adult_hentai_read',
+      medium: CatalogMedium.read,
+      tag: 'hentai',
+    ),
+    _adultTagShelf(
+      id: 'adult_amateur',
+      medium: CatalogMedium.watch,
+      tag: 'amateur',
+    ),
+    _adultTagShelf(
+      id: 'adult_onlyfans',
+      medium: CatalogMedium.watch,
+      tag: 'onlyfans',
+    ),
+    _adultTagShelf(
+      id: 'adult_cams',
+      medium: CatalogMedium.watch,
+      tag: 'cams',
+    ),
+    _adultTagShelf(
+      id: 'adult_asian',
+      medium: CatalogMedium.watch,
+      tag: 'asian',
+    ),
+    _adultTagShelf(
+      id: 'adult_indian',
+      medium: CatalogMedium.watch,
+      tag: 'indian',
+    ),
+    _adultTagShelf(
+      id: 'adult_arab',
+      medium: CatalogMedium.watch,
+      tag: 'arab',
+    ),
+    _adultTagShelf(
+      id: 'adult_ebony',
+      medium: CatalogMedium.watch,
+      tag: 'ebony',
+    ),
+    _adultTagShelf(
+      id: 'adult_latina',
+      medium: CatalogMedium.watch,
+      tag: 'latina',
+    ),
+    _adultTagShelf(
+      id: 'adult_gay',
+      medium: CatalogMedium.watch,
+      tag: 'gay',
+    ),
+    _adultTagShelf(
+      id: 'adult_trans',
+      medium: CatalogMedium.watch,
+      tag: 'trans',
+    ),
+    _adultTagShelf(
+      id: 'adult_lesbian',
+      medium: CatalogMedium.watch,
+      tag: 'lesbian',
+    ),
+    _adultTagShelf(
+      id: 'adult_bisexual',
+      medium: CatalogMedium.watch,
+      tag: 'bisexual',
+    ),
+    _adultTagShelf(
+      id: 'adult_milf',
+      medium: CatalogMedium.watch,
+      tag: 'milf',
+    ),
+    _adultTagShelf(
+      id: 'adult_mature',
+      medium: CatalogMedium.watch,
+      tag: 'mature',
+    ),
+    _adultTagShelf(
+      id: 'adult_teen',
+      medium: CatalogMedium.watch,
+      tag: 'teen',
+    ),
+    _adultTagShelf(
+      id: 'adult_bbw',
+      medium: CatalogMedium.watch,
+      tag: 'bbw',
+    ),
+    _adultTagShelf(
+      id: 'adult_anal',
+      medium: CatalogMedium.watch,
+      tag: 'anal',
+    ),
+    _adultTagShelf(
+      id: 'adult_bdsm',
+      medium: CatalogMedium.watch,
+      tag: 'bdsm',
+    ),
+    _adultTagShelf(
+      id: 'adult_fetish',
+      medium: CatalogMedium.watch,
+      tag: 'fetish',
+    ),
+    _adultTagShelf(
+      id: 'adult_cartoon',
+      medium: CatalogMedium.watch,
+      tag: 'cartoon',
+    ),
+    _adultTagShelf(
+      id: 'adult_pictures',
+      medium: CatalogMedium.watch,
+      tag: 'pictures',
+    ),
+    _adultTagShelf(
+      id: 'adult_vintage',
+      medium: CatalogMedium.watch,
+      tag: 'vintage',
+    ),
+    _adultTagShelf(
+      id: 'adult_vr',
+      medium: CatalogMedium.watch,
+      tag: 'vr',
+    ),
+    _adultTagShelf(
+      id: 'adult_interracial',
+      medium: CatalogMedium.watch,
+      tag: 'interracial',
+    ),
+    _adultTagShelf(
+      id: 'adult_pov',
+      medium: CatalogMedium.watch,
+      tag: 'pov',
+    ),
+    _adultTagShelf(
+      id: 'adult_threesome',
+      medium: CatalogMedium.watch,
+      tag: 'threesome',
+    ),
+    _adultTagShelf(
+      id: 'adult_creampie',
+      medium: CatalogMedium.watch,
+      tag: 'creampie',
+    ),
+    _adultTagShelf(
+      id: 'adult_blowjob',
+      medium: CatalogMedium.watch,
+      tag: 'blowjob',
+    ),
+    _adultTagShelf(
+      id: 'adult_voyeur',
+      medium: CatalogMedium.watch,
+      tag: 'voyeur',
+    ),
+    _adultTagShelf(
+      id: 'adult_cosplay',
+      medium: CatalogMedium.watch,
+      tag: 'cosplay',
+    ),
+    _adultTagShelf(
+      id: 'adult_hairy',
+      medium: CatalogMedium.watch,
+      tag: 'hairy',
     ),
   ];
 

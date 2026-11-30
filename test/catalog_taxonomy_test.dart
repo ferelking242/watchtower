@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/models/catalog_entry.dart';
+import 'package:watchtower/models/catalog_shelf.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
+import 'package:watchtower/services/catalog_shelf_builder.dart';
 
 /// Minimal [CatalogEntryView] used to exercise the taxonomy and the shelf
 /// builder without the Marketplace screen.
@@ -42,6 +44,7 @@ void main() {
     test('every axis of the vocabulary is covered by allTags', () {
       expect(CatalogTaxonomy.allTags.toSet(), {
         ...CatalogTaxonomy.contentTags,
+        ...CatalogTaxonomy.adultTags,
         ...CatalogTaxonomy.genreTags,
         ...CatalogTaxonomy.languageTags,
         ...CatalogTaxonomy.curationTags,
@@ -62,6 +65,19 @@ void main() {
       ]) {
         expect(CatalogTaxonomy.isKnownTag(tag), isTrue, reason: tag);
       }
+    });
+
+    test('every adult tag is known and recognised as adult', () {
+      for (final tag in CatalogTaxonomy.adultTags) {
+        expect(CatalogTaxonomy.isKnownTag(tag), isTrue, reason: tag);
+        expect(CatalogTaxonomy.isAdultTag(tag), isTrue, reason: tag);
+      }
+      expect(CatalogTaxonomy.isAdultTag('manga'), isFalse);
+    });
+
+    test('hentai is a content tag, not an adult-only niche', () {
+      expect(CatalogTaxonomy.isKnownTag('hentai'), isTrue);
+      expect(CatalogTaxonomy.contentTags, contains('hentai'));
     });
   });
 
@@ -209,6 +225,48 @@ void main() {
 
     test('newestAddedAt is null when no entry declares a date', () {
       expect(newestAddedAt([const FakeEntry(id: 1)]), isNull);
+    });
+  });
+
+  group('adult shelves', () {
+    final amateur = CatalogShelves.adult.firstWhere(
+      (spec) => spec.id == 'adult_amateur',
+    );
+
+    List<FakeEntry> catalogue({required bool nsfw}) => [
+      for (var index = 0; index < 3; index++)
+        FakeEntry(
+          id: nsfw ? 10 + index : 20 + index,
+          tags: const ['watch', 'amateur'],
+          itemType: 1,
+          isNsfw: nsfw,
+        ),
+    ];
+
+    test('the adult shelf only renders once the user opted in', () {
+      final builder = CatalogShelfBuilder<FakeEntry>(catalogue(nsfw: true));
+      expect(builder.shelves([amateur], showNsfw: false), isEmpty);
+      expect(builder.shelves([amateur], showNsfw: true), hasLength(1));
+    });
+
+    test('a non-NSFW entry without the adult tag never reaches an adult shelf', () {
+      final builder = CatalogShelfBuilder<FakeEntry>([
+        for (var index = 0; index < 3; index++)
+          FakeEntry(
+            id: 20 + index,
+            tags: const ['watch'],
+            itemType: 1,
+          ),
+      ]);
+      expect(builder.shelves([amateur], showNsfw: true), isEmpty);
+    });
+
+    test('every declared adult shelf is tag-driven and opt-in', () {
+      for (final spec in CatalogShelves.adult) {
+        expect(spec.includeNsfw, isTrue, reason: spec.id);
+        final contentTag = spec.medium == CatalogMedium.read ? 'read' : 'watch';
+        expect(spec.all, contains(contentTag), reason: spec.id);
+      }
     });
   });
 }

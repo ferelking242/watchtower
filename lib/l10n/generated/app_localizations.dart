@@ -4649,6 +4649,198 @@ abstract class AppLocalizations {
   /// **'JAV'**
   String get catalog_tag_jav;
 
+  /// No description provided for @catalog_tag_hentai.
+  ///
+  /// In en, this message translates to:
+  /// **'Hentai'**
+  String get catalog_tag_hentai;
+
+  /// No description provided for @catalog_tag_amateur.
+  ///
+  /// In en, this message translates to:
+  /// **'Amateur'**
+  String get catalog_tag_amateur;
+
+  /// No description provided for @catalog_tag_anal.
+  ///
+  /// In en, this message translates to:
+  /// **'Anal'**
+  String get catalog_tag_anal;
+
+  /// No description provided for @catalog_tag_arab.
+  ///
+  /// In en, this message translates to:
+  /// **'Arab'**
+  String get catalog_tag_arab;
+
+  /// No description provided for @catalog_tag_asian.
+  ///
+  /// In en, this message translates to:
+  /// **'Asian'**
+  String get catalog_tag_asian;
+
+  /// No description provided for @catalog_tag_bbw.
+  ///
+  /// In en, this message translates to:
+  /// **'BBW'**
+  String get catalog_tag_bbw;
+
+  /// No description provided for @catalog_tag_bdsm.
+  ///
+  /// In en, this message translates to:
+  /// **'BDSM'**
+  String get catalog_tag_bdsm;
+
+  /// No description provided for @catalog_tag_bisexual.
+  ///
+  /// In en, this message translates to:
+  /// **'Bisexual'**
+  String get catalog_tag_bisexual;
+
+  /// No description provided for @catalog_tag_blowjob.
+  ///
+  /// In en, this message translates to:
+  /// **'Blowjob'**
+  String get catalog_tag_blowjob;
+
+  /// No description provided for @catalog_tag_cams.
+  ///
+  /// In en, this message translates to:
+  /// **'Live cams'**
+  String get catalog_tag_cams;
+
+  /// No description provided for @catalog_tag_cartoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Cartoon'**
+  String get catalog_tag_cartoon;
+
+  /// No description provided for @catalog_tag_cosplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Cosplay'**
+  String get catalog_tag_cosplay;
+
+  /// No description provided for @catalog_tag_creampie.
+  ///
+  /// In en, this message translates to:
+  /// **'Creampie'**
+  String get catalog_tag_creampie;
+
+  /// No description provided for @catalog_tag_ebony.
+  ///
+  /// In en, this message translates to:
+  /// **'Ebony'**
+  String get catalog_tag_ebony;
+
+  /// No description provided for @catalog_tag_fetish.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetish'**
+  String get catalog_tag_fetish;
+
+  /// No description provided for @catalog_tag_gay.
+  ///
+  /// In en, this message translates to:
+  /// **'Gay'**
+  String get catalog_tag_gay;
+
+  /// No description provided for @catalog_tag_hairy.
+  ///
+  /// In en, this message translates to:
+  /// **'Hairy'**
+  String get catalog_tag_hairy;
+
+  /// No description provided for @catalog_tag_indian.
+  ///
+  /// In en, this message translates to:
+  /// **'Indian'**
+  String get catalog_tag_indian;
+
+  /// No description provided for @catalog_tag_interracial.
+  ///
+  /// In en, this message translates to:
+  /// **'Interracial'**
+  String get catalog_tag_interracial;
+
+  /// No description provided for @catalog_tag_latina.
+  ///
+  /// In en, this message translates to:
+  /// **'Latina'**
+  String get catalog_tag_latina;
+
+  /// No description provided for @catalog_tag_lesbian.
+  ///
+  /// In en, this message translates to:
+  /// **'Lesbian'**
+  String get catalog_tag_lesbian;
+
+  /// No description provided for @catalog_tag_mature.
+  ///
+  /// In en, this message translates to:
+  /// **'Mature'**
+  String get catalog_tag_mature;
+
+  /// No description provided for @catalog_tag_milf.
+  ///
+  /// In en, this message translates to:
+  /// **'MILF'**
+  String get catalog_tag_milf;
+
+  /// No description provided for @catalog_tag_onlyfans.
+  ///
+  /// In en, this message translates to:
+  /// **'OnlyFans'**
+  String get catalog_tag_onlyfans;
+
+  /// No description provided for @catalog_tag_pictures.
+  ///
+  /// In en, this message translates to:
+  /// **'Pictures'**
+  String get catalog_tag_pictures;
+
+  /// No description provided for @catalog_tag_pov.
+  ///
+  /// In en, this message translates to:
+  /// **'POV'**
+  String get catalog_tag_pov;
+
+  /// No description provided for @catalog_tag_teen.
+  ///
+  /// In en, this message translates to:
+  /// **'18+'**
+  String get catalog_tag_teen;
+
+  /// No description provided for @catalog_tag_threesome.
+  ///
+  /// In en, this message translates to:
+  /// **'Threesome'**
+  String get catalog_tag_threesome;
+
+  /// No description provided for @catalog_tag_trans.
+  ///
+  /// In en, this message translates to:
+  /// **'Trans'**
+  String get catalog_tag_trans;
+
+  /// No description provided for @catalog_tag_vintage.
+  ///
+  /// In en, this message translates to:
+  /// **'Vintage'**
+  String get catalog_tag_vintage;
+
+  /// No description provided for @catalog_tag_voyeur.
+  ///
+  /// In en, this message translates to:
+  /// **'Voyeur'**
+  String get catalog_tag_voyeur;
+
+  /// No description provided for @catalog_tag_vr.
+  ///
+  /// In en, this message translates to:
+  /// **'VR'**
+  String get catalog_tag_vr;
+
   /// No description provided for @catalog_tag_music.
   ///
   /// In en, this message translates to:

@@ -378,21 +378,15 @@ void main() {
 
     test('adult shelves are the only ones that opt into adult content', () {
       final adultIds = CatalogShelves.adult.map((shelf) => shelf.id).toSet();
-      expect(adultIds, {'adult_watch', 'adult_read'});
+      expect(adultIds, containsAll(['adult_watch', 'adult_read']));
       for (final shelf in CatalogShelves.byId.values) {
-        if (adultIds.contains(shelf.id)) {
-          expect(
-            shelf.includeNsfw,
-            isTrue,
-            reason: '${shelf.id} is an adult shelf and must opt in',
-          );
-        } else {
-          expect(
-            shelf.includeNsfw,
-            isFalse,
-            reason: '${shelf.id} must not opt into adult content',
-          );
-        }
+        expect(
+          shelf.includeNsfw,
+          adultIds.contains(shelf.id),
+          reason: shelf.includeNsfw
+              ? '${shelf.id} opts in but is not declared as an adult shelf'
+              : '${shelf.id} is an adult shelf and must opt in',
+        );
       }
     });
 

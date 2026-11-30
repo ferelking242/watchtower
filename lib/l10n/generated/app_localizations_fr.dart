@@ -2536,6 +2536,102 @@ class AppLocalizationsFr extends AppLocalizations {
   String get catalog_tag_jav => 'JAV';
 
   @override
+  String get catalog_tag_hentai => 'Hentai';
+
+  @override
+  String get catalog_tag_amateur => 'Amateur';
+
+  @override
+  String get catalog_tag_anal => 'Anal';
+
+  @override
+  String get catalog_tag_arab => 'Arabe';
+
+  @override
+  String get catalog_tag_asian => 'Asiatique';
+
+  @override
+  String get catalog_tag_bbw => 'BBW';
+
+  @override
+  String get catalog_tag_bdsm => 'BDSM';
+
+  @override
+  String get catalog_tag_bisexual => 'Bisexuel';
+
+  @override
+  String get catalog_tag_blowjob => 'Fellation';
+
+  @override
+  String get catalog_tag_cams => 'Caméras en direct';
+
+  @override
+  String get catalog_tag_cartoon => 'Cartoon';
+
+  @override
+  String get catalog_tag_cosplay => 'Cosplay';
+
+  @override
+  String get catalog_tag_creampie => 'Éjaculation interne';
+
+  @override
+  String get catalog_tag_ebony => 'Ébène';
+
+  @override
+  String get catalog_tag_fetish => 'Fétiche';
+
+  @override
+  String get catalog_tag_gay => 'Gay';
+
+  @override
+  String get catalog_tag_hairy => 'Poilu';
+
+  @override
+  String get catalog_tag_indian => 'Indien';
+
+  @override
+  String get catalog_tag_interracial => 'Interracial';
+
+  @override
+  String get catalog_tag_latina => 'Latina';
+
+  @override
+  String get catalog_tag_lesbian => 'Lesbienne';
+
+  @override
+  String get catalog_tag_mature => 'Mature';
+
+  @override
+  String get catalog_tag_milf => 'MILF';
+
+  @override
+  String get catalog_tag_onlyfans => 'OnlyFans';
+
+  @override
+  String get catalog_tag_pictures => 'Photos';
+
+  @override
+  String get catalog_tag_pov => 'POV';
+
+  @override
+  String get catalog_tag_teen => '18+';
+
+  @override
+  String get catalog_tag_threesome => 'Plan à trois';
+
+  @override
+  String get catalog_tag_trans => 'Trans';
+
+  @override
+  String get catalog_tag_vintage => 'Vintage';
+
+  @override
+  String get catalog_tag_voyeur => 'Voyeur';
+
+  @override
+  String get catalog_tag_vr => 'VR';
+
+  @override
   String get catalog_tag_music => 'Musique';
 
   @override

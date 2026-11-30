@@ -44,8 +44,48 @@ class CatalogTaxonomy {
     'series',
     'documentary',
     'jav',
+    'hentai',
     'music',
     'game',
+  ];
+
+  /// Adult-catalogue tags, in display order.
+  ///
+  /// These describe what an 18+ source actually offers. They are a separate
+  /// axis so they can never leak onto a family-friendly catalogue: the
+  /// extension validator rejects them on an entry whose `isNsfw` flag is false.
+  static const List<String> adultTags = [
+    'amateur',
+    'anal',
+    'arab',
+    'asian',
+    'bbw',
+    'bdsm',
+    'bisexual',
+    'blowjob',
+    'cams',
+    'cartoon',
+    'cosplay',
+    'creampie',
+    'ebony',
+    'fetish',
+    'gay',
+    'hairy',
+    'indian',
+    'interracial',
+    'latina',
+    'lesbian',
+    'mature',
+    'milf',
+    'onlyfans',
+    'pictures',
+    'pov',
+    'teen',
+    'threesome',
+    'trans',
+    'vintage',
+    'voyeur',
+    'vr',
   ];
 
   /// Genre tags, in display order.
@@ -105,12 +145,14 @@ class CatalogTaxonomy {
 
   static const List<String> allTags = [
     ...contentTags,
+    ...adultTags,
     ...genreTags,
     ...languageTags,
     ...curationTags,
   ];
 
   static final Set<String> _tagSet = allTags.toSet();
+  static final Set<String> _adultTagSet = adultTags.toSet();
 
   /// The tag a catalogue entry gets from the catalogue it lives in.
   ///
@@ -163,6 +205,9 @@ class CatalogTaxonomy {
 
   static bool isKnownTag(String tag) => _tagSet.contains(normalize(tag));
 
+  /// True when [tag] belongs to the adult axis.
+  static bool isAdultTag(String tag) => _adultTagSet.contains(normalize(tag));
+
   static bool isLanguageTag(String tag) =>
       languageTags.contains(normalize(tag));
 
@@ -211,8 +256,40 @@ class CatalogTaxonomy {
         'series' => l10n.catalog_tag_series,
         'documentary' => l10n.catalog_tag_documentary,
         'jav' => l10n.catalog_tag_jav,
+        'hentai' => l10n.catalog_tag_hentai,
         'music' => l10n.catalog_tag_music,
         'game' => l10n.catalog_tag_game,
+        'amateur' => l10n.catalog_tag_amateur,
+        'anal' => l10n.catalog_tag_anal,
+        'arab' => l10n.catalog_tag_arab,
+        'asian' => l10n.catalog_tag_asian,
+        'bbw' => l10n.catalog_tag_bbw,
+        'bdsm' => l10n.catalog_tag_bdsm,
+        'bisexual' => l10n.catalog_tag_bisexual,
+        'blowjob' => l10n.catalog_tag_blowjob,
+        'cams' => l10n.catalog_tag_cams,
+        'cartoon' => l10n.catalog_tag_cartoon,
+        'cosplay' => l10n.catalog_tag_cosplay,
+        'creampie' => l10n.catalog_tag_creampie,
+        'ebony' => l10n.catalog_tag_ebony,
+        'fetish' => l10n.catalog_tag_fetish,
+        'gay' => l10n.catalog_tag_gay,
+        'hairy' => l10n.catalog_tag_hairy,
+        'indian' => l10n.catalog_tag_indian,
+        'interracial' => l10n.catalog_tag_interracial,
+        'latina' => l10n.catalog_tag_latina,
+        'lesbian' => l10n.catalog_tag_lesbian,
+        'mature' => l10n.catalog_tag_mature,
+        'milf' => l10n.catalog_tag_milf,
+        'onlyfans' => l10n.catalog_tag_onlyfans,
+        'pictures' => l10n.catalog_tag_pictures,
+        'pov' => l10n.catalog_tag_pov,
+        'teen' => l10n.catalog_tag_teen,
+        'threesome' => l10n.catalog_tag_threesome,
+        'trans' => l10n.catalog_tag_trans,
+        'vintage' => l10n.catalog_tag_vintage,
+        'voyeur' => l10n.catalog_tag_voyeur,
+        'vr' => l10n.catalog_tag_vr,
         'action' => l10n.catalog_tag_action,
         'adventure' => l10n.catalog_tag_adventure,
         'fantasy' => l10n.catalog_tag_fantasy,

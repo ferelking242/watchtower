@@ -2531,6 +2531,102 @@ class AppLocalizationsPt extends AppLocalizations {
   String get catalog_tag_jav => 'JAV';
 
   @override
+  String get catalog_tag_hentai => 'Hentai';
+
+  @override
+  String get catalog_tag_amateur => 'Amador';
+
+  @override
+  String get catalog_tag_anal => 'Anal';
+
+  @override
+  String get catalog_tag_arab => 'Árabe';
+
+  @override
+  String get catalog_tag_asian => 'Asiático';
+
+  @override
+  String get catalog_tag_bbw => 'BBW';
+
+  @override
+  String get catalog_tag_bdsm => 'BDSM';
+
+  @override
+  String get catalog_tag_bisexual => 'Bissexual';
+
+  @override
+  String get catalog_tag_blowjob => 'Boquete';
+
+  @override
+  String get catalog_tag_cams => 'Câmaras ao vivo';
+
+  @override
+  String get catalog_tag_cartoon => 'Desenho';
+
+  @override
+  String get catalog_tag_cosplay => 'Cosplay';
+
+  @override
+  String get catalog_tag_creampie => 'Creampie';
+
+  @override
+  String get catalog_tag_ebony => 'Ébano';
+
+  @override
+  String get catalog_tag_fetish => 'Fetiche';
+
+  @override
+  String get catalog_tag_gay => 'Gay';
+
+  @override
+  String get catalog_tag_hairy => 'Peludo';
+
+  @override
+  String get catalog_tag_indian => 'Indiano';
+
+  @override
+  String get catalog_tag_interracial => 'Inter-racial';
+
+  @override
+  String get catalog_tag_latina => 'Latina';
+
+  @override
+  String get catalog_tag_lesbian => 'Lésbica';
+
+  @override
+  String get catalog_tag_mature => 'Maduras';
+
+  @override
+  String get catalog_tag_milf => 'MILF';
+
+  @override
+  String get catalog_tag_onlyfans => 'OnlyFans';
+
+  @override
+  String get catalog_tag_pictures => 'Fotos';
+
+  @override
+  String get catalog_tag_pov => 'POV';
+
+  @override
+  String get catalog_tag_teen => '18+';
+
+  @override
+  String get catalog_tag_threesome => 'Ménage';
+
+  @override
+  String get catalog_tag_trans => 'Trans';
+
+  @override
+  String get catalog_tag_vintage => 'Vintage';
+
+  @override
+  String get catalog_tag_voyeur => 'Voyeur';
+
+  @override
+  String get catalog_tag_vr => 'VR';
+
+  @override
   String get catalog_tag_music => 'Music';
 
   @override
@@ -15953,6 +16049,102 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get catalog_tag_jav => 'JAV';
+
+  @override
+  String get catalog_tag_hentai => 'Hentai';
+
+  @override
+  String get catalog_tag_amateur => 'Amador';
+
+  @override
+  String get catalog_tag_anal => 'Anal';
+
+  @override
+  String get catalog_tag_arab => 'Árabe';
+
+  @override
+  String get catalog_tag_asian => 'Asiático';
+
+  @override
+  String get catalog_tag_bbw => 'BBW';
+
+  @override
+  String get catalog_tag_bdsm => 'BDSM';
+
+  @override
+  String get catalog_tag_bisexual => 'Bissexual';
+
+  @override
+  String get catalog_tag_blowjob => 'Boquete';
+
+  @override
+  String get catalog_tag_cams => 'Câmeras ao vivo';
+
+  @override
+  String get catalog_tag_cartoon => 'Desenho';
+
+  @override
+  String get catalog_tag_cosplay => 'Cosplay';
+
+  @override
+  String get catalog_tag_creampie => 'Creampie';
+
+  @override
+  String get catalog_tag_ebony => 'Ébano';
+
+  @override
+  String get catalog_tag_fetish => 'Fetiche';
+
+  @override
+  String get catalog_tag_gay => 'Gay';
+
+  @override
+  String get catalog_tag_hairy => 'Peludo';
+
+  @override
+  String get catalog_tag_indian => 'Indiano';
+
+  @override
+  String get catalog_tag_interracial => 'Inter-racial';
+
+  @override
+  String get catalog_tag_latina => 'Latina';
+
+  @override
+  String get catalog_tag_lesbian => 'Lésbica';
+
+  @override
+  String get catalog_tag_mature => 'Maduras';
+
+  @override
+  String get catalog_tag_milf => 'MILF';
+
+  @override
+  String get catalog_tag_onlyfans => 'OnlyFans';
+
+  @override
+  String get catalog_tag_pictures => 'Fotos';
+
+  @override
+  String get catalog_tag_pov => 'POV';
+
+  @override
+  String get catalog_tag_teen => '18+';
+
+  @override
+  String get catalog_tag_threesome => 'Ménage';
+
+  @override
+  String get catalog_tag_trans => 'Trans';
+
+  @override
+  String get catalog_tag_vintage => 'Vintage';
+
+  @override
+  String get catalog_tag_voyeur => 'Voyeur';
+
+  @override
+  String get catalog_tag_vr => 'VR';
 
   @override
   String get catalog_tag_music => 'Music';
