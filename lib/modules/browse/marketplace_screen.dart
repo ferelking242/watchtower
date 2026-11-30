@@ -5933,8 +5933,29 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           // Search is a page, not a bar dropped into the catalogue: while it is
           // open the logo row and the tabs are gone, so the field and its
           // suggestions own the whole screen.
-          if (!_searching) SliverToBoxAdapter(child: _buildHeader()),
-          if (_searching) SliverToBoxAdapter(child: _buildSearchBar()),
+          //
+          // The swap plays the Library app bar's transition (fade plus a
+          // horizontal reveal, 220 ms), so opening search here looks like
+          // opening it in the library.
+          SliverToBoxAdapter(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SizeTransition(
+                  sizeFactor: animation,
+                  axis: Axis.horizontal,
+                  alignment: Alignment.centerLeft,
+                  child: child,
+                ),
+              ),
+              child: _searching
+                  ? _buildSearchBar(key: const ValueKey('marketplace-search'))
+                  : _buildHeader(key: const ValueKey('marketplace-header')),
+            ),
+          ),
           if (!_searching) _buildTabs(),
           if (!_searching && _tab == _kLiveTab)
             const SliverToBoxAdapter(child: MarketplaceLiveSection())
@@ -6060,9 +6081,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     );
   }
 
-  Widget _buildHeader() {
+  Widget _buildHeader({Key? key}) {
     final palette = MarketplacePalette.of(context);
     return Padding(
+      key: key,
       padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
       child: Row(
         children: [
@@ -6134,8 +6156,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// Reuses the Library's animated field — focus glow, back chevron, clear
   /// button — so searching an extension feels like searching the library. The
   /// filter menu stays outside the field, as it is in the Library.
-  Widget _buildSearchBar() {
+  Widget _buildSearchBar({Key? key}) {
     return Padding(
+      key: key,
       padding: const EdgeInsets.fromLTRB(8, 10, 6, 4),
       child: Row(
         children: [
