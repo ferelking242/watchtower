@@ -243,6 +243,10 @@ void main(List<String> args) async {
       }
       final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
       final splashClock = Stopwatch()..start();
+      // Read the previous launch's phase before the first `_startupStage`
+      // overwrites it; otherwise every launch reports the phase it is
+      // currently in as a crash from the previous one.
+      final previousPhase = await StartupBreadcrumb.takeUncleanPhase();
       // flutter_native_splash only has a generated native/web splash bridge
       // when its generator has run. This project ships a custom Flutter web
       // shell, so preserve/remove are only valid on native platforms.
@@ -525,6 +529,9 @@ void main(List<String> args) async {
         // 12+ owns the system splash; flutter_native_splash keeps it until
         // Flutter has rendered its first frame.
         WidgetsBinding.instance.addPostFrameCallback((_) {
+          // The first frame is up: a later kill (backgrounding, swipe-away)
+          // must not be reported as a startup abort by the next launch.
+          unawaited(StartupBreadcrumb.mark(StartupBreadcrumb.cleanPhase));
           // Fetch + decode the hero artwork while the splash is still up so
           // the home carousel shows posters on its first frame instead of
           // colour blocks. Fire-and-forget: it must never delay the splash
@@ -560,7 +567,10 @@ void main(List<String> args) async {
         });
       }
       unawaited(
-        _postLaunchInit(storage).catchError((Object e, StackTrace st) {
+        _postLaunchInit(storage, previousPhase).catchError((
+          Object e,
+          StackTrace st,
+        ) {
           // Post-launch work must never surface as an unhandled async error:
           // that is what used to take the whole zone down after the app was
           // already visible.
@@ -630,7 +640,10 @@ void _ensureLocalSources() {
   });
 }
 
-Future<void> _postLaunchInit(StorageProvider storage) async {
+Future<void> _postLaunchInit(
+  StorageProvider storage,
+  String? previousPhase,
+) async {
   // Deferred from main() — see comment there. Runs after runApp() so iOS has
   // freed background-app memory before the first Isar Rust FFI string alloc.
   if (!kIsWeb) {
@@ -657,12 +670,18 @@ Future<void> _postLaunchInit(StorageProvider storage) async {
   } catch (_) {}
   AppLogger.setLoggingEnabled(logsEnabled);
   await AppLogger.init();
-  final diedIn = await StartupBreadcrumb.takeUncleanPhase();
+  final diedIn = previousPhase;
   if (diedIn != null) {
+    // `extension pool` is marked from the post-frame callback, so the app
+    // already showed its first frame; a kill there is not a startup abort.
+    final afterFirstFrame = diedIn == 'extension pool';
     AppLogger.log(
-      'previous launch ended during "$diedIn" without reaching the first '
-      'frame — a native abort or a kill, not a Dart exception',
-      logLevel: LogLevel.warning,
+      afterFirstFrame
+          ? 'previous launch ended while starting the extension workers — '
+                'a native abort or a kill, not a Dart exception'
+          : 'previous launch ended during "$diedIn" before the first frame — '
+                'a native abort or a kill, not a Dart exception',
+      logLevel: afterFirstFrame ? LogLevel.info : LogLevel.warning,
     );
   }
   // Session marker, crash classification and the UI-stall watchdog. Runs even
