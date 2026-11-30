@@ -32,6 +32,9 @@ const bool _onboardingOnly = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// 0 captures every screen; the workflow sets a small number for smoke runs.
+const int _maxScreens = int.fromEnvironment('WT_MAX_SCREENS', defaultValue: 0);
+
 /// Screens captured in every pass. Order is the order they appear in the
 /// gallery; parameterised routes are left out because they need live data.
 const List<List<String>> _screens = <List<String>>[
@@ -112,19 +115,27 @@ void main() {
 
     final GoRouter router = _router(tester);
 
-    for (final List<String> screen in _screens) {
+    final int limit = _maxScreens <= 0
+        ? _screens.length
+        : (_maxScreens < _screens.length ? _maxScreens : _screens.length);
+    debugPrint('TOUR_PASS_START $_profile screens=$limit');
+
+    for (final List<String> screen in _screens.take(limit)) {
       final String route = screen[0];
       final String slug = screen[1];
+      final Stopwatch clock = Stopwatch()..start();
       try {
         router.go('/$route');
         await _settle(tester);
         await _shot(binding, tester, slug);
+        debugPrint('TOUR_STEP $slug ${clock.elapsedMilliseconds}ms');
       } catch (error) {
         debugPrint('TOUR_SKIP $route: $error');
       } finally {
         tester.takeException();
       }
     }
+    debugPrint('TOUR_PASS_DONE $_profile');
 
     await _captureOverlays(tester, binding, router);
   });
@@ -265,9 +276,9 @@ Future<void> _settle(WidgetTester tester, {int rounds = 10}) async {
     await tester.pump(const Duration(milliseconds: 120));
   }
   await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 900)),
+    () => Future<void>.delayed(const Duration(milliseconds: 400)),
   );
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 4; i++) {
     await tester.pump(const Duration(milliseconds: 120));
   }
   tester.takeException();

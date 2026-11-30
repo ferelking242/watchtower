@@ -12,6 +12,9 @@ cd "$(dirname "$0")/.."
 
 fail=0
 shot_dir_root="${WT_SHOT_ROOT:-screenshots}"
+passes="${WT_PASSES:-onboarding phone desktop tv}"
+max_screens="${WT_MAX_SCREENS:-0}"
+pass_timeout="${WT_PASS_TIMEOUT:-1500}"
 
 for key in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$key" 0 >/dev/null 2>&1
@@ -35,13 +38,14 @@ run_pass() {
   sleep 3
   echo "::group::capture $tier — $(adb shell wm size | tr -d '\r') @ $(adb shell wm density | tr -d '\r')"
 
-  WT_SHOT_DIR="$shot_dir_root/$tier" flutter drive \
+  WT_SHOT_DIR="$shot_dir_root/$tier" timeout "$pass_timeout" flutter drive \
     --driver=test_driver/screenshots.dart \
     --target=integration_test/ui_tour_test.dart \
     -d emulator-5554 \
     --dart-define=WT_PROFILE="$tier" \
     --dart-define=WT_SKIP_ONBOARDING="$skip" \
     --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
+    --dart-define=WT_MAX_SCREENS="$max_screens" \
     --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" || fail=1
 
   echo "::endgroup::"
@@ -49,9 +53,15 @@ run_pass() {
 
 # First launch has no onboarding marker: capture the showcase. The tour then
 # writes the marker, so the three layout passes open straight on the shell.
-run_pass onboarding reset reset false true
-run_pass phone reset reset true false
-run_pass desktop 1440x900 160 true false
-run_pass tv 1920x1080 160 true false
+# WT_PASSES lets a run target a single tier (smoke test) instead of all four.
+for pass in $passes; do
+  case "$pass" in
+    onboarding) run_pass onboarding reset reset false true ;;
+    phone) run_pass phone reset reset true false ;;
+    desktop) run_pass desktop 1440x900 160 true false ;;
+    tv) run_pass tv 1920x1080 160 true false ;;
+    *) echo "unknown pass: $pass" >&2; fail=1 ;;
+  esac
+done
 
 exit "$fail"

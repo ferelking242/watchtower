@@ -8,6 +8,13 @@ name: UI screenshots
 #   1024–1599 → desktop    ≥ 1600   → TV
 on:
   workflow_dispatch:
+    inputs:
+      passes:
+        description: 'Tiers to capture (space separated: onboarding phone desktop tv)'
+        default: 'onboarding phone desktop tv'
+      max_screens:
+        description: 'Limit screens per pass (0 = every screen)'
+        default: '0'
   # Not every `lib/**` commit: the tour takes ~30 minutes on an emulator, and
   # this repository pushes to main several times an hour. Launch it from the
   # Actions tab (or dispatch it) after a UI change.
@@ -120,6 +127,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          WT_PASSES: ${{ github.event.inputs.passes || 'onboarding phone desktop tv' }}
+          WT_MAX_SCREENS: ${{ github.event.inputs.max_screens || '0' }}
         with:
           api-level: 34
           target: google_apis
