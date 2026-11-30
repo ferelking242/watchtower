@@ -8,19 +8,22 @@ name: UI screenshots
 #   1024–1599 → desktop    ≥ 1600   → TV
 on:
   workflow_dispatch:
+  # Not every `lib/**` commit: the tour takes ~30 minutes on an emulator, and
+  # this repository pushes to main several times an hour. Launch it from the
+  # Actions tab (or dispatch it) after a UI change.
   push:
     branches: [main]
     paths:
-      - 'lib/**'
       - 'integration_test/**'
       - 'test_driver/**'
+      - 'tool/ui_screenshots.sh'
       - '.github/workflows/ui-screenshots.yml'
   schedule:
     - cron: '0 4 * * 1'
 
 concurrency:
   group: ui-screenshots-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   screenshots:
