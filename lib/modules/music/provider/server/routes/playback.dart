@@ -411,7 +411,8 @@ class ServerPlaybackRoutes {
       // stream usually makes the retry succeed. Keep the first failure as a
       // warning and only report an error when the retry also fails.
       AppLogger.log.w(
-        'Proxy first attempt failed for ${track.query.name}: $e',
+        'Proxy first attempt failed for ${track.query.name}'
+        '${e is dio_lib.DioException && e.response?.statusCode != null ? ' (HTTP ${e.response!.statusCode})' : ': $e'}',
       );
       final refreshed = await ref
           .read(sourcedTrackProvider(track.query).notifier)
