@@ -297,6 +297,7 @@ class _MangaChapterPageGalleryState
       _readerController.setPageIndex(
         _isDoublePageActive ? index : _geCurrentIndex(index),
         true,
+        totalPages: _chapterUrlModel.pageUrls.length,
       );
     }
     disposePreloadManager();
@@ -316,6 +317,7 @@ class _MangaChapterPageGalleryState
         _readerController.setPageIndex(
           _isDoublePageActive ? index : _geCurrentIndex(index),
           true,
+          totalPages: _chapterUrlModel.pageUrls.length,
         );
       }
     } else if (state == AppLifecycleState.resumed) {
@@ -1594,6 +1596,7 @@ class _MangaChapterPageGalleryState
           _readerController.setPageIndex(
             _isDoublePageActive ? idx : _geCurrentIndex(idx),
             false,
+            totalPages: _chapterUrlModel.pageUrls.length,
           );
           ref.read(currentIndexProvider(chapter).notifier).setCurrentIndex(idx);
         }
@@ -1879,6 +1882,7 @@ class _MangaChapterPageGalleryState
       _readerController.setPageIndex(
         _isDoublePageActive ? idx : _geCurrentIndex(idx),
         false,
+        totalPages: _chapterUrlModel.pageUrls.length,
       );
     }
     if (_readerController.chapter.id != pages[actualIndex].chapter!.id) {

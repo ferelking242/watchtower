@@ -374,15 +374,25 @@ class ReaderController extends _$ReaderController {
     return urls.length;
   }
 
-  void setPageIndex(int newIndex, bool save) {
+  void setPageIndex(int newIndex, bool save, {int? totalPages}) {
     if (incognitoMode) return;
     final wasRead = chapter.isRead ?? false;
     final isContinuousLike =
         getReaderMode() == ReaderMode.verticalContinuous ||
         getReaderMode() == ReaderMode.webtoon;
-    final isRead = isContinuousLike
-        ? (newIndex + 2) >= getPageLength([]) - 1
-        : (newIndex + 2) >= getPageLength([]);
+    // The reader knows the real page count of the chapter it opened; the cached
+    // one is only a fallback, and it is 0 once the entry has been evicted.
+    final pageLength = (totalPages != null && totalPages > 0)
+        ? totalPages
+        : getPageLength([]);
+    // Finished means the last page was reached. The old `+2` tolerance greyed a
+    // chapter two pages early, and with an unknown length (`pageLength == 0`)
+    // the comparison was true on the first scroll, so merely opening a chapter
+    // marked it read.
+    final isRead = pageLength > 0 &&
+        (isContinuousLike
+            ? (newIndex + 2) >= pageLength
+            : newIndex >= pageLength - 1);
     if (isRead || save) {
       // Bound the list: it used to grow by one entry per chapter ever opened,
       // so `getIsarSetting()` decoded an ever-larger list on every scroll tick
