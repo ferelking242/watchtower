@@ -47,6 +47,8 @@ runs:
       env:
         TARGETS: ${{ inputs.targets }}
         ANDROID_API: ${{ inputs.android-api }}
+        GOMOBILE_VERSION: v0.0.0-20251209145715-2553ed8ce294
+        GOFLAGS: -mod=mod
       run: |
         set -euo pipefail
         NDK="${ANDROID_HOME}/ndk/28.2.13676358"
@@ -55,7 +57,13 @@ runs:
           exit 1
         fi
         export ANDROID_NDK_HOME="$NDK"
+        # gomobile/gobind compile against golang.org/x/mobile/bind, which is not
+        # an app dependency, so it has to join the module graph first (this is
+        # what `go get -u golang.org/x/mobile` does in go/build_go.sh). The
+        # module files are restored afterwards so the tree stays clean.
+        trap 'git -C .. checkout -- go/go.mod go/go.sum' EXIT
         cd go
+        go get "golang.org/x/mobile@${GOMOBILE_VERSION}"
         gomobile bind -v \
           -tags mobile \
           -target="$TARGETS" \
