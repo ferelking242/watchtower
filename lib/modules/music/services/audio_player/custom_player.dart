@@ -120,6 +120,9 @@ class CustomPlayer extends Player {
       // diagnosable instead of just "Failed to open <url>".
       stream.log.listen((event) {
         if (event.level != 'error') return;
+        // media_kit probes optional mpv properties (`osc`, ...) that the
+        // Android mpv build does not expose; the rejection is harmless.
+        if (event.text.contains('property not found')) return;
         final prefix = event.prefix.trim();
         if (prefix == 'cplayer' ||
             prefix == 'stream' ||
@@ -234,6 +237,14 @@ class CustomPlayer extends Player {
   }
 
   NativePlayer get nativePlayer => platform as NativePlayer;
+
+  @override
+  Future<void> open(Playable playable, {bool play = true}) async {
+    // media_kit enables cache-on-disk by default; libmpv then tries to create
+    // a cache file for every stream and logs "Failed to create file cache".
+    await nativePlayer.setProperty('cache-on-disk', 'no');
+    return super.open(playable, play: play);
+  }
 
   Future<void> insert(int index, Media media) async {
     final addedMediaCompleter = Completer<int>();

@@ -406,14 +406,24 @@ class ServerPlaybackRoutes {
     );
     try {
       res = await _getWithRedirects(url, options);
-    } catch (e, stack) {
-      AppLogger.reportError(e, stack);
+    } catch (e) {
+      // The first CDN hit often 403s on a freshly-minted URL; refreshing the
+      // stream usually makes the retry succeed. Keep the first failure as a
+      // warning and only report an error when the retry also fails.
+      AppLogger.log.w(
+        'Proxy first attempt failed for ${track.query.name}: $e',
+      );
       final refreshed = await ref
           .read(sourcedTrackProvider(track.query).notifier)
           .refreshStreamingUrl();
       url = refreshed.url!;
       AppLogger.log.i('Refreshing ${track.query.name}: $url');
-      res = await _getWithRedirects(url, options);
+      try {
+        res = await _getWithRedirects(url, options);
+      } catch (retryError, retryStack) {
+        AppLogger.reportError(retryError, retryStack);
+        rethrow;
+      }
     }
 
     AppLogger.log.i(
