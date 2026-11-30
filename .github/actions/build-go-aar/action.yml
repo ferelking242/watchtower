@@ -42,6 +42,29 @@ runs:
         ls "$(go env GOPATH)/bin"
         go version
 
+    - name: Ensure Android NDK 28.2
+      shell: bash
+      run: |
+        set -euo pipefail
+        NDK="${ANDROID_HOME}/ndk/28.2.13676358"
+        if [ -f "$NDK/source.properties" ]; then
+          echo "NDK 28.2 already present"
+          exit 0
+        fi
+        SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        for attempt in 1 2 3; do
+          echo "NDK 28.2 install attempt $attempt"
+          set +o pipefail
+          if yes | "$SDKMANAGER" --install "ndk;28.2.13676358" --sdk_root="$ANDROID_HOME"; then
+            set -o pipefail
+            if [ -f "$NDK/source.properties" ]; then exit 0; fi
+          fi
+          set -o pipefail
+          sleep 10
+        done
+        echo "::error::Failed to install Android NDK 28.2"
+        exit 1
+
     - name: Bind the AAR
       shell: bash
       env:
