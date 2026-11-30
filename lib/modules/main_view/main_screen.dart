@@ -2138,6 +2138,8 @@ class _FloatingDockState extends State<_FloatingDock> {
     return loc == route;
   }
 
+  static bool _dockLogged = false;
+
   // The pill has to fit what _DockItemWidget stacks — icon, label and active
   // dot — at the current text scale. A fixed height cut the labels off and
   // painted the overflow stripes over the dock on a 411 dp phone.
@@ -2161,10 +2163,14 @@ class _FloatingDockState extends State<_FloatingDock> {
     final double base =
         _baseDockHeight * dockScale + (dockScale > 1.0 ? 6.0 : 0.0);
     final double result = math.max(base, itemHeight + pillPadding + 2.0);
-    debugPrint(
-      'TOUR_DOCK scale=$dockScale base=$base icon=$iconSize labels=$showLabels '
-      'edit=$editMode label=$labelHeight tail=$tailHeight result=$result',
-    );
+    if (!_dockLogged) {
+      _dockLogged = true;
+      debugPrint(
+        'TOUR_DOCK scale=$dockScale base=$base icon=$iconSize '
+        'labels=$showLabels edit=$editMode label=$labelHeight '
+        'tail=$tailHeight result=$result',
+      );
+    }
     return result;
   }
 
