@@ -5,8 +5,10 @@ on:
     branches: [main, master]
     paths:
       - 'android/**'
+      - 'go/**'
       - 'lib/**'
       - 'pubspec.yaml'
+      - '.github/actions/**'
       - '.github/workflows/build-android-tv.yml'
   workflow_dispatch:
 
@@ -105,6 +107,11 @@ jobs:
       # ABIs with the watchtowerCiAbi gradle property, so --split-per-abi can
       # never produce per-ABI APKs. Build one self-contained APK per TV ABI
       # instead (ORG_GRADLE_PROJECT_* exports the Gradle project property).
+      - name: Build Go sidecar (torrent + Telegram)
+        uses: ./.github/actions/build-go-aar
+        with:
+          targets: android/arm,android/arm64,android/amd64
+
       - name: Build TV APK (arm64-v8a)
         env:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"

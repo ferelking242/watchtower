@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/telegram/telegram_channel_screen.dart';
 import 'package:watchtower/services/telegram/telegram_client.dart';
@@ -340,6 +341,23 @@ class _SetupViewState extends State<_SetupView> {
     super.dispose();
   }
 
+  /// my.telegram.org/apps is the only place an api_id/api_hash can be created;
+  /// opening it here saves the user from typing the address on a TV remote.
+  Future<void> _openApiPage() async {
+    final uri = Uri.parse('https://my.telegram.org/apps');
+    var opened = false;
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Open $uri in a browser.')),
+      );
+    }
+  }
+
   Future<void> _save() async {
     final apiId = int.tryParse(_apiId.text.trim());
     final hash = _apiHash.text.trim();
@@ -397,11 +415,20 @@ class _SetupViewState extends State<_SetupView> {
               const Text(
                 'Watchtower connects as a real Telegram client, so it needs an '
                 'application of its own, exactly like the desktop app.\n\n'
-                '1. Open my.telegram.org → API development tools.\n'
-                '2. Create an application (any name).\n'
+                '1. Open my.telegram.org and sign in with your phone number.\n'
+                '2. API development tools → create an application (any name).\n'
                 '3. Copy the api_id and api_hash below.\n\n'
                 'They are stored on this device only, next to the session, and '
                 'never leave it.',
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _openApiPage,
+                  icon: const Icon(Broken.global),
+                  label: const Text('Open my.telegram.org'),
+                ),
               ),
             ],
           ),

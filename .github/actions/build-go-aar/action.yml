@@ -1,0 +1,91 @@
+name: Build Go sidecar
+description: >
+  Compile the Go server (torrent + Telegram MTProto bridge) with gomobile and
+  replace android/app/libs/libmtorrentserver.aar, then assert the Telegram
+  routes really made it into the binary. The AAR is committed to the repo, so
+  without this step an APK keeps shipping whatever Go code was last built by
+  hand.
+
+inputs:
+  targets:
+    description: gomobile -target list (e.g. android/arm64).
+    required: false
+    default: android/arm64
+  android-api:
+    description: Minimum Android API level.
+    required: false
+    default: "21"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: go/go.mod
+        cache-dependency-path: go/go.sum
+
+    - name: Install gomobile
+      shell: bash
+      env:
+        # Pinned on purpose: @latest already requires Go 1.26, while the bind
+        # below must run with the toolchain go/go.mod asks for (1.25).
+        GOMOBILE_VERSION: v0.0.0-20251209145715-2553ed8ce294
+      run: |
+        set -euo pipefail
+        go install "golang.org/x/mobile/cmd/gomobile@${GOMOBILE_VERSION}"
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+        go version
+
+    - name: Bind the AAR
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+        ANDROID_API: ${{ inputs.android-api }}
+      run: |
+        set -euo pipefail
+        NDK="${ANDROID_HOME}/ndk/28.2.13676358"
+        if [ ! -d "$NDK" ]; then
+          echo "::error::Android NDK 28.2 is missing at $NDK"
+          exit 1
+        fi
+        export ANDROID_NDK_HOME="$NDK"
+        cd go
+        gomobile bind -v \
+          -tags mobile \
+          -target="$TARGETS" \
+          -androidapi "$ANDROID_API" \
+          -ldflags="-s -w -checklinkname=0" \
+          -trimpath \
+          -o ../android/app/libs/libmtorrentserver.aar \
+          ./binding/mobile
+
+    - name: Verify the Telegram bridge is inside the AAR
+      shell: bash
+      run: |
+        set -euo pipefail
+        AAR=android/app/libs/libmtorrentserver.aar
+        test -f "$AAR"
+        ls -lh "$AAR"
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        unzip -qo "$AAR" -d "$tmp"
+        found=0
+        for so in "$tmp"/jni/*/libgojni.so; do
+          [ -f "$so" ] || continue
+          found=1
+          echo "checking $(basename "$(dirname "$so")")"
+          # A stale AAR is invisible in the APK: assert the /tg/ mux patterns
+          # are in the compiled Go string table.
+          for marker in '/tg/status' '/tg/stream' '/tg/login/bot'; do
+            if ! strings -a "$so" | grep -q -- "$marker"; then
+              echo "::error::Telegram route $marker is missing from $so"
+              exit 1
+            fi
+          done
+        done
+        if [ "$found" -ne 1 ]; then
+          echo "::error::The AAR contains no libgojni.so"
+          exit 1
+        fi
+        echo "Telegram bridge present in every ABI"
