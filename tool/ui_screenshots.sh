@@ -15,6 +15,17 @@ shot_dir_root="${WT_SHOT_ROOT:-screenshots}"
 passes="${WT_PASSES:-onboarding phone desktop tv}"
 max_screens="${WT_MAX_SCREENS:-0}"
 pass_timeout="${WT_PASS_TIMEOUT:-1500}"
+# Profile by default: an AOT build has no debug banner and no overflow stripes,
+# so the gallery shows the app as users see it. `--release` is not an option —
+# the app reports through the VM service extension that release builds drop.
+build_mode="${WT_BUILD_MODE:-profile}"
+
+case "$build_mode" in
+  release) mode_flag="--release" ;;
+  profile) mode_flag="--profile" ;;
+  debug) mode_flag="--debug" ;;
+  *) echo "unknown build mode: $build_mode" >&2; exit 2 ;;
+esac
 
 for key in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$key" 0 >/dev/null 2>&1
@@ -42,6 +53,7 @@ run_pass() {
     --driver=test_driver/screenshots.dart \
     --target=integration_test/ui_tour_test.dart \
     -d emulator-5554 \
+    "$mode_flag" \
     --dart-define=WT_PROFILE="$tier" \
     --dart-define=WT_SKIP_ONBOARDING="$skip" \
     --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \

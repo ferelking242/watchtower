@@ -100,6 +100,26 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
+  // A clipped layout only surfaces as a hazard stripe in the screenshot, and
+  // `takeException` throws the text away. Keep it in the log, with the widget
+  // that owns the overflowing RenderFlex, so the culprit can be found.
+  final void Function(FlutterErrorDetails)? upstreamOnError =
+      FlutterError.onError;
+  FlutterError.onError = (FlutterErrorDetails details) {
+    final String text = details.exceptionAsString();
+    if (text.contains('overflowed')) {
+      debugPrint('TOUR_OVERFLOW $text');
+      final List<DiagnosticsNode>? info = details.informationCollector?.call()
+          .toList();
+      if (info != null && info.isNotEmpty) {
+        debugPrint(
+          'TOUR_OVERFLOW_AT ${info.map((n) => n.toString()).join(' | ')}',
+        );
+      }
+    }
+    upstreamOnError?.call(details);
+  };
+
   testWidgets('capture the $_profile pass', (tester) async {
     await _prepareAppSupport();
     app.main(const <String>[]);
