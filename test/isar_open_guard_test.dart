@@ -40,6 +40,22 @@ PropertySchema _property(
   return PropertySchema(id: id, name: name, type: type, target: target);
 }
 
+IndexSchema _index(String name, {bool unique = true, int id = 3}) {
+  return IndexSchema(
+    id: id,
+    name: name,
+    unique: unique,
+    replace: false,
+    properties: [
+      IndexPropertySchema(
+        name: name,
+        type: IndexType.value,
+        caseSensitive: false,
+      ),
+    ],
+  );
+}
+
 Schema<dynamic> _embeddedSchema(String name, {int id = 7}) {
   return Schema<dynamic>(
     id: id,
@@ -140,7 +156,9 @@ void main() {
       expect(await guard.prepareOpen(schemas), IsarOpenRecovery.none);
       expect(await dbFile(temp).exists(), isTrue);
       expect(
-        await File('${temp.path}/watchtowerDb.schema_fingerprint').exists(),
+        await File(
+          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
+        ).exists(),
         isTrue,
       );
     });
@@ -273,6 +291,51 @@ void main() {
     });
   });
 
+  group('fingerprint v2 migration', () {
+    test('adopts a legacy fingerprint instead of wiping the database', () async {
+      await writeDb(temp);
+      await File(
+        '${temp.path}/watchtowerDb.schema_fingerprint',
+      ).writeAsString('legacy-v1');
+      final guard = IsarOpenGuard(temp);
+      final schemas = [
+        _collection('Manga', properties: [_property('title')]),
+      ];
+
+      expect(await guard.prepareOpen(schemas), IsarOpenRecovery.none);
+      expect(await dbFile(temp).exists(), isTrue);
+      expect(
+        await File(
+          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
+        ).exists(),
+        isTrue,
+      );
+    });
+
+    test('an index-only change keeps the database', () async {
+      final guard = IsarOpenGuard(temp);
+      final unique = [
+        _collection(
+          'LocalFileCache',
+          properties: [_property('filePath')],
+          indexes: {'filePath': _index('filePath')},
+        ),
+      ];
+      final notUnique = [
+        _collection(
+          'LocalFileCache',
+          properties: [_property('filePath')],
+          indexes: {'filePath': _index('filePath', unique: false)},
+        ),
+      ];
+      await guard.prepareOpen(unique);
+      await writeDb(temp);
+
+      expect(await guard.prepareOpen(notUnique), IsarOpenRecovery.none);
+      expect(await dbFile(temp).exists(), isTrue);
+    });
+  });
+
   group('quarantine', () {
     test('keeps at most two database sets', () async {
       final guard = IsarOpenGuard(temp);
@@ -283,7 +346,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await writeDb(temp);
         await File(
-          '${temp.path}/watchtowerDb.schema_fingerprint',
+          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
         ).writeAsString('stale-$i');
         await guard.prepareOpen(schemas);
       }

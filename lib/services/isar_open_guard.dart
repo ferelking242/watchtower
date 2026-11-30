@@ -55,6 +55,12 @@ class IsarOpenGuard {
   static String fingerprintFileName(String databaseName) =>
       '$databaseName.schema_fingerprint';
 
+  /// Fingerprint format introduced when index-only schema changes stopped
+  /// quarantining the database. Kept separate so an existing v1 fingerprint
+  /// is adopted once instead of being mistaken for an incompatible schema.
+  static String fingerprintV2FileName(String databaseName) =>
+      '$databaseName.schema_fingerprint_v2';
+
   /// Directory that holds the database files.
   final Directory directory;
 
@@ -67,14 +73,17 @@ class IsarOpenGuard {
 
   File get _fingerprintFile =>
       File('${directory.path}/${fingerprintFileName(name)}');
+  File get _fingerprintFileV2 =>
+      File('${directory.path}/${fingerprintV2FileName(name)}');
   File get _legacyVersionFile => File('${directory.path}/$name.schema_version');
   File get _inflightFile => File('${directory.path}/$name.open_inflight');
   File get _failuresFile => File('${directory.path}/$name.open_failures');
 
-  /// Stable hash of everything `Isar.open` receives: collection names and ids,
-  /// property names, types and targets, indexes and links. Sorted, so a
-  /// regenerated file with a different declaration order is not a schema
-  /// change.
+  /// Stable hash of the parts of `Isar.open` that change property offsets:
+  /// collection names and ids, property names, types and targets, links and
+  /// embedded schemas. Sorted, so a regenerated file with a different
+  /// declaration order is not a schema change. Indexes are excluded because
+  /// Isar migrates index-only changes without touching the data.
   static String fingerprint(
     List<CollectionSchema<dynamic>> schemas, {
     String salt = '',
@@ -86,15 +95,9 @@ class IsarOpenGuard {
               .map((p) => '${p.name}:${p.type.schemaName}:${p.target ?? ''}')
               .toList()
             ..sort();
-      final indexes = schema.indexes.values.map((index) {
-        final indexProperties =
-            index.properties
-                .map((p) => '${p.name}:${p.type.name}:${p.caseSensitive}')
-                .toList()
-              ..sort();
-        return '${index.name}:${index.unique}:${index.replace}:'
-            '${indexProperties.join(',')}';
-      }).toList()..sort();
+      // Indexes are deliberately not part of the fingerprint. Isar can add,
+      // drop or make an index non-unique in place; hashing the index made an
+      // index-only release quarantine the user's entire library.
       final links =
           schema.links.values
               .map(
@@ -108,7 +111,6 @@ class IsarOpenGuard {
       collections.add(
         '${schema.name}#${schema.id}'
         '{p[${properties.join(';')}]'
-        'i[${indexes.join(';')}]'
         'l[${links.join(';')}]'
         'e[${embedded.join(';')}]}',
       );
@@ -138,6 +140,7 @@ class IsarOpenGuard {
       }
       if (failures == 1 && await _quarantine('aborted-open') != null) {
         await _write(_fingerprintFile, current);
+        await _write(_fingerprintFileV2, current);
         return IsarOpenRecovery.abortedOpen;
       }
 
@@ -150,18 +153,21 @@ class IsarOpenGuard {
           final moved = await _quarantine('schema-version');
           await _write(_legacyVersionFile, _salt);
           await _write(_fingerprintFile, current);
+          await _write(_fingerprintFileV2, current);
           if (moved != null) return IsarOpenRecovery.schemaChanged;
         }
       }
 
-      final stored = await _read(_fingerprintFile);
-      if (stored == null) {
-        // First launch of a build that has this guard: adopt the schema on
-        // disk instead of wiping a database that the manual version gate
-        // already validated.
+      final storedV2 = await _read(_fingerprintFileV2);
+      if (storedV2 == null) {
+        // First launch of the v2 fingerprint (or of the guard itself): adopt
+        // the database on disk. The manual version gate above already
+        // quarantined snapshots whose property schema is incompatible.
+        await _write(_fingerprintFileV2, current);
         await _write(_fingerprintFile, current);
-      } else if (stored != current) {
+      } else if (storedV2 != current) {
         final moved = await _quarantine('schema-change');
+        await _write(_fingerprintFileV2, current);
         await _write(_fingerprintFile, current);
         if (moved != null) return IsarOpenRecovery.schemaChanged;
       }
@@ -171,6 +177,12 @@ class IsarOpenGuard {
       return IsarOpenRecovery.none;
     }
   }
+
+  /// Moves the current database aside without deleting it.
+  ///
+  /// Used when `Isar.open` fails repeatedly: the files stay recoverable in
+  /// `isar-quarantine` instead of being erased by a transient open error.
+  Future<String?> quarantineCurrent(String reason) => _quarantine(reason);
 
   /// Records that an open is running. Left behind if the process dies.
   Future<void> markOpening() async {

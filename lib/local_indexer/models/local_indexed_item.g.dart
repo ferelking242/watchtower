@@ -140,7 +140,7 @@ const LocalIndexedItemSchema = CollectionSchema(
     r'filePath': IndexSchema(
       id: 1618033988749894848,
       name: r'filePath',
-      unique: true,
+      unique: false,
       replace: false,
       properties: [
         IndexPropertySchema(

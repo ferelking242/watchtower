@@ -577,22 +577,14 @@ class StorageProvider {
       } catch (_) {}
     }
 
-    // Helper: delete the on-disk files so the next open starts fresh.
-    Future<void> deleteDbFiles() async {
-      for (final suffix in ['.isar', '.isar.lock', '.isar.tmp']) {
-        try {
-          final f = File('${dir!.path}/watchtowerDb$suffix');
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
-      }
-    }
-
     // ── Guarded DB open ─────────────────────────────────────────────────
     // `isar_get_offsets` copies the native property offsets into a buffer
     // sized by the Dart schema, and an abort there kills the process before
     // Dart can catch it (see the note on `IsarOpenGuard`). The guard sets
     // aside a database built from another schema, and one that killed the
     // previous launch, so a stale or damaged DB cannot crash-loop the app.
+    // Bump only for property/enum changes that change native offsets. Index
+    // changes are migrated in place and must not wipe the library.
     const kCurrentDbVersion =
         '14'; // +LocalIndexer music kind/tags (schema enum change forces wipe)
     final guard = IsarOpenGuard(dir!, salt: kCurrentDbVersion);
@@ -642,28 +634,37 @@ class StorageProvider {
     } catch (e) {
       final eMsg = e.toString();
       debugPrint(
-        '[initDB] Isar.open failed ($eMsg) — evicting zombie, deleting stale DB, retrying',
+        '[initDB] Isar.open failed ($eMsg) — evicting zombie and retrying '
+        'the same database',
       );
 
-      // Step 1: evict any zombie Isar registered during the failed open.
+      // A failed open must never erase the library. Retry the existing files
+      // once (the usual cause is a zombie instance or a transient lock), and
+      // only then move them to quarantine.
       await evictBrokenInstance();
+      await Future.delayed(const Duration(milliseconds: 250));
 
-      // Step 2: delete stale on-disk files (schema mismatch from old build).
-      await deleteDbFiles();
-
-      // Step 3: first retry on a clean slate.
       try {
         isar = await openGuarded();
       } catch (e2) {
         debugPrint(
-          '[initDB] retry-1 failed ($e2) — evicting again, waiting 500ms, final attempt',
+          '[initDB] retry-1 failed ($e2) — quarantining the database and '
+          'opening a fresh one',
         );
-
-        // The open may have registered another zombie — evict it too.
         await evictBrokenInstance();
+        final quarantined = await guard.quarantineCurrent('open-failed');
+        AppLogger.log(
+          quarantined == null
+              ? 'Isar.open failed; no database files to quarantine'
+              : 'Isar.open failed; database moved to $quarantined',
+          logLevel: LogLevel.error,
+          tag: LogTag.maintenance,
+          error: e2,
+          stackTrace: StackTrace.current,
+        );
         await Future.delayed(const Duration(milliseconds: 500));
 
-        // Step 4: final attempt — let it throw if the DB is unrecoverable.
+        // Final attempt on a fresh database; let it throw if unrecoverable.
         isar = await openGuarded();
       }
     }

@@ -14,7 +14,11 @@ class LocalFileCache {
   Id id = Isar.autoIncrement;
 
   /// Chemin absolu du fichier.
-  @Index(unique: true, caseSensitive: false)
+  ///
+  /// Not unique: a database migrated from an older build can already contain
+  /// duplicate paths, and a unique Isar index makes every subsequent scan fail
+  /// with `Unique index violated`. The writer deduplicates paths itself.
+  @Index(caseSensitive: false)
   late String filePath;
 
   /// Taille en octets (signature rapide).

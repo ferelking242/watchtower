@@ -69,7 +69,9 @@ class LocalIndexedItem {
   bool userLocked = false;
 
   // ── Fichier source ──────────────────────────────────────────────────────
-  @Index(unique: true, caseSensitive: false)
+  /// Not unique: legacy databases may already contain duplicate paths, and a
+  /// unique index would abort every scan. The writer deduplicates paths.
+  @Index(caseSensitive: false)
   late String filePath;
 
   /// Taille en octets.

@@ -63,7 +63,7 @@ const LocalFileCacheSchema = CollectionSchema(
     r'filePath': IndexSchema(
       id: 5678901234567890123,
       name: r'filePath',
-      unique: true,
+      unique: false,
       replace: false,
       properties: [
         IndexPropertySchema(
