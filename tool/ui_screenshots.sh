@@ -15,6 +15,7 @@ shot_dir_root="${WT_SHOT_ROOT:-screenshots}"
 passes="${WT_PASSES:-onboarding phone desktop tv}"
 max_screens="${WT_MAX_SCREENS:-0}"
 pass_timeout="${WT_PASS_TIMEOUT:-1500}"
+pass_retries="${WT_PASS_RETRIES:-1}"
 # Profile by default: an AOT build has no debug banner and no overflow stripes,
 # so the gallery shows the app as users see it. `--release` is not an option —
 # the app reports through the VM service extension that release builds drop.
@@ -66,20 +67,29 @@ run_pass() {
   grant_permissions
   echo "::group::capture $tier — $(adb shell wm size | tr -d '\r') @ $(adb shell wm density | tr -d '\r')"
 
-  WT_SHOT_DIR="$shot_dir_root/$tier" timeout "$pass_timeout" flutter drive \
-    --driver=test_driver/screenshots.dart \
-    --target=integration_test/ui_tour_test.dart \
-    -d emulator-5554 \
-    "$mode_flag" \
-    --dart-define=WT_PROFILE="$tier" \
-    --dart-define=WT_SKIP_ONBOARDING="$skip" \
-    --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
-    --dart-define=WT_MAX_SCREENS="$max_screens" \
-    --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" || {
+  # The captures only reach the host when the test finishes, so a process death
+  # in the middle of a pass loses the whole tier. Retry once before giving up.
+  attempt=1
+  while : ; do
+    WT_SHOT_DIR="$shot_dir_root/$tier" timeout "$pass_timeout" flutter drive \
+      --driver=test_driver/screenshots.dart \
+      --target=integration_test/ui_tour_test.dart \
+      -d emulator-5554 \
+      "$mode_flag" \
+      --dart-define=WT_PROFILE="$tier" \
+      --dart-define=WT_SKIP_ONBOARDING="$skip" \
+      --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
+      --dart-define=WT_MAX_SCREENS="$max_screens" \
+      --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" && break
+    if [ "$attempt" -ge "$((pass_retries + 1))" ]; then
       fail=1
       # A launch failure only shows up in logcat; keep it next to the captures.
       adb logcat -d -t 3000 > "$shot_dir_root/$tier-logcat.txt" 2>/dev/null || true
-    }
+      break
+    fi
+    attempt=$((attempt + 1))
+    echo "retrying $tier pass (attempt $attempt)"
+  done
 
   echo "::endgroup::"
 }

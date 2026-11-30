@@ -77,9 +77,9 @@ const List<List<String>> _screens = <List<String>>[
   <String>['createBackup', 'settings-create-backup'],
   <String>['transfer', 'transfer'],
   <String>['massMigration', 'mass-migration'],
-  <String>['smartLibrary', 'smart-library'],
-  <String>['localSources', 'local-sources'],
-  <String>['localHowTo', 'local-how-to'],
+  // smartLibrary / localSources / localHowTo are left out: opening them asks
+  // the OS for media access, and the permission sheet stops the frame
+  // pipeline, which stalls the whole pass.
   <String>['statistics', 'statistics'],
   <String>['categories', 'categories'],
   <String>['schedule', 'schedule'],
