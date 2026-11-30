@@ -554,11 +554,9 @@ class GetIsolateService {
                   '${source?.name ?? source?.id ?? "?"}[${source?.lang ?? "?"}]';
 
               // ── Timing + entry log ──
+              // The root isolate already logs the call start/end (`→`/`←`),
+              // so the worker only reports failures here.
               final sw = Stopwatch()..start();
-              print(
-                '[EXT][INFO] ▶ $serviceType [$srcId] '
-                'origin=${safeUrlOriginForLog(url?.toString() ?? "")}',
-              );
 
               // Tell the root isolate the call is actually running: its timeout
               // budget must measure execution, not time spent queued behind the
@@ -597,24 +595,6 @@ class GetIsolateService {
                   }
                 }, serviceType: serviceType);
                 sw.stop();
-
-                // ── Result summary log ──
-                // Name the payload semantically: `MManga` is the extension
-                // DTO for a *detail* record, which reads as a bug when the
-                // call was `getVideoList`/`getRecommendations`.
-                String resultSummary;
-                if (result is List) {
-                  resultSummary = '${result.length} item(s)';
-                } else if (result is MPages) {
-                  resultSummary = '${result.list.length} items';
-                } else if (result is MManga) {
-                  resultSummary = 'detail record';
-                } else {
-                  resultSummary = result.runtimeType.toString();
-                }
-                print(
-                  '[EXT][INFO] ◀ $serviceType [$srcId] OK ${sw.elapsedMilliseconds}ms → $resultSummary',
-                );
 
                 responsePort.send({'success': true, 'data': result});
               } catch (e, st) {

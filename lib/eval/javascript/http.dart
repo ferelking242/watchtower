@@ -169,6 +169,13 @@ Future<String> _toHttpResponse(
     String details = '',
     LogLevel level = LogLevel.debug,
   }) {
+    // MClient already logs the request start/end for every call; the trace
+    // start/complete lines only add sourceId, so keep them out of the log
+    // unless the bridge took a different path (browser fallback, error).
+    if (level == LogLevel.debug &&
+        (phase == 'start' || phase == 'complete')) {
+      return;
+    }
     AppLogger.log(
       '[HTTP-TRACE] id=$traceId sourceId=${sourceId ?? "-"} '
       'phase=$phase${details.isEmpty ? "" : " $details"} '
@@ -425,11 +432,11 @@ Future<String> _toHttpResponse(
       logLevel: resp.statusCode >= 400 ? LogLevel.warning : LogLevel.debug,
       tag: LogTag.network,
     );
-    // Always log a body snippet so scraping failures are diagnosable:
-    //  - 4xx/5xx → LogLevel.warning  (visible in all modes)
-    //  - 200      → LogLevel.debug    (visible in Verbose/Debug/Extreme only;
-    //               NET tag is disabled in Normal mode so there is zero noise)
-    if (resp.body.isNotEmpty) {
+    // Always log an error body so scraping failures are diagnosable. A
+    // successful 200 body is only useful in Extreme mode; logging 300 chars
+    // for every request made Verbose unreadable.
+    if (resp.body.isNotEmpty &&
+        (resp.statusCode >= 400 || AppLogger.isExtremeMode)) {
       final snippet = resp.body.length > 300
           ? '${resp.body.substring(0, 300)}…'
           : resp.body;
@@ -574,7 +581,8 @@ Future<String> _toHttpResponseViaProxy(
       logLevel: statusCode >= 400 ? LogLevel.warning : LogLevel.debug,
       tag: LogTag.network,
     );
-    if (respBody.isNotEmpty) {
+    if (respBody.isNotEmpty &&
+        (statusCode >= 400 || AppLogger.isExtremeMode)) {
       final snippet = respBody.length > 300
           ? '${respBody.substring(0, 300)}…'
           : respBody;

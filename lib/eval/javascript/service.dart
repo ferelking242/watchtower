@@ -36,6 +36,10 @@ import '../interface.dart';
 // top-level helpers below without a class instance.
 // ─────────────────────────────────────────────────────────────────────────────
 void _extLog(String level, String msg) {
+  // The isolate bridge already logs the call start (`→`) and end (`←`); the
+  // per-method entry lines (`MKissa[en] · getDetail origin=…`) duplicate them.
+  // Keep result lines (`… → 12 items`), warnings and errors.
+  if (level == 'INFO' && msg.contains(' · ') && !msg.contains('→')) return;
   final lvl = switch (level) {
     'ERROR' => LogLevel.error,
     'WARN' => LogLevel.warning,
