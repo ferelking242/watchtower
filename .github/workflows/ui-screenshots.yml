@@ -126,6 +126,10 @@ jobs:
       - name: Run the UI tour
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          # android/app/build.gradle keeps every ABI except arm64 out of the
+          # APK unless CI asks for one; without this the emulator installs an
+          # APK with no x86_64 libflutter.so and the app dies on launch.
+          ORG_GRADLE_PROJECT_watchtowerCiAbi: x86_64
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           WT_PASSES: ${{ github.event.inputs.passes || 'onboarding phone desktop tv' }}
           WT_MAX_SCREENS: ${{ github.event.inputs.max_screens || '0' }}

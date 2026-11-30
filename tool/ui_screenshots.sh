@@ -46,7 +46,11 @@ run_pass() {
     --dart-define=WT_SKIP_ONBOARDING="$skip" \
     --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
     --dart-define=WT_MAX_SCREENS="$max_screens" \
-    --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" || fail=1
+    --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" || {
+      fail=1
+      # A launch failure only shows up in logcat; keep it next to the captures.
+      adb logcat -d -t 3000 > "$shot_dir_root/$tier-logcat.txt" 2>/dev/null || true
+    }
 
   echo "::endgroup::"
 }

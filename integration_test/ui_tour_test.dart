@@ -259,7 +259,7 @@ Future<void> _shot(
 /// extension runtime before `MaterialApp` exists, which takes far longer on an
 /// emulator than on a phone.
 Future<void> _waitForFirstFrame(WidgetTester tester) async {
-  for (int attempt = 0; attempt < 60; attempt++) {
+  for (int attempt = 0; attempt < 120; attempt++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 500)),
     );
