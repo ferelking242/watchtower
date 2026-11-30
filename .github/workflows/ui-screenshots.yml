@@ -1,0 +1,233 @@
+name: UI screenshots
+
+# Walks the real app on an Android emulator and captures one PNG per screen,
+# per device tier (phone / desktop / TV). The three tiers are produced by
+# resizing a single emulator (`wm size` + `wm density`), because the app picks
+# its layout from the available width in dp (see `AppUI.device`):
+#   < 600 dp  → phone      600–1023 → tablet
+#   1024–1599 → desktop    ≥ 1600   → TV
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'integration_test/**'
+      - 'test_driver/**'
+      - '.github/workflows/ui-screenshots.yml'
+  schedule:
+    - cron: '0 4 * * 1'
+
+concurrency:
+  group: ui-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Capture every screen (phone, desktop, TV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          lfs: true
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: false
+          pub-cache: true
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/pubspec.lock', 'android/gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Cache Android SDK extras (NDK 28.2, CMake)
+        uses: actions/cache@v5
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk/28.2.13676358
+            /usr/local/lib/android/sdk/cmake/3.22.1
+          key: android-sdk-extras-ndk28-cmake-${{ runner.os }}
+          restore-keys: |
+            android-sdk-extras-ndk28-cmake-
+
+      - name: Install NDK and CMake when the runner image lacks them
+        run: |
+          SDK=/usr/local/lib/android/sdk
+          if [ ! -d "$SDK/ndk/28.2.13676358" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" >/dev/null
+          fi
+          if [ ! -d "$SDK/cmake/3.22.1" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" >/dev/null
+          fi
+
+      # rust_lib_watchtower is built through cargokit; the emulator is x86_64,
+      # so that is the only cross target this workflow needs.
+      - name: Install Rust Android cross target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+
+      - name: Cache Rust
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/rust_lib_watchtower
+          key: rust-android-x64-${{ runner.os }}-${{ hashFiles('rust/**', '**/Cargo.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            rust-android-x64-${{ runner.os }}-
+
+      - name: Decode keystore from secret
+        run: |
+          echo "${{ secrets.KEYSTORE_B64 }}" | base64 --decode > android/app/watchtower-debug.keystore
+
+      - name: Resolve dependencies
+        run: |
+          flutter pub get
+          find ~/.pub-cache/git -maxdepth 1 -name "flutter_new_pipe_extractor*" -type d | while read dir; do
+            mkdir -p "$dir/assets"
+          done
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the UI tour
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -u
+            fail=0
+
+            for key in window_animation_scale transition_animation_scale animator_duration_scale; do
+              adb shell settings put global "$key" 0
+            done
+
+            run_pass() {
+              tier="$1"; size="$2"; density="$3"; skip="$4"; onboarding_only="$5"
+              if [ "$size" = "reset" ]; then
+                adb shell wm size reset
+                adb shell wm density reset
+              else
+                adb shell wm size "$size"
+                adb shell wm density "$density"
+              fi
+              sleep 3
+              echo "::group::capture $tier ($(adb shell wm size))"
+              WT_SHOT_DIR="screenshots/$tier" flutter drive \
+                --driver=test_driver/screenshots.dart \
+                --target=integration_test/ui_tour_test.dart \
+                -d emulator-5554 \
+                --dart-define=WT_PROFILE="$tier" \
+                --dart-define=WT_SKIP_ONBOARDING="$skip" \
+                --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
+                --dart-define=TMDB_READ_TOKEN="${{ secrets.TMDB_READ_TOKEN }}" \
+                || fail=1
+              echo "::endgroup::"
+            }
+
+            # First launch has no onboarding marker: capture the showcase, then
+            # the tour writes the marker and the three layout passes run.
+            run_pass onboarding reset reset false true
+            run_pass phone reset reset true false
+            run_pass desktop 1440x900 160 true false
+            run_pass tv 1920x1080 160 true false
+
+            exit "$fail"
+
+      - name: Build the HTML gallery
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import html, os
+          from pathlib import Path
+
+          root = Path('screenshots')
+          if not root.exists():
+              raise SystemExit(0)
+
+          tiers = [t for t in ('onboarding', 'phone', 'desktop', 'tv') if (root / t).is_dir()]
+          tiers += sorted(p.name for p in root.iterdir() if p.is_dir() and p.name not in tiers)
+
+          cards = []
+          for tier in tiers:
+              shots = sorted((root / tier).glob('*.png'))
+              if not shots:
+                  continue
+              cards.append(f'<h2 id="{tier}">{tier} — {len(shots)} captures</h2><div class="grid">')
+              for shot in shots:
+                  name = shot.name[:-4]
+                  cards.append(
+                      f'<a class="card" href="{tier}/{shot.name}" target="_blank">'
+                      f'<img loading="lazy" src="{tier}/{shot.name}" alt="{html.escape(name)}">'
+                      f'<span>{html.escape(name)}</span></a>'
+                  )
+              cards.append('</div>')
+
+          nav = ' '.join(f'<a href="#{t}">{t}</a>' for t in tiers)
+          Path(root / 'index.html').write_text(f"""<!doctype html>
+          <html lang="fr"><head><meta charset="utf-8">
+          <title>Watchtower — captures UI</title>
+          <style>
+            body{{background:#0b0b0f;color:#e8e8ee;font:14px/1.4 system-ui,sans-serif;margin:0;padding:24px}}
+            h1{{font-size:20px;margin:0 0 8px}} h2{{font-size:16px;margin:32px 0 12px;color:#9aa0b5}}
+            nav a{{color:#7fd1ff;margin-right:12px;text-decoration:none}}
+            .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}}
+            .card{{background:#141420;border:1px solid #23233a;border-radius:12px;padding:8px;text-decoration:none;color:#c9cbe0}}
+            .card img{{width:100%;border-radius:8px;display:block;background:#000}}
+            .card span{{display:block;margin-top:6px;font-size:12px;word-break:break-all}}
+          </style></head><body>
+          <h1>Watchtower — captures UI par palier d'appareil</h1>
+          <nav>{nav}</nav>
+          {''.join(cards)}
+          </body></html>""")
+          print('gallery written')
+          PY
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: ui-screenshots
+          path: screenshots/
+          retention-days: 30
+
+      - name: Publish the rolling screenshots release
+        if: always() && hashFiles('screenshots/**/*.png') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd screenshots && zip -qr ../ui-screenshots.zip . && cd ..
+          gh release view ui-screenshots-latest >/dev/null 2>&1 \
+            || gh release create ui-screenshots-latest \
+                 --title "UI screenshots (rolling)" \
+                 --notes "Captures automatiques de chaque écran sur émulateur Android : téléphone, desktop et TV. Téléchargez l'archive et ouvrez index.html." \
+                 --latest=false
+          gh release upload ui-screenshots-latest ui-screenshots.zip --clobber
