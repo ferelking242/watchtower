@@ -816,16 +816,31 @@ String _convertLang(dynamic e) {
   return "all";
 }
 
-/// Decodes an extension index into raw maps. Top-level so it can run inside a
-/// `compute()` isolate.
+/// Maps an extension index body to [Source] rows. Large bodies are mapped on a
+/// worker isolate; [Source.fromJson] hydrates the metadata envelope there too.
 Future<List<Source>> _mapIndexBody(String body, ItemType itemType) async {
   final info = await PackageInfo.fromPlatform();
 
-  // Decoding a multi-megabyte extension index is pure CPU. For large bodies,
-  // run it on a worker isolate so the list parse does not jank the UI.
-  final decoded = body.length > _isolateDecodeThreshold
-      ? await compute(_decodeIndexList, body)
-      : _decodeIndexList(body);
+  // Both the JSON decode and the per-entry `Source.fromJson` (which hydrates
+  // the metadata envelope) are CPU-bound. Mapping a 1.9 MB watch index on the
+  // UI isolate froze the reader for ~2.5 s, so run the whole map in a worker.
+  if (body.length <= _isolateDecodeThreshold) {
+    return _mapIndexBodySync(body, itemType, info.version);
+  }
+  return compute(_mapIndexBodyInIsolate, (body, itemType, info.version));
+}
+
+List<Source> _mapIndexBodyInIsolate((String, ItemType, String) args) {
+  final (body, itemType, appVersion) = args;
+  return _mapIndexBodySync(body, itemType, appVersion);
+}
+
+List<Source> _mapIndexBodySync(
+  String body,
+  ItemType itemType,
+  String appVersion,
+) {
+  final decoded = _decodeIndexList(body);
   return decoded
       .expand((e) sync* {
         if (e['id'] is String &&
@@ -870,7 +885,7 @@ Future<List<Source>> _mapIndexBody(String body, ItemType itemType) async {
             source.itemType == itemType &&
             (source.appMinVerReq == null ||
                 source.appMinVerReq!.isEmpty ||
-                compareVersions(info.version, source.appMinVerReq!) > -1),
+                compareVersions(appVersion, source.appMinVerReq!) > -1),
       )
       .toList();
 }
