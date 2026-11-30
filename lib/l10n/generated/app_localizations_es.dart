@@ -2644,6 +2644,61 @@ class AppLocalizationsEs extends AppLocalizations {
   String get catalog_tag_game => 'Games';
 
   @override
+  String get catalog_tag_metadata_provider => 'Proveedor de metadatos';
+
+  @override
+  String get catalog_tag_audio_provider => 'Proveedor de audio';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'Hentai';
+
+  @override
+  String get catalog_shelf_amateur => 'Amateur';
+
+  @override
+  String get catalog_shelf_music_metadata => 'Proveedores de metadatos';
+
+  @override
+  String get catalog_shelf_music_audio => 'Proveedores de audio';
+
+  @override
+  String get catalog_shelf_music_sources => 'Fuentes de música';
+
+  @override
+  String get marketplace_languages_title => 'Idiomas de las extensiones';
+
+  @override
+  String get marketplace_languages_hint =>
+      'Solo se muestran los idiomas que elijas. Las extensiones multilingües siempre aparecen.';
+
+  @override
+  String get marketplace_languages_device => 'Idioma del dispositivo';
+
+  @override
+  String get marketplace_languages_all => 'Todos los idiomas';
+
+  @override
+  String get marketplace_languages_device_badge => 'Tu dispositivo';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count idiomas',
+      one: '1 idioma',
+      zero: 'Idioma del dispositivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
+
+  @override
   String get catalog_tag_action => 'Action';
 
   @override
@@ -3055,9 +3110,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';
@@ -16169,6 +16221,61 @@ class AppLocalizationsEs419 extends AppLocalizationsEs {
   String get catalog_tag_game => 'Games';
 
   @override
+  String get catalog_tag_metadata_provider => 'Proveedor de metadatos';
+
+  @override
+  String get catalog_tag_audio_provider => 'Proveedor de audio';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'Hentai';
+
+  @override
+  String get catalog_shelf_amateur => 'Amateur';
+
+  @override
+  String get catalog_shelf_music_metadata => 'Proveedores de metadatos';
+
+  @override
+  String get catalog_shelf_music_audio => 'Proveedores de audio';
+
+  @override
+  String get catalog_shelf_music_sources => 'Fuentes de música';
+
+  @override
+  String get marketplace_languages_title => 'Idiomas de las extensiones';
+
+  @override
+  String get marketplace_languages_hint =>
+      'Solo se muestran los idiomas que elijas. Las extensiones multilingües siempre aparecen.';
+
+  @override
+  String get marketplace_languages_device => 'Idioma del dispositivo';
+
+  @override
+  String get marketplace_languages_all => 'Todos los idiomas';
+
+  @override
+  String get marketplace_languages_device_badge => 'Tu dispositivo';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count idiomas',
+      one: '1 idioma',
+      zero: 'Idioma del dispositivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
+
+  @override
   String get catalog_tag_action => 'Action';
 
   @override
@@ -16580,9 +16687,6 @@ class AppLocalizationsEs419 extends AppLocalizationsEs {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

@@ -2625,6 +2625,61 @@ class AppLocalizationsTr extends AppLocalizations {
   String get catalog_tag_game => 'Games';
 
   @override
+  String get catalog_tag_metadata_provider => 'Meta veri sağlayıcısı';
+
+  @override
+  String get catalog_tag_audio_provider => 'Ses sağlayıcısı';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'Hentai';
+
+  @override
+  String get catalog_shelf_amateur => 'Amatör';
+
+  @override
+  String get catalog_shelf_music_metadata => 'Meta veri sağlayıcıları';
+
+  @override
+  String get catalog_shelf_music_audio => 'Ses sağlayıcıları';
+
+  @override
+  String get catalog_shelf_music_sources => 'Müzik kaynakları';
+
+  @override
+  String get marketplace_languages_title => 'Eklenti dilleri';
+
+  @override
+  String get marketplace_languages_hint =>
+      'Yalnızca seçtiğiniz diller listelenir. Çok dilli eklentiler her zaman gösterilir.';
+
+  @override
+  String get marketplace_languages_device => 'Cihaz dili';
+
+  @override
+  String get marketplace_languages_all => 'Tüm diller';
+
+  @override
+  String get marketplace_languages_device_badge => 'Cihazınız';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count dil',
+      one: '1 dil',
+      zero: 'Cihaz dili',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
+
+  @override
   String get catalog_tag_action => 'Action';
 
   @override
@@ -3036,9 +3091,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

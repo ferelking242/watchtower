@@ -2447,7 +2447,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get catalog_tag_hentai => '成人动漫';
 
   @override
-  String get catalog_tag_amateur => '业余';
+  String get catalog_tag_amateur => '素人';
 
   @override
   String get catalog_tag_anal => '肛交';
@@ -2544,6 +2544,60 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get catalog_tag_game => 'Games';
+
+  @override
+  String get catalog_tag_metadata_provider => '元数据提供方';
+
+  @override
+  String get catalog_tag_audio_provider => '音频提供方';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => '成人动漫';
+
+  @override
+  String get catalog_shelf_amateur => '素人';
+
+  @override
+  String get catalog_shelf_music_metadata => '元数据提供方';
+
+  @override
+  String get catalog_shelf_music_audio => '音频提供方';
+
+  @override
+  String get catalog_shelf_music_sources => '音乐来源';
+
+  @override
+  String get marketplace_languages_title => '扩展语言';
+
+  @override
+  String get marketplace_languages_hint => '仅列出你选择的语言。多语言扩展始终显示。';
+
+  @override
+  String get marketplace_languages_device => '设备语言';
+
+  @override
+  String get marketplace_languages_all => '所有语言';
+
+  @override
+  String get marketplace_languages_device_badge => '你的设备';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 种语言',
+      one: '1 种语言',
+      zero: '设备语言',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get catalog_tag_action => 'Action';
@@ -2954,9 +3008,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

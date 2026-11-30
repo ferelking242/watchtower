@@ -2522,7 +2522,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get catalog_tag_hentai => 'هنتاي';
 
   @override
-  String get catalog_tag_amateur => 'هواة';
+  String get catalog_tag_amateur => 'للهواة';
 
   @override
   String get catalog_tag_anal => 'شرجي';
@@ -2619,6 +2619,61 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get catalog_tag_game => 'Games';
+
+  @override
+  String get catalog_tag_metadata_provider => 'مزود البيانات الوصفية';
+
+  @override
+  String get catalog_tag_audio_provider => 'مزود الصوت';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'هنتاي';
+
+  @override
+  String get catalog_shelf_amateur => 'للهواة';
+
+  @override
+  String get catalog_shelf_music_metadata => 'موفرو البيانات الوصفية';
+
+  @override
+  String get catalog_shelf_music_audio => 'موفرو الصوت';
+
+  @override
+  String get catalog_shelf_music_sources => 'مصادر الموسيقى';
+
+  @override
+  String get marketplace_languages_title => 'لغات الإضافات';
+
+  @override
+  String get marketplace_languages_hint =>
+      'تُعرض فقط اللغات التي تختارها. تظهر الإضافات متعددة اللغات دائمًا.';
+
+  @override
+  String get marketplace_languages_device => 'لغة الجهاز';
+
+  @override
+  String get marketplace_languages_all => 'كل اللغات';
+
+  @override
+  String get marketplace_languages_device_badge => 'جهازك';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count لغات',
+      one: 'لغة واحدة',
+      zero: 'لغة الجهاز',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get catalog_tag_action => 'Action';
@@ -3031,9 +3086,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

@@ -2613,6 +2613,61 @@ class AppLocalizationsTh extends AppLocalizations {
   String get catalog_tag_game => 'Games';
 
   @override
+  String get catalog_tag_metadata_provider => 'ผู้ให้บริการเมทาดาทา';
+
+  @override
+  String get catalog_tag_audio_provider => 'ผู้ให้บริการเสียง';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'เฮ็นไต';
+
+  @override
+  String get catalog_shelf_amateur => 'สมัครเล่น';
+
+  @override
+  String get catalog_shelf_music_metadata => 'ผู้ให้บริการเมทาดาทา';
+
+  @override
+  String get catalog_shelf_music_audio => 'ผู้ให้บริการเสียง';
+
+  @override
+  String get catalog_shelf_music_sources => 'แหล่งเพลง';
+
+  @override
+  String get marketplace_languages_title => 'ภาษาของส่วนขยาย';
+
+  @override
+  String get marketplace_languages_hint =>
+      'แสดงเฉพาะภาษาที่คุณเลือก ส่วนขยายหลายภาษาจะแสดงเสมอ';
+
+  @override
+  String get marketplace_languages_device => 'ภาษาของอุปกรณ์';
+
+  @override
+  String get marketplace_languages_all => 'ทุกภาษา';
+
+  @override
+  String get marketplace_languages_device_badge => 'อุปกรณ์ของคุณ';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ภาษา',
+      one: '1 ภาษา',
+      zero: 'ภาษาของอุปกรณ์',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
+
+  @override
   String get catalog_tag_action => 'Action';
 
   @override
@@ -3022,9 +3077,6 @@ class AppLocalizationsTh extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

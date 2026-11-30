@@ -154,15 +154,18 @@ void main() {
       );
 
       expect(find.text('Test shelf'), findsOneWidget);
-      await tester.tap(find.text('See all'));
+      // The whole header is the affordance now: title plus a chevron, no
+      // separate "See all" text that competes with the shelf title.
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+      await tester.tap(find.text('Test shelf'));
       expect(tapped, 1);
     });
 
-    testWidgets('omits see all when there is no callback', (tester) async {
+    testWidgets('omits the chevron when there is no callback', (tester) async {
       await tester.pumpWidget(
         _host(CatalogShelfHeader(spec: _spec(), count: 3)),
       );
-      expect(find.text('See all'), findsNothing);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
     });
 
     testWidgets('explains the curated order', (tester) async {
@@ -190,7 +193,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Test shelf'), findsOneWidget);
+      // The title appears twice on purpose: once in the collapsing bar and
+      // once as the large page title.
+      expect(find.text('Test shelf'), findsWidgets);
       expect(find.byType(CatalogCard), findsWidgets);
       // The count is shown in the app bar.
       expect(find.textContaining('7'), findsWidgets);

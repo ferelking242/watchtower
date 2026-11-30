@@ -3850,5 +3850,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "Любительское",
+  "catalog_shelf_hentai": "Хентай",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "Аудиопровайдеры",
+  "catalog_shelf_music_metadata": "Провайдеры метаданных",
+  "catalog_shelf_music_sources": "Музыкальные источники",
+  "catalog_tag_amateur": "Любительское",
+  "catalog_tag_audio_provider": "Аудиопровайдер",
+  "catalog_tag_hentai": "Хентай",
+  "catalog_tag_metadata_provider": "Провайдер метаданных",
+  "marketplace_languages_all": "Все языки",
+  "marketplace_languages_device": "Язык устройства",
+  "marketplace_languages_device_badge": "Ваше устройство",
+  "marketplace_languages_hint": "Показываются только выбранные языки. Многоязычные расширения видны всегда.",
+  "marketplace_languages_selected": "{count, plural, =0{Язык устройства} =1{1 язык} other{{count} языка(ов)}}",
+  "marketplace_languages_title": "Языки расширений"
 }

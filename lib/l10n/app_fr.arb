@@ -97,7 +97,13 @@
   "sleep_timer": "Minuteur",
   "sleep_timer_off": "Arrêt",
   "sleep_timer_minutes": "{count} min",
-  "@sleep_timer_minutes": {"placeholders": {"count": {"type": "int"}}},
+  "@sleep_timer_minutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "dark_mode": "Mode sombre",
   "on": "Activé",
   "off": "Desactivé",
@@ -828,6 +834,23 @@
   "catalog_tag_vr": "VR",
   "catalog_tag_music": "Musique",
   "catalog_tag_game": "Jeux",
+  "catalog_tag_amateur": "Amateur",
+  "catalog_tag_hentai": "Hentai",
+  "catalog_tag_metadata_provider": "Fournisseur de métadonnées",
+  "catalog_tag_audio_provider": "Fournisseur audio",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_hentai": "Hentai",
+  "catalog_shelf_amateur": "Amateur",
+  "catalog_shelf_music_metadata": "Fournisseurs de métadonnées",
+  "catalog_shelf_music_audio": "Fournisseurs audio",
+  "catalog_shelf_music_sources": "Sources musicales",
+  "marketplace_languages_title": "Langues des extensions",
+  "marketplace_languages_hint": "Seules les langues choisies sont affichées. Les extensions multilingues restent toujours visibles.",
+  "marketplace_languages_device": "Langue de l'appareil",
+  "marketplace_languages_all": "Toutes les langues",
+  "marketplace_languages_device_badge": "Votre appareil",
+  "marketplace_languages_selected": "{count, plural, =0{Langue de l'appareil} =1{1 langue} other{{count} langues}}",
+  "marketplace_browse_by_category": "Parcourir par catégorie",
   "catalog_tag_action": "Action",
   "catalog_tag_adventure": "Aventure",
   "catalog_tag_fantasy": "Fantasy",
@@ -955,7 +978,6 @@
   "marketplace_search_hint": "Rechercher des extensions",
   "marketplace_recent_searches": "Recherches récentes",
   "marketplace_popular_searches": "Recherches populaires",
-  "marketplace_browse_by_category": "Parcourir par catégorie",
   "marketplace_nsfw_gate_title": "Contenu adulte masqué",
   "marketplace_nsfw_gate_body": "Active le contenu adulte dans les préférences pour afficher ces extensions.",
   "marketplace_nsfw_gate_show": "Afficher le contenu adulte",
@@ -2355,7 +2377,7 @@
   "media_lower": "Inférieure",
   "media_deselect_all": "Tout décocher",
   "media_download_all": "Tout télécharger",
-  "media_download_count": "Télécharger {count} élément(s)",
+  "media_download_count": "{count} {unit}",
   "media_download_selection": "Télécharger la sélection ({count})",
   "media_custom_download": "Téléchargement personnalisé",
   "media_item_count": "Nombre d'éléments",
@@ -2493,7 +2515,6 @@
   "media_unit_musics": "albums",
   "media_unit_game": "jeu",
   "media_unit_games": "jeux",
-  "media_download_count": "{count} {unit}",
   "media_download_n_items": "Télécharger {count} {unit}",
   "media_n_items_size": "{count} {unit} · {size}",
   "media_bulk_sheet_title": "Rafale",
@@ -3807,54 +3828,88 @@
   "@smart_scan_notif_discovering": {
     "description": "Smart Library scan notification body while listing files",
     "placeholders": {
-      "discovered": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_discovering": "{discovered} fichiers trouvés…",
   "@smart_scan_notif_progress_percent": {
     "description": "Smart Library scan notification body with a determinate percentage",
     "placeholders": {
-      "percent": { "type": "int" },
-      "processed": { "type": "int" },
-      "total": { "type": "int" }
+      "percent": {
+        "type": "int"
+      },
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_progress_percent": "{percent} % · {processed}/{total} fichiers indexés",
   "@smart_scan_notif_progress": {
     "description": "Smart Library scan notification progress line",
     "placeholders": {
-      "discovered": { "type": "int" },
-      "analyzed": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      },
+      "analyzed": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_progress": "{discovered} fichiers trouvés · {analyzed} indexés",
   "@smart_scan_notif_summary": {
     "description": "Smart Library scan notification summary line",
     "placeholders": {
-      "analyzed": { "type": "int" },
-      "resolved": { "type": "int" },
-      "unmatched": { "type": "int" }
+      "analyzed": {
+        "type": "int"
+      },
+      "resolved": {
+        "type": "int"
+      },
+      "unmatched": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_summary": "{analyzed} indexés · {resolved} identifiés · {unmatched} à vérifier",
   "@smart_scan_notif_summary_body": {
     "description": "Expanded Smart Library scan notification summary",
     "placeholders": {
-      "discovered": { "type": "int" },
-      "analyzed": { "type": "int" },
-      "resolved": { "type": "int" },
-      "unmatched": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      },
+      "analyzed": {
+        "type": "int"
+      },
+      "resolved": {
+        "type": "int"
+      },
+      "unmatched": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_summary_body": "{discovered} fichiers trouvés, {analyzed} indexés. {resolved} reconnus dans le catalogue, {unmatched} à vérifier.",
   "@smart_scan_notif_done": {
     "description": "Smart Library scan notification title when the scan finished",
-    "placeholders": { "title": { "type": "String" } }
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "smart_scan_notif_done": "{title} — analyse terminée",
   "@smart_scan_notif_failed": {
     "description": "Smart Library scan notification title when the scan failed",
-    "placeholders": { "title": { "type": "String" } }
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "smart_scan_notif_failed": "{title} — échec de l’analyse",
   "smart_index_unreadable": "Index illisible : {error}",
@@ -4128,7 +4183,7 @@
   "chapter_sheet_sort_source": "Ordre de la source",
   "chapter_sheet_sort_newest": "Plus récent d'abord",
   "chapter_sheet_sort_oldest": "Plus ancien d'abord",
-  "chapter_sheet_sort_alpha": "A\u2013Z",
+  "chapter_sheet_sort_alpha": "A–Z",
   "restore_notif_channel": "Restauration",
   "restore_notif_channel_desc": "Progression de la restauration d’une sauvegarde",
   "restore_notif_title": "Restauration en cours",

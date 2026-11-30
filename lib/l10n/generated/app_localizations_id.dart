@@ -2622,6 +2622,61 @@ class AppLocalizationsId extends AppLocalizations {
   String get catalog_tag_game => 'Games';
 
   @override
+  String get catalog_tag_metadata_provider => 'Penyedia metadata';
+
+  @override
+  String get catalog_tag_audio_provider => 'Penyedia audio';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => 'Hentai';
+
+  @override
+  String get catalog_shelf_amateur => 'Amatir';
+
+  @override
+  String get catalog_shelf_music_metadata => 'Penyedia metadata';
+
+  @override
+  String get catalog_shelf_music_audio => 'Penyedia audio';
+
+  @override
+  String get catalog_shelf_music_sources => 'Sumber musik';
+
+  @override
+  String get marketplace_languages_title => 'Bahasa ekstensi';
+
+  @override
+  String get marketplace_languages_hint =>
+      'Hanya bahasa yang Anda pilih yang ditampilkan. Ekstensi multibahasa selalu muncul.';
+
+  @override
+  String get marketplace_languages_device => 'Bahasa perangkat';
+
+  @override
+  String get marketplace_languages_all => 'Semua bahasa';
+
+  @override
+  String get marketplace_languages_device_badge => 'Perangkat Anda';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count bahasa',
+      one: '1 bahasa',
+      zero: 'Bahasa perangkat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
+
+  @override
   String get catalog_tag_action => 'Action';
 
   @override
@@ -3033,9 +3088,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

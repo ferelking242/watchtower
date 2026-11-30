@@ -2482,7 +2482,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get catalog_tag_jav => 'JAV';
 
   @override
-  String get catalog_tag_hentai => 'ヘンタイ';
+  String get catalog_tag_hentai => '変態';
 
   @override
   String get catalog_tag_amateur => '素人';
@@ -2582,6 +2582,60 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get catalog_tag_game => 'Games';
+
+  @override
+  String get catalog_tag_metadata_provider => 'メタデータプロバイダー';
+
+  @override
+  String get catalog_tag_audio_provider => 'オーディオプロバイダー';
+
+  @override
+  String get catalog_shelf_jav => 'JAV';
+
+  @override
+  String get catalog_shelf_hentai => '変態';
+
+  @override
+  String get catalog_shelf_amateur => '素人';
+
+  @override
+  String get catalog_shelf_music_metadata => 'メタデータプロバイダー';
+
+  @override
+  String get catalog_shelf_music_audio => 'オーディオプロバイダー';
+
+  @override
+  String get catalog_shelf_music_sources => '音楽ソース';
+
+  @override
+  String get marketplace_languages_title => '拡張機能の言語';
+
+  @override
+  String get marketplace_languages_hint => '選択した言語のみが表示されます。多言語の拡張機能は常に表示されます。';
+
+  @override
+  String get marketplace_languages_device => 'デバイスの言語';
+
+  @override
+  String get marketplace_languages_all => 'すべての言語';
+
+  @override
+  String get marketplace_languages_device_badge => 'このデバイス';
+
+  @override
+  String marketplace_languages_selected(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count 言語',
+      one: '1 言語',
+      zero: 'デバイスの言語',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get catalog_tag_action => 'Action';
@@ -2993,9 +3047,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get marketplace_popular_searches => 'Popular searches';
-
-  @override
-  String get marketplace_browse_by_category => 'Browse by category';
 
   @override
   String get marketplace_nsfw_gate_title => 'Adult content hidden';

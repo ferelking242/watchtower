@@ -3820,5 +3820,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "অপেশাদাৰী",
+  "catalog_shelf_hentai": "হেণ্টাই",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "অডিঅ’ প্ৰদানকাৰী",
+  "catalog_shelf_music_metadata": "মেটাডেটা প্ৰদানকাৰী",
+  "catalog_shelf_music_sources": "সংগীতৰ উৎস",
+  "catalog_tag_amateur": "অপেশাদাৰী",
+  "catalog_tag_audio_provider": "অডিঅ’ প্ৰদানকাৰী",
+  "catalog_tag_hentai": "হেণ্টাই",
+  "catalog_tag_metadata_provider": "মেটাডেটা প্ৰদানকাৰী",
+  "marketplace_languages_all": "সকলো ভাষা",
+  "marketplace_languages_device": "ডিভাইচৰ ভাষা",
+  "marketplace_languages_device_badge": "আপোনাৰ ডিভাইচ",
+  "marketplace_languages_hint": "আপুনি বাছনি কৰা ভাষাবোৰহে তালিকাভুক্ত হয়। বহুভাষিক এক্সটেনশন সদায় দেখুওৱা হয়।",
+  "marketplace_languages_selected": "{count, plural, =0{ডিভাইচৰ ভাষা} =1{১ টা ভাষা} other{{count} টা ভাষা}}",
+  "marketplace_languages_title": "এক্সটেনশনৰ ভাষা"
 }

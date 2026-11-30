@@ -4865,6 +4865,96 @@ abstract class AppLocalizations {
   /// **'Games'**
   String get catalog_tag_game;
 
+  /// No description provided for @catalog_tag_metadata_provider.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata provider'**
+  String get catalog_tag_metadata_provider;
+
+  /// No description provided for @catalog_tag_audio_provider.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio provider'**
+  String get catalog_tag_audio_provider;
+
+  /// No description provided for @catalog_shelf_jav.
+  ///
+  /// In en, this message translates to:
+  /// **'JAV'**
+  String get catalog_shelf_jav;
+
+  /// No description provided for @catalog_shelf_hentai.
+  ///
+  /// In en, this message translates to:
+  /// **'Hentai'**
+  String get catalog_shelf_hentai;
+
+  /// No description provided for @catalog_shelf_amateur.
+  ///
+  /// In en, this message translates to:
+  /// **'Amateur'**
+  String get catalog_shelf_amateur;
+
+  /// No description provided for @catalog_shelf_music_metadata.
+  ///
+  /// In en, this message translates to:
+  /// **'Metadata providers'**
+  String get catalog_shelf_music_metadata;
+
+  /// No description provided for @catalog_shelf_music_audio.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio providers'**
+  String get catalog_shelf_music_audio;
+
+  /// No description provided for @catalog_shelf_music_sources.
+  ///
+  /// In en, this message translates to:
+  /// **'Music sources'**
+  String get catalog_shelf_music_sources;
+
+  /// No description provided for @marketplace_languages_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension languages'**
+  String get marketplace_languages_title;
+
+  /// No description provided for @marketplace_languages_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the languages you pick are listed. Multilingual extensions are always shown.'**
+  String get marketplace_languages_hint;
+
+  /// No description provided for @marketplace_languages_device.
+  ///
+  /// In en, this message translates to:
+  /// **'Device language'**
+  String get marketplace_languages_device;
+
+  /// No description provided for @marketplace_languages_all.
+  ///
+  /// In en, this message translates to:
+  /// **'All languages'**
+  String get marketplace_languages_all;
+
+  /// No description provided for @marketplace_languages_device_badge.
+  ///
+  /// In en, this message translates to:
+  /// **'Your device'**
+  String get marketplace_languages_device_badge;
+
+  /// No description provided for @marketplace_languages_selected.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Device language} =1{1 language} other{{count} languages}}'**
+  String marketplace_languages_selected(num count);
+
+  /// No description provided for @marketplace_browse_by_category.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse by category'**
+  String get marketplace_browse_by_category;
+
   /// No description provided for @catalog_tag_action.
   ///
   /// In en, this message translates to:
@@ -5626,12 +5716,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Popular searches'**
   String get marketplace_popular_searches;
-
-  /// No description provided for @marketplace_browse_by_category.
-  ///
-  /// In en, this message translates to:
-  /// **'Browse by category'**
-  String get marketplace_browse_by_category;
 
   /// No description provided for @marketplace_nsfw_gate_title.
   ///

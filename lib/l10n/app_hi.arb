@@ -3850,5 +3850,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "शौकिया",
+  "catalog_shelf_hentai": "हेंताई",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "ऑडियो प्रदाता",
+  "catalog_shelf_music_metadata": "मेटाडेटा प्रदाता",
+  "catalog_shelf_music_sources": "संगीत स्रोत",
+  "catalog_tag_amateur": "शौकिया",
+  "catalog_tag_audio_provider": "ऑडियो प्रदाता",
+  "catalog_tag_hentai": "हेंताई",
+  "catalog_tag_metadata_provider": "मेटाडेटा प्रदाता",
+  "marketplace_languages_all": "सभी भाषाएँ",
+  "marketplace_languages_device": "डिवाइस की भाषा",
+  "marketplace_languages_device_badge": "आपका डिवाइस",
+  "marketplace_languages_hint": "केवल आपकी चुनी हुई भाषाएँ दिखाई जाती हैं। बहुभाषी एक्सटेंशन हमेशा दिखते हैं।",
+  "marketplace_languages_selected": "{count, plural, =0{डिवाइस की भाषा} =1{1 भाषा} other{{count} भाषाएँ}}",
+  "marketplace_languages_title": "एक्सटेंशन की भाषाएँ"
 }

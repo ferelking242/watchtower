@@ -13,11 +13,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/eval/model/source_preference.dart';
 import 'package:watchtower/models/catalog_entry.dart';
+import 'package:watchtower/modules/browse/marketplace_languages.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
 import 'package:watchtower/modules/browse/marketplace_search_filter.dart';
-import 'package:watchtower/modules/browse/marketplace_skeleton.dart';
 import 'package:watchtower/modules/browse/marketplace_tabs.dart';
 import 'package:watchtower/modules/browse/widgets/marketplace_live_section.dart';
+import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/models/catalog_shelf.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
 import 'package:watchtower/models/manga.dart';
@@ -504,6 +505,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     with TickerProviderStateMixin {
   // ── Data ─────────────────────────────────────────────────────────────────────
   List<_ExtEntry> _all = [];
+
+  /// Derived views of [_all]; reset whenever the catalogue is replaced.
+  void _resetDerivedViews() {
+    _langEntriesCache = null;
+  }
   Set<int> _installed = {};
   final Map<int, bool> _busy = {};
   Map<int, String> _installedVersions = {};
@@ -559,6 +565,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         _cacheTime != null &&
         DateTime.now().difference(_cacheTime!) < const Duration(seconds: 30)) {
       _all = _cachedAll!;
+      _resetDerivedViews();
       _loading = false;
     } else {
       // Paint the last catalogue from disk while the fresh one downloads.
@@ -755,6 +762,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       if (mounted)
         setState(() {
           _all = results.expand((l) => l).toList();
+          _resetDerivedViews();
           _cachedAll = _all;
           _cacheTime = DateTime.now();
           _loading = false;
@@ -812,6 +820,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     if (parsed.isEmpty || !mounted || _all.isNotEmpty) return;
     setState(() {
       _all = parsed;
+      _resetDerivedViews();
       _loading = false;
     });
   }
@@ -1272,6 +1281,86 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         .toList();
   }
 
+  // ── Language preference ──────────────────────────────────────────────────────
+
+  Set<String>? _langSelectionCache;
+  String? _langLocaleCache;
+  List<_ExtEntry>? _langEntriesCache;
+
+  /// The catalogue narrowed to the languages the user asked for.
+  ///
+  /// Filtering happens once, here, so the shelves, the search, the language
+  /// explorer and the "all extensions" grid all describe the same catalogue.
+  /// The default is the device language: a French phone no longer opens on a
+  /// wall of Brazilian and Arabic sources.
+  List<_ExtEntry> get _languageFilteredEntries {
+    final selection = ref.watch(marketplaceLanguageFilterProvider);
+    final locale = Localizations.localeOf(context);
+    final cached = _langEntriesCache;
+    if (cached != null &&
+        setEquals(selection, _langSelectionCache ?? const <String>{}) &&
+        _langLocaleCache == locale.languageCode) {
+      return cached;
+    }
+    final allowed = effectiveMarketplaceLanguages(selection, locale);
+    final filtered = allowed.isEmpty
+        ? _all
+        : _all
+              .where(
+                (entry) =>
+                    marketplaceEntryMatchesLanguages(entry.languages, allowed),
+              )
+              .toList();
+    _langSelectionCache = selection;
+    _langLocaleCache = locale.languageCode;
+    _langEntriesCache = filtered;
+    return filtered;
+  }
+
+  /// One-line description of the language filter, for the chip under the
+  /// shelves. Deliberately short: it sits in a pill.
+  String get _languageChipLabel {
+    final selection = ref.watch(marketplaceLanguageFilterProvider);
+    final l10n = context.l10n;
+    if (selection.contains(kMarketplaceAllLanguages)) {
+      return l10n.marketplace_languages_all;
+    }
+    if (selection.isEmpty) {
+      final tag = CatalogTaxonomy.languageTagFor(
+        Localizations.localeOf(context).languageCode,
+      );
+      return tag == null
+          ? l10n.marketplace_languages_all
+          : marketplaceLanguageName(tag);
+    }
+    if (selection.length == 1) {
+      return marketplaceLanguageName(selection.first);
+    }
+    return l10n.marketplace_languages_selected(selection.length);
+  }
+
+  /// Opens the language picker from the catalogue itself, so the reason a
+  /// smaller catalogue is on screen is one tap away.
+  Future<void> _showLanguagePicker() async {
+    final available = catalogueLanguageTags(
+      _all.map((entry) => entry.languages),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: MarketplaceLanguageSheet(available: available),
+      ),
+    );
+  }
+
   List<_ExtEntry> get _featured =>
       _all.where((e) => _kFeaturedNames.contains(e.name)).toList()
         ..sort((a, b) => a.name.compareTo(b.name));
@@ -1359,7 +1448,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
           body: SafeArea(
             bottom: false,
             child: _PlayStoreMarketplaceView(
-              entries: _all,
+              entries: _languageFilteredEntries,
               installed: _installed,
               installedVersions: _installedVersions,
               installedSources: _installedSources,
@@ -1374,6 +1463,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
               onInstall: _install,
               onSettings: _openSettings,
               onRefresh: () => _loadAll(bypassCache: true),
+              languageSummary: _languageChipLabel,
+              onOpenLanguages: _showLanguagePicker,
             ),
           ),
         ),
@@ -3352,6 +3443,51 @@ class _MarketplaceSettingsSheet extends ConsumerWidget {
   final _MarketplaceScreenState state;
   const _MarketplaceSettingsSheet({required this.state});
 
+  /// Summary line under the language row: the device language, the picked
+  /// languages, or "all languages".
+  String _languageSummary(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final selection = ref.watch(marketplaceLanguageFilterProvider);
+    if (selection.contains(kMarketplaceAllLanguages)) {
+      return l10n.marketplace_languages_all;
+    }
+    if (selection.isEmpty) {
+      final device = describeMarketplaceLanguages(
+        selection,
+        Localizations.localeOf(context),
+        marketplaceLanguageName,
+      );
+      return device.isEmpty
+          ? l10n.marketplace_languages_all
+          : '${l10n.marketplace_languages_device} · $device';
+    }
+    return describeMarketplaceLanguages(
+      selection,
+      Localizations.localeOf(context),
+      marketplaceLanguageName,
+    );
+  }
+
+  Future<void> _openLanguages(BuildContext context, WidgetRef ref) async {
+    final available = catalogueLanguageTags(
+      state._all.map((entry) => entry.languages),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerLow,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: MarketplaceLanguageSheet(available: available),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
@@ -3444,6 +3580,12 @@ class _MarketplaceSettingsSheet extends ConsumerWidget {
                     value: showNsfw,
                     onChanged: (v) =>
                         ref.read(showNSFWStateProvider.notifier).set(v),
+                  ),
+                  _LightActionTile(
+                    icon: Broken.global,
+                    title: context.l10n.marketplace_languages_title,
+                    subtitle: _languageSummary(context, ref),
+                    onTap: () => _openLanguages(context, ref),
                   ),
                   Divider(
                     height: 1,
@@ -3611,10 +3753,12 @@ class _LightSettingsTile extends StatelessWidget {
 class _LightActionTile extends StatelessWidget {
   final IconData icon;
   final String title;
+  final String? subtitle;
   final VoidCallback onTap;
   const _LightActionTile({
     required this.icon,
     required this.title,
+    this.subtitle,
     required this.onTap,
   });
 
@@ -3630,12 +3774,30 @@ class _LightActionTile extends StatelessWidget {
             Icon(icon, size: 20, color: cs.onSurfaceVariant),
             const SizedBox(width: 16),
             Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        subtitle!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             Icon(Broken.arrow_right, size: 18, color: cs.outlineVariant),
@@ -5081,6 +5243,14 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
   final ValueChanged<int> onSettings;
   final Future<void> Function() onRefresh;
 
+  /// Short description of the active language filter ("Français", "Toutes les
+  /// langues", …), shown on the language chip so the narrowed catalogue is
+  /// never a mystery.
+  final String languageSummary;
+
+  /// Opens the language picker.
+  final VoidCallback onOpenLanguages;
+
   const _PlayStoreMarketplaceView({
     required this.entries,
     required this.installed,
@@ -5096,6 +5266,8 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
     required this.onInstall,
     required this.onSettings,
     required this.onRefresh,
+    required this.languageSummary,
+    required this.onOpenLanguages,
   });
 
   @override
@@ -5108,6 +5280,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   final _searchFocus = FocusNode();
   int _tab = 0;
   bool _searching = false;
+
+  /// True once the current query has been submitted (Enter or a suggestion
+  /// tap). Suggestions are a typing aid and step aside at that point, so the
+  /// results list starts right under the field.
+  bool _searchSubmitted = false;
   bool _searchFocused = false;
   bool _accountOpen = false;
   final List<String> _recentSearches = [];
@@ -5456,32 +5633,137 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   }
 
   /// Header plus 2 × 2 swipe grid for each shelf, as slivers.
+  ///
+  /// The shelves are laid out through a `SliverList` instead of one
+  /// `SliverToBoxAdapter` per shelf: a sliver list only builds the rows near
+  /// the viewport, so a tab with twelve shelves no longer constructs twelve
+  /// headers and twelve grids before the first frame is drawn.
   List<Widget> _buildShelfSlivers(
     List<CatalogShelfContent<_ExtEntry>> shelves,
   ) {
-    final slivers = <Widget>[];
-    for (final shelf in shelves) {
-      slivers
-        ..add(
-          SliverToBoxAdapter(
-            child: CatalogShelfHeader(
-              spec: shelf.spec,
-              count: shelf.entries.length,
-              onSeeAll: () => _openShelfPage(shelf.spec, shelf.entries),
-            ),
-          ),
-        )
-        ..add(
-          SliverToBoxAdapter(
-            child: CatalogShelfGrid(
-              entries: shelf.entries,
-              cardBuilder: (context, entry) =>
-                  _buildCatalogCard(entry as _ExtEntry),
-            ),
-          ),
-        );
+    if (shelves.isEmpty) return const [];
+    return [
+      SliverList(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final shelf = shelves[index];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CatalogShelfHeader(
+                spec: shelf.spec,
+                count: shelf.entries.length,
+                onSeeAll: () => _openShelfPage(shelf.spec, shelf.entries),
+              ),
+              CatalogShelfGrid(
+                entries: shelf.entries,
+                cardBuilder: (context, entry) =>
+                    _buildCatalogCard(entry as _ExtEntry),
+              ),
+            ],
+          );
+        }, childCount: shelves.length, addAutomaticKeepAlives: false),
+      ),
+    ];
+  }
+
+  /// Specs previewed by the loading skeleton.
+  ///
+  /// They come from the tab's own declaration, so the placeholder shows the
+  /// page the user is about to get and stays in sync when a shelf changes.
+  List<CatalogShelfSpec> _skeletonSpecs() {
+    if (_tab == 0) return CatalogShelves.forYou;
+    return _specsForTab(_tab);
+  }
+
+  /// Every tag the current tab can be browsed by, in vocabulary order.
+  ///
+  /// Content, adult and genre tags only: a language is a filter, not a
+  /// category, and "new"/"featured" are curation states the shelves already
+  /// cover. Adult niches can only appear here for a user who opted into them,
+  /// because the entries carrying them are not in `_visible` otherwise.
+  List<String> _browseableTags() {
+    final present = <String>{};
+    for (final entry in _visible) {
+      for (final tag in _shelfBuilder.tagsOf(entry)) {
+        if (CatalogTaxonomy.contentTags.contains(tag) ||
+            CatalogTaxonomy.adultTags.contains(tag) ||
+            CatalogTaxonomy.genreTags.contains(tag)) {
+          present.add(tag);
+        }
+      }
     }
-    return slivers;
+    return CatalogTaxonomy.orderTags(present);
+  }
+
+  /// A chip cloud of categories, each opening its own page.
+  ///
+  /// The shelves answer "what is popular"; this answers "what genres exist",
+  /// which a shelf list cannot, because a genre with three sources never
+  /// reaches a shelf's minimum.
+  Widget _buildCategoryChips() {
+    final tags = _browseableTags();
+    if (tags.isEmpty) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final palette = MarketplacePalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.marketplace_browse_by_category,
+            style: TextStyle(
+              color: palette.text,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _CategoryChip(
+                label: '${marketplaceLanguageFlag('multilingual')} '
+                    '${widget.languageSummary}',
+                onTap: widget.onOpenLanguages,
+                highlighted: true,
+              ),
+              for (final tag in tags)
+                _CategoryChip(
+                  label: CatalogTaxonomy.label(l10n, tag),
+                  onTap: () => _openTagPage(tag),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Opens the category page for a single tag.
+  void _openTagPage(String tag) {
+    final entries = _visible
+        .where((entry) => _shelfBuilder.tagsOf(entry).contains(tag))
+        .toList(growable: false);
+    final spec = CatalogShelfSpec(
+      id: 'tag_$tag',
+      title: (l10n) => CatalogTaxonomy.label(l10n, tag),
+      all: [tag],
+      sort: CatalogSort.curated,
+      minEntries: 1,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CatalogCategoryPage(
+          spec: spec,
+          entries: entries,
+          isInstalled: (entry) => widget.installed.contains(entry.id),
+          cardBuilder: (context, entry) =>
+              _buildCatalogCard(entry as _ExtEntry),
+        ),
+      ),
+    );
   }
 
   /// Opens the full grid for a shelf.
@@ -5494,6 +5776,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         builder: (_) => CatalogCategoryPage(
           spec: spec,
           entries: entries,
+          isInstalled: (entry) => widget.installed.contains(entry.id),
           cardBuilder: (context, entry) =>
               _buildCatalogCard(entry as _ExtEntry),
         ),
@@ -5583,7 +5866,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   }
 
   void _setSearch(String value) {
-    setState(() {});
+    setState(() {
+      // Editing the query brings the suggestions back: they describe what is
+      // being typed, not what was searched.
+      _searchSubmitted = false;
+    });
   }
 
   void _recordSearch([String? term]) {
@@ -5609,7 +5896,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   void _closeSearch() {
     _searchController.clear();
     _searchFocus.unfocus();
-    setState(() => _searching = false);
+    setState(() {
+      _searching = false;
+      _searchSubmitted = false;
+    });
   }
 
   @override
@@ -5640,14 +5930,20 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           parent: BouncingScrollPhysics(),
         ),
         slivers: [
-          SliverToBoxAdapter(child: _buildHeader()),
+          // Search is a page, not a bar dropped into the catalogue: while it is
+          // open the logo row and the tabs are gone, so the field and its
+          // suggestions own the whole screen.
+          if (!_searching) SliverToBoxAdapter(child: _buildHeader()),
+          if (_searching) SliverToBoxAdapter(child: _buildSearchBar()),
           if (!_searching) _buildTabs(),
           if (!_searching && _tab == _kLiveTab)
             const SliverToBoxAdapter(child: MarketplaceLiveSection())
           else if (widget.error != null && widget.entries.isEmpty)
             SliverFillRemaining(hasScrollBody: false, child: _buildError())
           else if (widget.loading && widget.entries.isEmpty)
-            const SliverToBoxAdapter(child: MarketplaceSkeleton())
+            SliverToBoxAdapter(
+              child: CatalogShelvesSkeleton(specs: _skeletonSpecs()),
+            )
           else if (!_searching && _needsNsfwGate) ...[
             SliverToBoxAdapter(child: _buildHero()),
             SliverToBoxAdapter(child: _buildNsfwGate()),
@@ -5666,6 +5962,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           else if (!_searching) ...[
             SliverToBoxAdapter(child: _buildHero()),
             ..._buildShelfSlivers(_shelvesFor(_specsForTab(_tab))),
+            SliverToBoxAdapter(child: _buildCategoryChips()),
             SliverToBoxAdapter(
               child: _buildSectionTitle(
                 l10n.marketplace_all_extensions(
@@ -5680,7 +5977,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             if (_tab == 3)
               const SliverToBoxAdapter(child: _MusicPluginsSection()),
           ] else ...[
-            SliverToBoxAdapter(child: _buildSearchBar()),
             if (_searchController.text.isEmpty)
               SliverToBoxAdapter(child: _buildSearchDiscovery())
             else if (_searchResults.isEmpty)
@@ -5689,7 +5985,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
                 child: _buildEmptyCatalog(),
               )
             else ...[
-              ..._buildSearchSuggestions(),
+              // Suggestions are a typing aid: once the query is submitted they
+              // would only repeat the first results, so they step aside.
+              if (!_searchSubmitted) ..._buildSearchSuggestions(),
               SliverToBoxAdapter(
                 child: _buildSectionTitle(
                   l10n.marketplace_search_results,
@@ -5765,7 +6063,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   Widget _buildHeader() {
     final palette = MarketplacePalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 14, 8),
+      padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
       child: Row(
         children: [
           const _EyeLogo(size: 28),
@@ -5781,22 +6079,36 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
               ),
             ),
           ),
+          // Same icon, same splash and same size as the Library app bar: the
+          // Marketplace used to draw its own glyph, which read as a broken
+          // square next to the real one.
+          _HeaderIcon(
+            icon: Broken.search_normal_1,
+            size: 21,
+            onTap: _openSearch,
+            tooltip: MaterialLocalizations.of(context).searchFieldLabel,
+          ),
+          // Notifications sit one step quieter than search and settings: the
+          // badge already draws attention, and a third full-size circle in the
+          // row pushed the row over the safe width on small phones.
           _HeaderIcon(
             icon: Broken.notification,
+            size: 19,
+            compact: true,
             onTap: () => _showNotifications(context),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 2),
           Tooltip(
             message: context.l10n.marketplace_settings_tooltip,
             child: GestureDetector(
               onTap: widget.onOpenSettings,
               child: CircleAvatar(
-                radius: 18,
+                radius: 17,
                 backgroundColor: Theme.of(context).colorScheme.primaryContainer,
                 child: Icon(
                   Icons.view_in_ar_rounded,
                   color: Theme.of(context).colorScheme.onPrimaryContainer,
-                  size: 21,
+                  size: 20,
                 ),
               ),
             ),
@@ -5806,30 +6118,51 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     );
   }
 
-  /// Search chrome shared with the extension home: a "‹" chevron, a rounded
-  /// field with the microphone inside, then the filter and sort menus *outside*
-  /// the field. Colours come from [MarketplacePalette] so the bar reads
-  /// correctly in both themes.
+  /// Opens the full-page search.
+  void _openSearch() {
+    setState(() {
+      _searching = true;
+      _searchSubmitted = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  /// Full-page search chrome.
+  ///
+  /// Reuses the Library's animated field — focus glow, back chevron, clear
+  /// button — so searching an extension feels like searching the library. The
+  /// filter menu stays outside the field, as it is in the Library.
   Widget _buildSearchBar() {
-    final palette = _palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+      padding: const EdgeInsets.fromLTRB(8, 10, 6, 4),
       child: Row(
         children: [
           Expanded(
-            child: SharedSearchHeader(
+            child: SeachFormTextField(
               controller: _searchController,
               focusNode: _searchFocus,
               hint: context.l10n.marketplace_search_hint,
-              onBack: _closeSearch,
-              onSubmit: (_) => _recordSearch(),
               onChanged: _setSearch,
-              onMic: _startSearchDictation,
-              foregroundColor: palette.text,
-              outlineColor: _searchFocused || _searchController.text.isNotEmpty
-                  ? _green.withValues(alpha: 0.8)
-                  : palette.border,
+              onPressed: _closeSearch,
+              onSuffixPressed: () {
+                _searchController.clear();
+                setState(() => _searchSubmitted = false);
+              },
+              onFieldSubmitted: (value) {
+                _recordSearch(value);
+                setState(() => _searchSubmitted = true);
+                _searchFocus.unfocus();
+              },
             ),
+          ),
+          _HeaderIcon(
+            icon: Broken.microphone_2,
+            size: 20,
+            compact: true,
+            onTap: _startSearchDictation,
+            tooltip: context.l10n.marketplace_search_hint,
           ),
           _MarketplaceFilterButton(
             active:
@@ -6206,6 +6539,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     _recordSearch(value);
     setState(() {
       _searching = true;
+      _searchSubmitted = true;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _searchFocus.requestFocus();
@@ -7301,18 +7635,86 @@ class _NtfyToggleTileState extends State<_NtfyToggleTile> {
   }
 }
 
-class _HeaderIcon extends StatelessWidget {
-  final IconData icon;
+/// A category pill: small, tappable, and deliberately lighter than a card.
+class _CategoryChip extends StatelessWidget {
+  final String label;
   final VoidCallback onTap;
-  const _HeaderIcon({required this.icon, required this.onTap});
+
+  /// Filled with the accent colour: used for the active filter, which is a
+  /// state rather than one more category.
+  final bool highlighted;
+
+  const _CategoryChip({
+    required this.label,
+    required this.onTap,
+    this.highlighted = false,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      onPressed: onTap,
-      icon: Icon(icon, color: MarketplacePalette.of(context).text, size: 23),
-      visualDensity: VisualDensity.compact,
+    final palette = MarketplacePalette.of(context);
+    return Material(
+      color: highlighted
+          ? palette.accent.withValues(alpha: 0.14)
+          : palette.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: highlighted ? palette.accent : palette.border,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: highlighted ? palette.accent : palette.text,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
     );
+  }
+}
+
+class _HeaderIcon extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final double size;
+
+  /// Tighter hit box for secondary actions, so the row fits a small phone.
+  final bool compact;
+  final String? tooltip;
+
+  const _HeaderIcon({
+    required this.icon,
+    required this.onTap,
+    this.size = 23,
+    this.compact = false,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final button = IconButton(
+      onPressed: onTap,
+      icon: Icon(icon, color: MarketplacePalette.of(context).text, size: size),
+      visualDensity: compact
+          ? const VisualDensity(horizontal: -4, vertical: -4)
+          : VisualDensity.compact,
+      padding: compact ? const EdgeInsets.all(4) : null,
+      constraints: compact
+          ? const BoxConstraints.tightFor(width: 34, height: 34)
+          : null,
+    );
+    if (tooltip == null) return button;
+    return Tooltip(message: tooltip!, child: button);
   }
 }
 

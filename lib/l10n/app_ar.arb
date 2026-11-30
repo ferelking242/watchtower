@@ -3852,5 +3852,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "للهواة",
+  "catalog_shelf_hentai": "هنتاي",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "موفرو الصوت",
+  "catalog_shelf_music_metadata": "موفرو البيانات الوصفية",
+  "catalog_shelf_music_sources": "مصادر الموسيقى",
+  "catalog_tag_amateur": "للهواة",
+  "catalog_tag_audio_provider": "مزود الصوت",
+  "catalog_tag_hentai": "هنتاي",
+  "catalog_tag_metadata_provider": "مزود البيانات الوصفية",
+  "marketplace_languages_all": "كل اللغات",
+  "marketplace_languages_device": "لغة الجهاز",
+  "marketplace_languages_device_badge": "جهازك",
+  "marketplace_languages_hint": "تُعرض فقط اللغات التي تختارها. تظهر الإضافات متعددة اللغات دائمًا.",
+  "marketplace_languages_selected": "{count, plural, =0{لغة الجهاز} =1{لغة واحدة} other{{count} لغات}}",
+  "marketplace_languages_title": "لغات الإضافات"
 }

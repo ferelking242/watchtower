@@ -3791,5 +3791,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "素人",
+  "catalog_shelf_hentai": "変態",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "オーディオプロバイダー",
+  "catalog_shelf_music_metadata": "メタデータプロバイダー",
+  "catalog_shelf_music_sources": "音楽ソース",
+  "catalog_tag_amateur": "素人",
+  "catalog_tag_audio_provider": "オーディオプロバイダー",
+  "catalog_tag_hentai": "変態",
+  "catalog_tag_metadata_provider": "メタデータプロバイダー",
+  "marketplace_languages_all": "すべての言語",
+  "marketplace_languages_device": "デバイスの言語",
+  "marketplace_languages_device_badge": "このデバイス",
+  "marketplace_languages_hint": "選択した言語のみが表示されます。多言語の拡張機能は常に表示されます。",
+  "marketplace_languages_selected": "{count, plural, =0{デバイスの言語} =1{1 言語} other{{count} 言語}}",
+  "marketplace_languages_title": "拡張機能の言語"
 }

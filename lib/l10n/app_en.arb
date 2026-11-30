@@ -89,8 +89,12 @@
   "local_link_confirm": "Link {count} item(s) to {source}? Downloaded files will be moved into its folder.",
   "@local_link_confirm": {
     "placeholders": {
-      "count": {"type": "int"},
-      "source": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "source": {
+        "type": "String"
+      }
     }
   },
   "local_link_no_items": "No local entry to link.",
@@ -98,13 +102,19 @@
   "local_link_more_failures": "And {count} more...",
   "@local_link_more_failures": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "@local_link_result": {
     "placeholders": {
-      "success": {"type": "int"},
-      "failed": {"type": "int"}
+      "success": {
+        "type": "int"
+      },
+      "failed": {
+        "type": "int"
+      }
     }
   },
   "mass_migration_preview_items": "Preview items",
@@ -323,7 +333,13 @@
   "sleep_timer": "Sleep timer",
   "sleep_timer_off": "Off",
   "sleep_timer_minutes": "{count} min",
-  "@sleep_timer_minutes": {"placeholders": {"count": {"type": "int"}}},
+  "@sleep_timer_minutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "dark_mode": "Dark mode",
   "follow_system_theme": "Follow system theme",
   "on": "On",
@@ -958,6 +974,23 @@
   "catalog_tag_vr": "VR",
   "catalog_tag_music": "Music",
   "catalog_tag_game": "Games",
+  "catalog_tag_amateur": "Amateur",
+  "catalog_tag_hentai": "Hentai",
+  "catalog_tag_metadata_provider": "Metadata provider",
+  "catalog_tag_audio_provider": "Audio provider",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_hentai": "Hentai",
+  "catalog_shelf_amateur": "Amateur",
+  "catalog_shelf_music_metadata": "Metadata providers",
+  "catalog_shelf_music_audio": "Audio providers",
+  "catalog_shelf_music_sources": "Music sources",
+  "marketplace_languages_title": "Extension languages",
+  "marketplace_languages_hint": "Only the languages you pick are listed. Multilingual extensions are always shown.",
+  "marketplace_languages_device": "Device language",
+  "marketplace_languages_all": "All languages",
+  "marketplace_languages_device_badge": "Your device",
+  "marketplace_languages_selected": "{count, plural, =0{Device language} =1{1 language} other{{count} languages}}",
+  "marketplace_browse_by_category": "Browse by category",
   "catalog_tag_action": "Action",
   "catalog_tag_adventure": "Adventure",
   "catalog_tag_fantasy": "Fantasy",
@@ -1085,7 +1118,6 @@
   "marketplace_search_hint": "Search extensions",
   "marketplace_recent_searches": "Recent searches",
   "marketplace_popular_searches": "Popular searches",
-  "marketplace_browse_by_category": "Browse by category",
   "marketplace_nsfw_gate_title": "Adult content hidden",
   "marketplace_nsfw_gate_body": "Enable adult content in the preferences to show these extensions.",
   "marketplace_nsfw_gate_show": "Show adult content",
@@ -2651,7 +2683,7 @@
   "media_lower": "Lower",
   "media_deselect_all": "Deselect all",
   "media_download_all": "Download all",
-  "media_download_count": "Download {count} item(s)",
+  "media_download_count": "{count} {unit}",
   "media_download_selection": "Download selection ({count})",
   "media_custom_download": "Custom download",
   "media_item_count": "Number of items",
@@ -2789,7 +2821,6 @@
   "media_unit_musics": "albums",
   "media_unit_game": "game",
   "media_unit_games": "games",
-  "media_download_count": "{count} {unit}",
   "media_download_n_items": "Download {count} {unit}",
   "media_n_items_size": "{count} {unit} · {size}",
   "media_bulk_sheet_title": "Rafale",
@@ -4108,54 +4139,88 @@
   "@smart_scan_notif_discovering": {
     "description": "Smart Library scan notification body while listing files",
     "placeholders": {
-      "discovered": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_discovering": "{discovered} files found…",
   "@smart_scan_notif_progress_percent": {
     "description": "Smart Library scan notification body with a determinate percentage",
     "placeholders": {
-      "percent": { "type": "int" },
-      "processed": { "type": "int" },
-      "total": { "type": "int" }
+      "percent": {
+        "type": "int"
+      },
+      "processed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_progress_percent": "{percent}% · {processed}/{total} files indexed",
   "@smart_scan_notif_progress": {
     "description": "Smart Library scan notification progress line",
     "placeholders": {
-      "discovered": { "type": "int" },
-      "analyzed": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      },
+      "analyzed": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_progress": "{discovered} files found · {analyzed} indexed",
   "@smart_scan_notif_summary": {
     "description": "Smart Library scan notification summary line",
     "placeholders": {
-      "analyzed": { "type": "int" },
-      "resolved": { "type": "int" },
-      "unmatched": { "type": "int" }
+      "analyzed": {
+        "type": "int"
+      },
+      "resolved": {
+        "type": "int"
+      },
+      "unmatched": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_summary": "{analyzed} indexed · {resolved} identified · {unmatched} to review",
   "@smart_scan_notif_summary_body": {
     "description": "Expanded Smart Library scan notification summary",
     "placeholders": {
-      "discovered": { "type": "int" },
-      "analyzed": { "type": "int" },
-      "resolved": { "type": "int" },
-      "unmatched": { "type": "int" }
+      "discovered": {
+        "type": "int"
+      },
+      "analyzed": {
+        "type": "int"
+      },
+      "resolved": {
+        "type": "int"
+      },
+      "unmatched": {
+        "type": "int"
+      }
     }
   },
   "smart_scan_notif_summary_body": "{discovered} files found, {analyzed} indexed. {resolved} matched against the catalogue, {unmatched} to review.",
   "@smart_scan_notif_done": {
     "description": "Smart Library scan notification title when the scan finished",
-    "placeholders": { "title": { "type": "String" } }
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "smart_scan_notif_done": "{title} — scan finished",
   "@smart_scan_notif_failed": {
     "description": "Smart Library scan notification title when the scan failed",
-    "placeholders": { "title": { "type": "String" } }
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
   },
   "smart_scan_notif_failed": "{title} — scan failed",
   "smart_index_unreadable": "Unreadable index: {error}",
@@ -4343,7 +4408,9 @@
   "smart_search_none": "Nothing found for that name.",
   "@smart_search_failed": {
     "placeholders": {
-      "error": { "type": "String" }
+      "error": {
+        "type": "String"
+      }
     }
   },
   "smart_search_failed": "Search failed: {error}",
@@ -4373,8 +4440,12 @@
   "smart_rename_all_done": "{renamed} renamed, {blocked} skipped",
   "@smart_rename_all_done": {
     "placeholders": {
-      "renamed": {"type": "int"},
-      "blocked": {"type": "int"}
+      "renamed": {
+        "type": "int"
+      },
+      "blocked": {
+        "type": "int"
+      }
     }
   },
   "smart_unknown_help": "This entry could not be classified. Edit it or search the catalogue again.",
@@ -4463,7 +4534,7 @@
   "@chapter_sheet_sort_oldest": {
     "description": "Chapter sheet sort order: oldest uploaded chapter first."
   },
-  "chapter_sheet_sort_alpha": "A\u2013Z",
+  "chapter_sheet_sort_alpha": "A–Z",
   "@chapter_sheet_sort_alpha": {
     "description": "Chapter sheet sort order: by chapter name."
   },
@@ -4475,7 +4546,16 @@
   "restore_phase_applying": "Restoring the library",
   "restore_phase_extensions": "Checking extensions…",
   "restore_progress_count": "{done} of {total}",
-  "@restore_progress_count": {"placeholders": {"done": {"type": "int"}, "total": {"type": "int"}}},
+  "@restore_progress_count": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "restore_notif_done_title": "Backup restored",
   "restore_notif_done_body": "Restart Watchtower to apply every setting.",
   "restore_notif_failed_title": "Restore failed",
@@ -4495,7 +4575,13 @@
   "restore_missing_copied": "List copied to the clipboard.",
   "restore_missing_installing": "Installing extensions…",
   "restore_missing_installed": "{count} extension(s) installed.",
-  "@restore_missing_installed": {"placeholders": {"count": {"type": "int"}}},
+  "@restore_missing_installed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "restore_missing_none": "Every extension used by this backup is installed.",
   "restore_done_restart_hint": "Restart the app to apply every setting."
 }

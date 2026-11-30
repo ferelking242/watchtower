@@ -22,6 +22,15 @@ class SeachFormTextField extends StatefulWidget {
   /// When null no filter icon is shown.
   final Widget? filterButton;
 
+  /// Optional externally owned focus node. Callers that reopen the field from
+  /// outside (the Marketplace search page does) need to be able to focus it
+  /// again, which a private node cannot offer. The field only disposes the node
+  /// it created itself.
+  final FocusNode? focusNode;
+
+  /// Placeholder text. Defaults to the generic "Search" label.
+  final String? hint;
+
   const SeachFormTextField({
     super.key,
     required this.onChanged,
@@ -31,6 +40,8 @@ class SeachFormTextField extends StatefulWidget {
     required this.onSuffixPressed,
     this.autofocus = true,
     this.filterButton,
+    this.focusNode,
+    this.hint,
   });
 
   @override
@@ -39,7 +50,7 @@ class SeachFormTextField extends StatefulWidget {
 
 class _SeachFormTextFieldState extends State<SeachFormTextField>
     with SingleTickerProviderStateMixin {
-  final FocusNode _focus = FocusNode();
+  late final FocusNode _focus = widget.focusNode ?? FocusNode();
   late final AnimationController _ctrl;
   late final Animation<double> _focusAnim;
 
@@ -68,7 +79,7 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
 
   @override
   void dispose() {
-    _focus.dispose();
+    if (widget.focusNode == null) _focus.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -156,7 +167,7 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
                         onFieldSubmitted: widget.onFieldSubmitted,
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: l10n.search,
+                          hintText: widget.hint ?? l10n.search,
                           hintStyle: TextStyle(
                             color: cs.onSurface.withValues(alpha: 0.38),
                             fontSize: 14.5,

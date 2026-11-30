@@ -3850,5 +3850,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "Amador",
+  "catalog_shelf_hentai": "Hentai",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "Fornecedores de áudio",
+  "catalog_shelf_music_metadata": "Fornecedores de metadados",
+  "catalog_shelf_music_sources": "Fontes de música",
+  "catalog_tag_amateur": "Amador",
+  "catalog_tag_audio_provider": "Fornecedor de áudio",
+  "catalog_tag_hentai": "Hentai",
+  "catalog_tag_metadata_provider": "Fornecedor de metadados",
+  "marketplace_languages_all": "Todos os idiomas",
+  "marketplace_languages_device": "Idioma do dispositivo",
+  "marketplace_languages_device_badge": "O seu dispositivo",
+  "marketplace_languages_hint": "Só são listados os idiomas que escolher. As extensões multilingues aparecem sempre.",
+  "marketplace_languages_selected": "{count, plural, =0{Idioma do dispositivo} =1{1 idioma} other{{count} idiomas}}",
+  "marketplace_languages_title": "Idiomas das extensões"
 }

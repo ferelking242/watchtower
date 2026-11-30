@@ -47,6 +47,9 @@ class CatalogTaxonomy {
     'hentai',
     'music',
     'game',
+    // Music plugin capabilities, declared by a `.smplug` in `subCategories`.
+    'metadata-provider',
+    'audio-provider',
   ];
 
   /// Adult-catalogue tags, in display order.
@@ -257,6 +260,8 @@ class CatalogTaxonomy {
         'documentary' => l10n.catalog_tag_documentary,
         'jav' => l10n.catalog_tag_jav,
         'hentai' => l10n.catalog_tag_hentai,
+        'metadata-provider' => l10n.catalog_tag_metadata_provider,
+        'audio-provider' => l10n.catalog_tag_audio_provider,
         'music' => l10n.catalog_tag_music,
         'game' => l10n.catalog_tag_game,
         'amateur' => l10n.catalog_tag_amateur,

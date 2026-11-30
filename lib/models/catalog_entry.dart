@@ -45,7 +45,14 @@ abstract interface class CatalogEntryView {
 /// ever inferred from the extension's name, a domain, or a brand — that is the
 /// substring matching this system replaces.
 List<String> effectiveTags(CatalogEntryView entry) {
-  final declared = CatalogTaxonomy.filterKnown(entry.tags);
+  final declared = CatalogTaxonomy.filterKnown(
+    // Adult niches are a claim about an 18+ source; the extensions validator
+    // rejects them on a family-friendly entry, so the reader drops them too
+    // rather than trusting a stale index.
+    entry.isNsfw
+        ? entry.tags
+        : entry.tags.where((tag) => !CatalogTaxonomy.isAdultTag(tag)),
+  );
   if (declared.isNotEmpty) {
     final merged = {...declared};
     // The catalogue index is a fact, so it always contributes its content tag

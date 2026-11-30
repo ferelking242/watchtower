@@ -3853,5 +3853,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "素人",
+  "catalog_shelf_hentai": "成人动漫",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "音频提供方",
+  "catalog_shelf_music_metadata": "元数据提供方",
+  "catalog_shelf_music_sources": "音乐来源",
+  "catalog_tag_amateur": "素人",
+  "catalog_tag_audio_provider": "音频提供方",
+  "catalog_tag_hentai": "成人动漫",
+  "catalog_tag_metadata_provider": "元数据提供方",
+  "marketplace_languages_all": "所有语言",
+  "marketplace_languages_device": "设备语言",
+  "marketplace_languages_device_badge": "你的设备",
+  "marketplace_languages_hint": "仅列出你选择的语言。多语言扩展始终显示。",
+  "marketplace_languages_selected": "{count, plural, =0{设备语言} =1{1 种语言} other{{count} 种语言}}",
+  "marketplace_languages_title": "扩展语言"
 }

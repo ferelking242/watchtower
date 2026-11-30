@@ -3820,5 +3820,21 @@
   "manga_rank_trending": "#{rank} · Trending",
   "anime_episode_label": "EP {number} · {title}",
   "categories_empty_title": "No category yet",
-  "categories_empty_subtitle": "Create a category to organise your library."
+  "categories_empty_subtitle": "Create a category to organise your library.",
+  "catalog_shelf_amateur": "Amatir",
+  "catalog_shelf_hentai": "Hentai",
+  "catalog_shelf_jav": "JAV",
+  "catalog_shelf_music_audio": "Penyedia audio",
+  "catalog_shelf_music_metadata": "Penyedia metadata",
+  "catalog_shelf_music_sources": "Sumber musik",
+  "catalog_tag_amateur": "Amatir",
+  "catalog_tag_audio_provider": "Penyedia audio",
+  "catalog_tag_hentai": "Hentai",
+  "catalog_tag_metadata_provider": "Penyedia metadata",
+  "marketplace_languages_all": "Semua bahasa",
+  "marketplace_languages_device": "Bahasa perangkat",
+  "marketplace_languages_device_badge": "Perangkat Anda",
+  "marketplace_languages_hint": "Hanya bahasa yang Anda pilih yang ditampilkan. Ekstensi multibahasa selalu muncul.",
+  "marketplace_languages_selected": "{count, plural, =0{Bahasa perangkat} =1{1 bahasa} other{{count} bahasa}}",
+  "marketplace_languages_title": "Bahasa ekstensi"
 }

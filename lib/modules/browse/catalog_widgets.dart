@@ -7,6 +7,7 @@ import 'package:watchtower/models/catalog_taxonomy.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/widgets/shimmer_skeleton.dart';
 
 /// Card geometry shared by every shelf, so two shelves never disagree on how
 /// tall a card is and the grid never has to guess.
@@ -608,7 +609,11 @@ class CatalogShelfGrid extends StatelessWidget {
 }
 
 /// Header shared by every shelf: title, optional ordering note, count, and the
-/// "see all" action.
+/// "see all" affordance.
+///
+/// The whole title row is the tap target, and the affordance is a bare chevron
+/// glued to the title instead of a "See all" pill on the right edge: the title
+/// already says what the page will contain, so a second label only added noise.
 class CatalogShelfHeader extends StatelessWidget {
   final CatalogShelfSpec spec;
   final int count;
@@ -624,9 +629,10 @@ class CatalogShelfHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final palette = MarketplacePalette.of(context);
     final note = spec.orderNote(l10n);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 8, 8),
+    final row = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 12, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -634,15 +640,29 @@ class CatalogShelfHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  spec.title(l10n),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: MarketplacePalette.of(context).text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        spec.title(l10n),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.text,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (onSeeAll != null) ...[
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 19,
+                        color: palette.muted,
+                      ),
+                    ],
+                  ],
                 ),
                 if (note != null)
                   Padding(
@@ -651,60 +671,58 @@ class CatalogShelfHeader extends StatelessWidget {
                       note,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: MarketplacePalette.of(context).muted,
-                        fontSize: 10.5,
-                      ),
+                      style: TextStyle(color: palette.muted, fontSize: 10.5),
                     ),
                   ),
               ],
             ),
           ),
-          if (onSeeAll != null)
-            TextButton(
-              onPressed: onSeeAll,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    l10n.catalog_see_all,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded, size: 17),
-                ],
+          if (count > 0)
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Text(
+                '$count',
+                style: TextStyle(color: palette.muted, fontSize: 12),
               ),
             ),
         ],
       ),
     );
+    if (onSeeAll == null) return row;
+    return InkWell(
+      onTap: onSeeAll,
+      child: Semantics(button: true, label: spec.title(l10n), child: row),
+    );
   }
 }
 
 /// Placeholder shown while a shelf's catalogue is still loading.
+///
+/// Only the cards shimmer: a shelf already knows its title before the catalogue
+/// arrives, so shimmering a grey bar where the title will be would hide
+/// information the page has. Titles are drawn as real text, and the layout is
+/// the same as the loaded shelf, so nothing jumps when the entries land.
 class CatalogShelfSkeleton extends StatelessWidget {
-  const CatalogShelfSkeleton({super.key});
+  final CatalogShelfSpec? spec;
+
+  const CatalogShelfSkeleton({super.key, this.spec});
 
   @override
   Widget build(BuildContext context) {
-    final surface = MarketplacePalette.of(context).surfaceHigh;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final cardWidth = CatalogCardMetrics.cardWidthFor(
-          constraints.maxWidth - CatalogCardMetrics.padding * 2,
-        );
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            CatalogCardMetrics.padding,
-            0,
-            CatalogCardMetrics.padding,
-            0,
+    final palette = MarketplacePalette.of(context);
+    final surface = palette.surfaceHigh;
+    final width = MediaQuery.sizeOf(context).width;
+    final cardWidth = CatalogCardMetrics.cardWidthFor(
+      width - CatalogCardMetrics.padding * 2,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (spec != null) CatalogShelfHeader(spec: spec!, count: 0),
+        ShimmerSkeleton(
+          effect: ShimmerEffect(
+            baseColor: palette.skeletonBase,
+            highlightColor: palette.skeletonHighlight,
           ),
           child: SizedBox(
             height: CatalogCardMetrics.shelfHeight,
@@ -735,8 +753,34 @@ class CatalogShelfSkeleton extends StatelessWidget {
               ],
             ),
           ),
-        );
-      },
+        ),
+      ],
+    );
+  }
+}
+
+/// Full loading surface for a catalogue tab.
+///
+/// Renders the tab's real shelves — titles included — with shimmering cards, so
+/// the first paint already shows the page's structure and the user can read
+/// what is coming instead of staring at anonymous grey blocks.
+class CatalogShelvesSkeleton extends StatelessWidget {
+  final List<CatalogShelfSpec> specs;
+
+  /// How many shelves to preview. Past this the page is taller than any phone
+  /// viewport and the extra placeholders only cost frames.
+  static const int maxShelves = 4;
+
+  const CatalogShelvesSkeleton({super.key, required this.specs});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final spec in specs.take(maxShelves))
+          CatalogShelfSkeleton(spec: spec),
+      ],
     );
   }
 }

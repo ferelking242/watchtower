@@ -54,6 +54,10 @@ class CatalogShelfSpec {
   /// safe unless it deliberately asks for adult content.
   final bool includeNsfw;
 
+  /// Whether *only* adult entries are eligible. Used by the adult section's
+  /// umbrella rows, which must not repeat the family-friendly catalogue.
+  final bool nsfwOnly;
+
   final CatalogSort sort;
 
   /// Below this many entries the shelf is not shown at all, rather than
@@ -69,6 +73,7 @@ class CatalogShelfSpec {
     this.none = const [],
     this.newOnly = false,
     this.includeNsfw = false,
+    this.nsfwOnly = false,
     this.sort = CatalogSort.curated,
     this.minEntries = kShelfMinEntries,
   });
@@ -93,6 +98,7 @@ class CatalogShelfSpec {
     bool allowNsfw = false,
   }) {
     if (isNsfw && !(includeNsfw && allowNsfw)) return false;
+    if (nsfwOnly && !isNsfw) return false;
     if (newOnly && !isNew) return false;
     for (final tag in all) {
       if (!tags.contains(tag)) return false;
@@ -203,6 +209,9 @@ class CatalogShelves {
       medium: CatalogMedium.watch,
       all: const ['watch'],
       includeNsfw: true,
+      // Without this the umbrella would repeat the family-friendly catalogue
+      // under an adult heading.
+      nsfwOnly: true,
     ),
     CatalogShelfSpec(
       id: 'adult_read',
@@ -210,6 +219,7 @@ class CatalogShelves {
       medium: CatalogMedium.read,
       all: const ['read'],
       includeNsfw: true,
+      nsfwOnly: true,
     ),
     _adultTagShelf(
       id: 'adult_jav',
@@ -590,6 +600,12 @@ class CatalogShelves {
     ),
   ];
 
+  /// Shelves for the Music tab.
+  ///
+  /// A `.smplug` declares in `subCategories` whether it supplies metadata or
+  /// audio, and the catalogue publishes that as a tag. The third shelf is what
+  /// is left: catalogue sources such as AnimeThemes, which are music without
+  /// being a provider.
   static final List<CatalogShelfSpec> music = [
     CatalogShelfSpec(
       id: 'music_popular',
@@ -597,6 +613,28 @@ class CatalogShelves {
       medium: CatalogMedium.music,
       all: const ['music'],
       minEntries: 2,
+    ),
+    CatalogShelfSpec(
+      id: 'music_metadata',
+      title: (l) => l.catalog_shelf_music_metadata,
+      medium: CatalogMedium.music,
+      all: const ['music', 'metadata-provider'],
+      minEntries: 1,
+    ),
+    CatalogShelfSpec(
+      id: 'music_audio',
+      title: (l) => l.catalog_shelf_music_audio,
+      medium: CatalogMedium.music,
+      all: const ['music', 'audio-provider'],
+      minEntries: 1,
+    ),
+    CatalogShelfSpec(
+      id: 'music_sources',
+      title: (l) => l.catalog_shelf_music_sources,
+      medium: CatalogMedium.music,
+      all: const ['music'],
+      none: const ['metadata-provider', 'audio-provider'],
+      minEntries: 1,
     ),
   ];
 
