@@ -31,6 +31,22 @@ for key in window_animation_scale transition_animation_scale animator_duration_s
   adb shell settings put global "$key" 0 >/dev/null 2>&1
 done
 
+# The Smart Library screen asks for media access on open. A permission dialog
+# stops the frame pipeline, and the tour then waits on a frame that never
+# comes, so grant everything up front. The app is installed by the first pass;
+# until then these fail silently.
+grant_permissions() {
+  for perm in READ_MEDIA_VIDEO READ_MEDIA_AUDIO READ_MEDIA_IMAGES \
+    POST_NOTIFICATIONS; do
+    adb shell pm grant com.watchtower.app "android.permission.$perm" \
+      >/dev/null 2>&1 || true
+  done
+  adb shell appops set com.watchtower.app MANAGE_EXTERNAL_STORAGE allow \
+    >/dev/null 2>&1 || true
+  adb shell appops set com.watchtower.app SYSTEM_ALERT_WINDOW allow \
+    >/dev/null 2>&1 || true
+}
+
 # run_pass <tier> <wm-size|reset> <density|reset> <skip-onboarding> <onboarding-only>
 run_pass() {
   tier="$1"
@@ -47,6 +63,7 @@ run_pass() {
     adb shell wm density "$density" >/dev/null 2>&1
   fi
   sleep 3
+  grant_permissions
   echo "::group::capture $tier — $(adb shell wm size | tr -d '\r') @ $(adb shell wm density | tr -d '\r')"
 
   WT_SHOT_DIR="$shot_dir_root/$tier" timeout "$pass_timeout" flutter drive \

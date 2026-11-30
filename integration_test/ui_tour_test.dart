@@ -146,7 +146,9 @@ void main() {
       final Stopwatch clock = Stopwatch()..start();
       try {
         router.go('/$route');
-        await _settle(tester);
+        // A screen that blocks the frame pipeline would otherwise freeze the
+        // whole pass: every later `pump` waits for a frame that never comes.
+        await _settle(tester).timeout(const Duration(seconds: 45));
         await _shot(binding, tester, slug);
         debugPrint('TOUR_STEP $slug ${clock.elapsedMilliseconds}ms');
       } catch (error) {
