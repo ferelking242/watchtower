@@ -7,31 +7,15 @@ import 'package:watchtower/modules/music/collections/side_bar_tiles.dart';
 import 'package:watchtower/modules/music/collections/music_icons.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
-import 'package:watchtower/modules/music/provider/download_manager_provider.dart';
 
 class LibraryPage extends HookConsumerWidget {
   const LibraryPage({super.key});
 
   @override
   Widget build(BuildContext context, ref) {
-    final downloadingCount = ref
-        .watch(downloadManagerProvider)
-        .where((e) =>
-            e.status == DownloadStatus.downloading ||
-            e.status == DownloadStatus.queued)
-        .length;
     final router = context.watchRouter;
     final sidebarLibraryTileList = useMemoized(
-      () => [
-        ...getSidebarLibraryTileList(context.l10n),
-        SideBarTiles(
-          id: "downloads",
-          pathPrefix: "library/downloads",
-          title: context.l10n.downloads,
-          route: const UserDownloadsRoute(),
-          icon: MusicIcons.download,
-        ),
-      ],
+      () => getSidebarLibraryTileList(context.l10n),
       [context.l10n],
     );
     final index = sidebarLibraryTileList.indexWhere(
@@ -58,12 +42,7 @@ class LibraryPage extends HookConsumerWidget {
                         const SizedBox(width: 8),
                         for (final tile in sidebarLibraryTileList) ...[
                           ChoiceChip(
-                            label: Badge(
-                              isLabelVisible: tile.id == 'downloads' &&
-                                  downloadingCount > 0,
-                              label: Text(downloadingCount.toString()),
-                              child: Text(tile.title),
-                            ),
+                            label: Text(tile.title),
                             selected: sidebarLibraryTileList.indexOf(tile) ==
                                 index,
                             showCheckmark: false,

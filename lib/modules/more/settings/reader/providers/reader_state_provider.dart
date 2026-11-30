@@ -338,8 +338,14 @@ class NavigationOrderState extends _$NavigationOrderState {
 class HideItemsState extends _$HideItemsState {
   @override
   List<String> build() {
-    return (isar.settings.getSync(kSettingsId) ?? Settings()).hideItems ??
-        const ['/trackerLibrary', '/updates', '/history'];
+    final stored = (isar.settings.getSync(kSettingsId) ?? Settings()).hideItems;
+    if (stored == null) return const ['/trackerLibrary', '/updates', '/history'];
+    // Older builds shipped /discover hidden by default; drop that leftover so
+    // the Search/Discover entry is back in the menu. It is written back the
+    // next time the user hides something.
+    return stored.contains('/discover')
+        ? (List<String>.from(stored)..remove('/discover'))
+        : stored;
   }
 
   void set(List<String> values) {

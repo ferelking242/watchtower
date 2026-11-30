@@ -10,6 +10,7 @@ import 'package:watchtower/modules/music/components/image/universal_image.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/modules/home/home_filter_bar.dart';
+import 'package:watchtower/modules/music/modules/home/home_search_suggestions.dart';
 import 'package:watchtower/modules/music/modules/home/home_shelves.dart';
 import 'package:watchtower/modules/music/modules/root/sidebar/music_home_drawer.dart';
 import 'package:watchtower/modules/music/provider/history/top.dart';
@@ -168,7 +169,7 @@ class _HomePageState extends ConsumerState<HomePage> {
 
 // ── Header ────────────────────────────────────────────────────────────────────
 
-class _HomeHeader extends ConsumerWidget {
+class _HomeHeader extends ConsumerStatefulWidget {
   final MusicHomeFilter filter;
   final bool musicGroupExpanded;
   final ValueChanged<MusicHomeFilter> onFilterSelected;
@@ -182,7 +183,41 @@ class _HomeHeader extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_HomeHeader> createState() => _HomeHeaderState();
+}
+
+class _HomeHeaderState extends ConsumerState<_HomeHeader> {
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searching = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _openSearch() {
+    setState(() => _searching = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
+  void _closeSearch() {
+    _searchController.clear();
+    _searchFocus.unfocus();
+    setState(() => _searching = false);
+  }
+
+  void _submit(String query) {
+    openMusicSearch(context, ref, query);
+    _closeSearch();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
 
@@ -196,7 +231,7 @@ class _HomeHeader extends ConsumerWidget {
           )
         : null;
 
-    return Container(
+    final header = Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -218,46 +253,180 @@ class _HomeHeader extends ConsumerWidget {
         children: [
           Row(
             children: [
-              _AvatarButton(image: avatar, onTap: onOpenDrawer),
+              _AvatarButton(image: avatar, onTap: widget.onOpenDrawer),
               const SizedBox(width: 12),
+              // The filter pills and the search field share this slot, so the
+              // field grows leftwards from the search button and stops at the
+              // avatar — same fade/slide as the library app bar.
               Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  child: MusicFilterBar(
-                    filter: filter,
-                    expanded: musicGroupExpanded,
-                    onSelected: onFilterSelected,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SizeTransition(
+                      sizeFactor: animation,
+                      axis: Axis.horizontal,
+                      alignment: Alignment.centerRight,
+                      child: child,
+                    ),
                   ),
+                  child: _searching
+                      ? _HubSearchField(
+                          key: const ValueKey('hub-search-field'),
+                          controller: _searchController,
+                          focusNode: _searchFocus,
+                          onChanged: (_) => setState(() {}),
+                          onSubmitted: _submit,
+                          onClear: () {
+                            _searchController.clear();
+                            setState(() {});
+                            _searchFocus.requestFocus();
+                          },
+                        )
+                      : Align(
+                          key: const ValueKey('hub-filter-bar'),
+                          alignment: Alignment.centerLeft,
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            clipBehavior: Clip.none,
+                            child: MusicFilterBar(
+                              filter: widget.filter,
+                              expanded: widget.musicGroupExpanded,
+                              onSelected: widget.onFilterSelected,
+                            ),
+                          ),
+                        ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              IconButton(
+                key: const ValueKey('hub-search-button'),
+                splashRadius: 20,
+                tooltip: context.l10n.search,
+                onPressed: _searching ? _closeSearch : _openSearch,
+                icon: Icon(
+                  _searching ? Broken.close_circle : Broken.search_normal_1,
+                  size: 21,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  context.l10n.music,
-                  style: theme.textTheme.displaySmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.2,
-                    height: 1.05,
+          if (_searching)
+            MusicSearchSuggestions(
+              query: _searchController.text,
+              onQuerySelected: _submit,
+            )
+          else ...[
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.l10n.music,
+                    style: theme.textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.2,
+                      height: 1.05,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  context.l10n.discover_new_horizons,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
+                  const SizedBox(height: 6),
+                  Text(
+                    context.l10n.discover_new_horizons,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (!_searching) return header;
+    // Back closes the search before it leaves the hub.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: header,
+    );
+  }
+}
+
+/// Compact search field matching the music search page's pill.
+class _HubSearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
+
+  const _HubSearchField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      height: 42,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 10),
+          Icon(
+            Broken.search_normal_1,
+            size: 18,
+            color: cs.onSurface.withValues(alpha: 0.5),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: context.l10n.search_tracks,
+                hintStyle: TextStyle(
+                  fontSize: 14,
+                  color: cs.onSurface.withValues(alpha: 0.4),
                 ),
-              ],
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
+              ),
             ),
           ),
+          if (controller.text.isNotEmpty)
+            GestureDetector(
+              onTap: onClear,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Icon(
+                  Broken.close_circle,
+                  size: 16,
+                  color: cs.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
         ],
       ),
     );

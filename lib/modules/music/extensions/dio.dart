@@ -1,9 +1,23 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
-import 'package:path/path.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:watchtower/modules/music/services/youtube_engine/cdn_http.dart';
+
+/// One request per megabyte. The YouTube CDN throttles and then resets long
+/// single connections, and it also drops parallel range requests from the same
+/// address, so downloads walk the file in bounded ranges, one after another.
+const _kRangeChunk = 1024 * 1024;
+const _kMaxAttempts = 4;
 
 extension ChunkDownloaderDioExtension on Dio {
+  /// Downloads [urlPath] to [savePath], resuming range by range.
+  ///
+  /// Every request goes through [cdnGet] so it carries the user-agent matching
+  /// the CDN's `c=` client and follows redirects by hand; a chunk that fails is
+  /// retried from its first byte instead of losing the whole file.
   Future<Response> chunkDownload(
     String urlPath,
     dynamic savePath, {
@@ -15,154 +29,187 @@ extension ChunkDownloaderDioExtension on Dio {
     String lengthHeader = Headers.contentLengthHeader,
     Object? data,
     Options? options,
-    int connections = 4,
+    int connections = 1,
   }) async {
-    final targetFile = File(savePath.toString());
-    final tempRootDir = await getTemporaryDirectory();
-    final tempSaveDir = Directory(
-      join(
-        tempRootDir.path,
-        'Watchtower',
-        '.chunk_dl_${targetFile.uri.pathSegments.last}',
-      ),
-    );
-    if (await tempSaveDir.exists()) await tempSaveDir.delete(recursive: true);
-    await tempSaveDir.create(recursive: true);
+    final target = File(savePath.toString());
+    if (await target.exists()) {
+      await target.delete();
+    }
+    await target.create(recursive: true);
 
     try {
-      int? totalLength;
-      bool supportsRange = false;
-
-      Response? headResp;
-      try {
-        headResp = await head(
-          urlPath,
-          queryParameters: queryParameters,
-          options: Options(
-            headers: {'Range': 'bytes=0-0'},
-            followRedirects: true,
-          ),
-        );
-      } catch (_) {
-        // Some servers reject HEAD -> ignore
-      }
-
-      final lengthStr = headResp?.headers[lengthHeader]?.first;
-      if (lengthStr != null) {
-        final parsed = int.tryParse(lengthStr);
-        if (parsed != null && parsed > 1) {
-          totalLength = parsed;
-        }
-      }
-
-      supportsRange = headResp?.statusCode == 206 ||
-          headResp?.headers.value(HttpHeaders.acceptRangesHeader) == 'bytes';
-
-      if (totalLength == null || totalLength <= 1) {
-        final resp = await get<ResponseBody>(
-          urlPath,
-          options: Options(
-            responseType: ResponseType.stream,
-          ),
-          queryParameters: queryParameters,
-          cancelToken: cancelToken,
-        );
-
-        final len = int.tryParse(resp.headers[lengthHeader]?.first ?? '');
-        if (len == null || len <= 1) {
-          // can’t safely chunk — fallback
-          return await download(
-            urlPath,
-            savePath,
-            onReceiveProgress: onReceiveProgress,
-            queryParameters: queryParameters,
-            cancelToken: cancelToken,
-            deleteOnError: deleteOnError,
-            options: options,
-            data: data,
-          );
-        }
-
-        totalLength = len;
-        supportsRange =
-            resp.headers.value(HttpHeaders.acceptRangesHeader)?.toLowerCase() ==
-                'bytes';
-      }
-
-      if (!supportsRange || connections <= 1) {
-        return await download(
-          urlPath,
-          savePath,
-          onReceiveProgress: onReceiveProgress,
-          queryParameters: queryParameters,
-          cancelToken: cancelToken,
-          deleteOnError: deleteOnError,
-          options: options,
-          data: data,
-        );
-      }
-
-      final chunkSize = (totalLength / connections).ceil();
-      int downloaded = 0;
-
-      final partFiles = List.generate(
-        connections,
-        (i) => File(join(tempSaveDir.path, 'part_$i')),
+      final probe = await cdnGet(
+        this,
+        urlPath,
+        range: 'bytes=0-$_kRangeChunk-1',
+        cancelToken: cancelToken,
       );
 
-      final futures = List.generate(connections, (i) async {
-        final start = i * chunkSize;
-        final end = (i + 1) * chunkSize - 1;
-        if (start >= totalLength!) return;
-
-        final resp = await get<ResponseBody>(
-          urlPath,
-          options: Options(
-            responseType: ResponseType.stream,
-            headers: {'Range': 'bytes=$start-$end'},
+      if (!probe.isOk) {
+        throw DioException(
+          requestOptions: RequestOptions(path: urlPath),
+          response: Response(
+            requestOptions: RequestOptions(path: urlPath),
+            statusCode: probe.statusCode,
           ),
-          queryParameters: queryParameters,
+          message: 'CDN answered ${probe.statusCode}',
+        );
+      }
+
+      // A server that ignores the range header sends the whole file: that
+      // response *is* the download.
+      final total = _totalFrom(probe, urlPath);
+      if (probe.statusCode != 206 || total == null) {
+        return await _streamToFile(
+          urlPath,
+          target,
+          probe,
+          total: total,
+          onReceiveProgress: onReceiveProgress,
           cancelToken: cancelToken,
         );
-
-        final file = partFiles[i];
-        if (await file.exists()) await file.delete();
-        await file.create(recursive: true);
-        final sink = file.openWrite();
-
-        await for (final chunk in resp.data!.stream) {
-          sink.add(chunk);
-          downloaded += chunk.length;
-          onReceiveProgress?.call(downloaded, totalLength ?? 0);
-        }
-
-        await sink.close();
-      });
-
-      await Future.wait(futures);
-
-      final targetSink = targetFile.openWrite();
-      for (final f in partFiles) {
-        await targetSink.addStream(f.openRead());
       }
-      await targetSink.close();
 
-      await tempSaveDir.delete(recursive: true);
+      final sink = target.openWrite();
+      var written = 0;
+      try {
+        // The probe already carries the first chunk of bytes.
+        written += await _appendChunk(probe, sink);
+        onReceiveProgress?.call(written, total);
+
+        while (written < total) {
+          if (cancelToken?.isCancelled ?? false) {
+            throw DioException.requestCancelled(
+              requestOptions: RequestOptions(path: urlPath),
+              reason: 'Cancelled',
+            );
+          }
+          final end = math.min(written + _kRangeChunk - 1, total - 1);
+          final chunk = await _fetchRange(
+            urlPath,
+            'bytes=$written-$end',
+            cancelToken: cancelToken,
+          );
+          written += await _appendChunk(chunk, sink);
+          onReceiveProgress?.call(written, total);
+        }
+      } finally {
+        await sink.flush();
+        await sink.close();
+      }
 
       return Response(
         requestOptions: RequestOptions(path: urlPath),
-        data: targetFile,
+        data: target,
         statusCode: 200,
-        statusMessage: 'Chunked download completed ($connections connections)',
+        statusMessage: 'Downloaded $written/$total bytes',
       );
     } catch (e) {
-      if (deleteOnError) {
-        if (await targetFile.exists()) await targetFile.delete();
-        if (await tempSaveDir.exists()) {
-          await tempSaveDir.delete(recursive: true);
-        }
+      if (deleteOnError && await target.exists()) {
+        await target.delete();
       }
       rethrow;
     }
+  }
+
+  /// Total size from `content-range` (`bytes 0-1023/12345`) or, when the server
+  /// ignored the range, from `content-length`.
+  int? _totalFrom(CdnResponse response, String urlPath) {
+    final contentRange = response.headers.value('content-range');
+    final rangeMatch = RegExp(r'/(\d+)\s*$').firstMatch(contentRange ?? '');
+    if (rangeMatch != null) {
+      final parsed = int.tryParse(rangeMatch.group(1)!);
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    if (response.statusCode == 206) return null;
+    final length = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    return (length != null && length > 0) ? length : null;
+  }
+
+  Future<CdnResponse> _fetchRange(
+    String urlPath,
+    String range, {
+    CancelToken? cancelToken,
+  }) async {
+    DioException? lastError;
+    for (var attempt = 1; attempt <= _kMaxAttempts; attempt++) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw DioException.requestCancelled(
+          requestOptions: RequestOptions(path: urlPath),
+          reason: 'Cancelled',
+        );
+      }
+      try {
+        final response = await cdnGet(
+          this,
+          urlPath,
+          range: range,
+          cancelToken: cancelToken,
+        );
+        if (response.isOk && response.statusCode == 206) return response;
+        lastError = DioException(
+          requestOptions: RequestOptions(path: urlPath),
+          response: Response(
+            requestOptions: RequestOptions(path: urlPath),
+            statusCode: response.statusCode,
+          ),
+          message: 'Range request answered ${response.statusCode}',
+        );
+        await response.stream.drain<void>();
+      } on DioException catch (e) {
+        if (CancelToken.isCancel(e)) rethrow;
+        lastError = e;
+      } catch (e) {
+        lastError = DioException(
+          requestOptions: RequestOptions(path: urlPath),
+          error: e,
+        );
+      }
+      await Future<void>.delayed(Duration(milliseconds: 250 * attempt));
+    }
+    throw lastError!;
+  }
+
+  /// Buffers a whole chunk before writing it, so a connection dropped halfway
+  /// through a range never leaves duplicated bytes in the file.
+  Future<int> _appendChunk(CdnResponse response, IOSink sink) async {
+    final buffer = BytesBuilder(copy: false);
+    await for (final bytes in response.stream) {
+      buffer.add(bytes);
+    }
+    final data = buffer.takeBytes();
+    if (data.isNotEmpty) sink.add(data);
+    return data.length;
+  }
+
+  /// Fallback for servers that refuse ranges: one streaming pass.
+  Future<Response> _streamToFile(
+    String urlPath,
+    File target,
+    CdnResponse first, {
+    int? total,
+    ProgressCallback? onReceiveProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final sink = target.openWrite();
+    var written = 0;
+    try {
+      await for (final bytes in first.stream) {
+        sink.add(bytes);
+        written += bytes.length;
+        onReceiveProgress?.call(written, total ?? 0);
+      }
+    } finally {
+      await sink.flush();
+      await sink.close();
+    }
+    return Response(
+      requestOptions: RequestOptions(path: urlPath),
+      data: target,
+      statusCode: 200,
+      statusMessage: 'Downloaded $written bytes',
+    );
   }
 }

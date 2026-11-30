@@ -14,6 +14,7 @@ import 'package:watchtower/models/download.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_rows.dart';
+import 'package:watchtower/modules/music/modules/library/user_downloads/music_downloads_panel.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_progress.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
@@ -765,22 +766,32 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
                       focusToken: _focusToken,
                       onChallengeClosed: _closeChallengePanel,
                     ),
-                    _GroupedDownloadTabList(
-                      entries: musicEntries,
-                      allEntries: entries,
-                      emptyIcon: Icons.music_note_outlined,
-                      emptyLabel: context.l10n.queue_empty_music,
-                      swipeLeft: swipeLeft,
-                      swipeRight: swipeRight,
-                      onPauseResume: (e) => _togglePause(e, ref),
-                      onCancel: (e) => _cancelDownload(e, ref),
-                      onDelete: (e) => _deleteDownload(e, ref),
-                      onRetry: (e) => _retryDownload(e, ref, context),
-                      onOpen: (e) => _openDownload(e, context),
-                      cooldownTick: _cooldownTick,
-                      focusChapterId: _focusChapterId,
-                      focusToken: _focusToken,
-                      onChallengeClosed: _closeChallengePanel,
+                    // The hub keeps its own queue (track downloads from the
+                    // metadata plugin); it sits on top of the media entries
+                    // that the rest of the app stores.
+                    Column(
+                      children: [
+                        const MusicDownloadsPanel(),
+                        Expanded(
+                          child: _GroupedDownloadTabList(
+                            entries: musicEntries,
+                            allEntries: entries,
+                            emptyIcon: Icons.music_note_outlined,
+                            emptyLabel: context.l10n.queue_empty_music,
+                            swipeLeft: swipeLeft,
+                            swipeRight: swipeRight,
+                            onPauseResume: (e) => _togglePause(e, ref),
+                            onCancel: (e) => _cancelDownload(e, ref),
+                            onDelete: (e) => _deleteDownload(e, ref),
+                            onRetry: (e) => _retryDownload(e, ref, context),
+                            onOpen: (e) => _openDownload(e, context),
+                            cooldownTick: _cooldownTick,
+                            focusChapterId: _focusChapterId,
+                            focusToken: _focusToken,
+                            onChallengeClosed: _closeChallengePanel,
+                          ),
+                        ),
+                      ],
                     ),
                     _GroupedDownloadTabList(
                       entries: gameEntries,

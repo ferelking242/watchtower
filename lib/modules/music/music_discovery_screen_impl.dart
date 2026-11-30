@@ -18,6 +18,7 @@ class _MusicDiscoveryScreenState extends State<MusicDiscoveryScreen> {
   final _navKey = GlobalKey<NavigatorState>(debugLabel: 'music');
   late final MusicAppRouter _router;
   late final RouterDelegate<Object?> _routerDelegate;
+  BackButtonDispatcher? _backButtonDispatcher;
 
   bool _doneGettingStarted() {
     try {
@@ -64,7 +65,31 @@ class _MusicDiscoveryScreenState extends State<MusicDiscoveryScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_backButtonDispatcher != null) return;
+
+    final parent = Router.of(context).backButtonDispatcher;
+    final dispatcher = parent != null
+        ? parent.createChildBackButtonDispatcher()
+        : RootBackButtonDispatcher();
+    _backButtonDispatcher = dispatcher;
+
+    // Give the hub's own navigator the first say on every back press: it pops
+    // one music page when there is one, and returns false at the hub home so
+    // the outer router closes the module as before.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      dispatcher.takePriority();
+    });
+  }
+
+  @override
   void dispose() {
+    final dispatcher = _backButtonDispatcher;
+    if (dispatcher is ChildBackButtonDispatcher) {
+      dispatcher.parent.forget(dispatcher);
+    }
     MusicNavigatorRegistry.unregister(_navKey);
     _router.dispose();
     super.dispose();
@@ -72,7 +97,6 @@ class _MusicDiscoveryScreenState extends State<MusicDiscoveryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final parentDispatcher = Router.of(context).backButtonDispatcher;
     // Use scaffold background to match the rest of the app, and expand to
     // fill all available space so child pages (e.g. the "no provider" fallback
     // with Center) can center vertically.
@@ -81,9 +105,7 @@ class _MusicDiscoveryScreenState extends State<MusicDiscoveryScreen> {
       child: SizedBox.expand(
         child: Router(
           routerDelegate: _routerDelegate,
-          backButtonDispatcher: parentDispatcher != null
-              ? ChildBackButtonDispatcher(parentDispatcher)
-              : RootBackButtonDispatcher(),
+          backButtonDispatcher: _backButtonDispatcher,
         ),
       ),
     );

@@ -30,6 +30,7 @@ class SettingsSubpageScaffold extends StatefulWidget {
     this.searchHint,
     this.onSearchChanged,
     this.expandedHeight,
+    this.scrollController,
   }) : assert(
          slivers.length > 0 || body != null,
          'Provide either slivers or a body',
@@ -63,13 +64,18 @@ class SettingsSubpageScaffold extends StatefulWidget {
   /// Ignored: the rest-state header is sized by its content.
   final double? expandedHeight;
 
+  /// Lets a page attach its own controller (pagination hooks listen on it).
+  /// When omitted the scaffold owns one.
+  final ScrollController? scrollController;
+
   @override
   State<SettingsSubpageScaffold> createState() =>
       _SettingsSubpageScaffoldState();
 }
 
 class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController;
+  late final bool _ownsScrollController;
   final TextEditingController _pageSearch = TextEditingController();
   final TextEditingController _headerSearch = TextEditingController();
   final FocusNode _headerFocus = FocusNode();
@@ -80,14 +86,15 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
   @override
   void initState() {
     super.initState();
+    _ownsScrollController = widget.scrollController == null;
+    _scrollController = widget.scrollController ?? ScrollController();
     _scrollController.addListener(_onScroll);
   }
 
   @override
   void dispose() {
-    _scrollController
-      ..removeListener(_onScroll)
-      ..dispose();
+    _scrollController.removeListener(_onScroll);
+    if (_ownsScrollController) _scrollController.dispose();
     _pageSearch.dispose();
     _headerSearch.dispose();
     _headerFocus.dispose();

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:watchtower/modules/music/collections/music_icons.dart';
+import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
 import 'package:watchtower/modules/music/modules/library/local_folder/local_folder_item.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
@@ -60,28 +61,30 @@ class UserLocalLibraryPage extends HookConsumerWidget {
       ...preferences.localLibraryLocation,
     ];
 
-    return LayoutBuilder(
-      builder: (context, constrains) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0),
-        child: Column(
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.tonal(
-                onPressed: addLocalLibraryLocation,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(MusicIcons.folderAdd),
-                    const SizedBox(width: 8),
-                    Text(context.l10n.add_library_location),
-                  ],
+    return MusicPageScaffold(
+      title: context.l10n.local_library,
+      body: LayoutBuilder(
+        builder: (context, constrains) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12.0),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.tonal(
+                  onPressed: addLocalLibraryLocation,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(MusicIcons.folderAdd),
+                      const SizedBox(width: 8),
+                      Text(context.l10n.add_library_location),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: GridView.builder(
+              const SizedBox(height: 8),
+              Expanded(
+                child: GridView.builder(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 200,
                   mainAxisExtent: constrains.isXs
@@ -92,15 +95,16 @@ class UserLocalLibraryPage extends HookConsumerWidget {
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
-                itemCount: locations.length,
-                itemBuilder: (context, index) {
-                  return LocalFolderItem(
-                    folder: locations[index],
-                  );
-                },
+                  itemCount: locations.length,
+                  itemBuilder: (context, index) {
+                    return LocalFolderItem(
+                      folder: locations[index],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -5,13 +5,12 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:collection/collection.dart';
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:watchtower/modules/music/collections/music_icons.dart';
 import 'package:watchtower/modules/music/components/fallbacks/anonymous_fallback.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
+import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/components/shimmers/music_shimmer.dart';
 import 'package:watchtower/modules/music/modules/artist/artist_card.dart';
-import 'package:watchtower/modules/music/components/inter_scrollbar/inter_scrollbar.dart';
 import 'package:watchtower/modules/music/components/waypoint.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
@@ -31,7 +30,6 @@ class UserArtistsPage extends HookConsumerWidget {
         ref.watch(metadataPluginSavedArtistsProvider.notifier);
     final searchText = useState('');
     final controller = useScrollController();
-    final theme = Theme.of(context);
 
     final filteredArtists = useMemoized(() {
       final artists = artistQuery.asData?.value.items ?? [];
@@ -65,111 +63,83 @@ class UserArtistsPage extends HookConsumerWidget {
       );
     }
 
-    return SafeArea(
-      bottom: false,
-      child: RefreshIndicator.adaptive(
-        onRefresh: () async {
-          ref.invalidate(metadataPluginSavedArtistsProvider);
-        },
-        child: InterScrollbar(
-          controller: controller,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8.0),
-            child: CustomScrollView(
-              controller: controller,
-              slivers: [
-                SliverAppBar(
-                  automaticallyImplyLeading: false,
-                  backgroundColor: theme.colorScheme.surface,
-                  floating: true,
-                  flexibleSpace: SizedBox(
-                    height: 48,
-                    child: TextField(
-                      onChanged: (value) => searchText.value = value,
-                      decoration: InputDecoration(
-                        hintText: context.l10n.filter_artist,
-                        prefixIcon: const Icon(MusicIcons.filter),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(28),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 20),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
+    return RefreshIndicator.adaptive(
+      onRefresh: () async {
+        ref.invalidate(metadataPluginSavedArtistsProvider);
+      },
+      child: MusicPageScaffold(
+        title: context.l10n.artists,
+        scrollController: controller,
+        showSearch: true,
+        searchHint: context.l10n.filter_artist,
+        onSearchChanged: (value) => searchText.value = value,
+        slivers: [
+          if (filteredArtists.isNotEmpty || artistQuery.isLoading)
+            SliverLayoutBuilder(builder: (context, constrains) {
+              return SliverGrid.builder(
+                itemCount: filteredArtists.length + 1,
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 200,
+                  mainAxisExtent: constrains.smAndDown ? 225 : 250,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
                 ),
-                const SliverToBoxAdapter(child: SizedBox(height: 10)),
-                if (filteredArtists.isNotEmpty || artistQuery.isLoading)
-                  SliverLayoutBuilder(builder: (context, constrains) {
-                    return SliverGrid.builder(
-                      itemCount: filteredArtists.length + 1,
-                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 200,
-                        mainAxisExtent: constrains.smAndDown ? 225 : 250,
-                        crossAxisSpacing: 8,
-                        mainAxisSpacing: 8,
-                      ),
-                      itemBuilder: (context, index) {
-                        if (index >= filteredArtists.length) {
-                          final placeholder = MusicCardShimmer(
-                            height: constrains.smAndDown ? 225 : 250,
-                          );
-
-                          if (filteredArtists.isEmpty) return placeholder;
-
-                          if (artistQuery.asData?.value.hasMore != true) {
-                            return const SizedBox.shrink();
-                          }
-                          return Waypoint(
-                            controller: controller,
-                            isGrid: true,
-                            onTouchEdge: artistQueryNotifier.fetchMore,
-                            child: placeholder,
-                          );
-                        }
-                        return ArtistCard(filteredArtists[index]);
-                      },
+                itemBuilder: (context, index) {
+                  if (index >= filteredArtists.length) {
+                    final placeholder = MusicCardShimmer(
+                      height: constrains.smAndDown ? 225 : 250,
                     );
-                  })
-                else if (filteredArtists.isEmpty &&
-                    searchText.value.isEmpty &&
-                    !artistQuery.isLoading)
-                  SliverToBoxAdapter(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(height: 10),
-                        AppEmptyState(
-                          icon: Broken.user_search,
-                          title: context.l10n.not_following_artists,
-                          message: context.l10n.search_to_get_results,
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  SliverToBoxAdapter(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(height: 10),
-                        AppEmptyState(
-                          icon: Broken.user_search,
-                          title: context.l10n.nothing_found,
-                          message: context.l10n.search_to_get_results,
-                        ),
-                      ],
-                    ),
+
+                    if (filteredArtists.isEmpty) return placeholder;
+
+                    if (artistQuery.asData?.value.hasMore != true) {
+                      return const SizedBox.shrink();
+                    }
+                    return Waypoint(
+                      controller: controller,
+                      isGrid: true,
+                      onTouchEdge: artistQueryNotifier.fetchMore,
+                      child: placeholder,
+                    );
+                  }
+                  return ArtistCard(filteredArtists[index]);
+                },
+              );
+            })
+          else if (filteredArtists.isEmpty &&
+              searchText.value.isEmpty &&
+              !artistQuery.isLoading)
+            SliverToBoxAdapter(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  AppEmptyState(
+                    icon: Broken.user_search,
+                    title: context.l10n.not_following_artists,
+                    message: context.l10n.search_to_get_results,
                   ),
-                const SliverSafeArea(
-                  sliver: SliverToBoxAdapter(child: SizedBox(height: 10)),
-                ),
-              ],
+                ],
+              ),
+            )
+          else
+            SliverToBoxAdapter(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  AppEmptyState(
+                    icon: Broken.user_search,
+                    title: context.l10n.nothing_found,
+                    message: context.l10n.search_to_get_results,
+                  ),
+                ],
+              ),
             ),
+          const SliverSafeArea(
+            sliver: SliverToBoxAdapter(child: SizedBox(height: 10)),
           ),
-        ),
+        ],
       ),
     );
   }

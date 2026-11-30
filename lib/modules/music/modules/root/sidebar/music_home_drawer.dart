@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -102,10 +103,10 @@ class MusicHomeDrawer extends ConsumerWidget {
                     onTap: () => open(const ConnectRoute()),
                   ),
                   _MusicDrawerTile(
-                    icon: Broken.document_download,
+                    icon: Broken.received,
                     title: context.l10n.downloads,
                     trailing: pendingDownloads > 0 ? '$pendingDownloads' : null,
-                    onTap: () => open(const UserDownloadsRoute()),
+                    onTap: () => GoRouter.of(context).push('/downloadQueue'),
                   ),
                   _MusicDrawerTile(
                     icon: Broken.music_library_2,

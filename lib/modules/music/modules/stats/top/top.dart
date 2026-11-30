@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
   import 'package:flutter_hooks/flutter_hooks.dart';
   import 'package:hooks_riverpod/hooks_riverpod.dart';
-  import 'package:watchtower/modules/music/extensions/constrains.dart';
   import 'package:watchtower/modules/music/modules/stats/top/albums.dart';
   import 'package:watchtower/modules/music/modules/stats/top/artists.dart';
   import 'package:watchtower/modules/music/modules/stats/top/tracks.dart';
@@ -55,38 +54,33 @@ import 'package:flutter/material.dart';
       return SliverLayoutBuilder(builder: (context, constraints) {
         return SliverMainAxisGroup(
           slivers: [
-            SliverAppBar(
-              floating: true,
-              elevation: 0,
-              backgroundColor: Theme.of(context).colorScheme.surface,
-              automaticallyImplyLeading: false,
-              flexibleSpace: Padding(
-                padding: const EdgeInsets.all(8.0),
+            // The tabs and the period picker live on the page instead of in a
+            // floating app bar, so the header above stays the only bar.
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 12, 12, 2),
                 child: Row(
                   children: [
-                    TabBar(
-                      controller: tabController,
-                      tabs: [
-                        Tab(child: Text(context.l10n.top_tracks)),
-                        Tab(child: Text(context.l10n.top_artists)),
-                        Tab(child: Text(context.l10n.top_albums)),
-                      ],
+                    Expanded(
+                      child: TabBar(
+                        controller: tabController,
+                        isScrollable: true,
+                        tabAlignment: TabAlignment.start,
+                        dividerColor: Colors.transparent,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+                        tabs: [
+                          Tab(child: Text(context.l10n.top_tracks)),
+                          Tab(child: Text(context.l10n.top_artists)),
+                          Tab(child: Text(context.l10n.top_albums)),
+                        ],
+                      ),
                     ),
-                    if (constraints.mdAndUp) ...[
-                      const Spacer(),
-                      dropdown,
-                    ]
+                    const SizedBox(width: 8),
+                    dropdown,
                   ],
                 ),
               ),
             ),
-            if (constraints.smAndDown)
-              SliverToBoxAdapter(
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: dropdown,
-                ),
-              ),
             switch (selectedIndex.value) {
               1 => const TopArtists(),
               2 => const TopAlbums(),

@@ -78,7 +78,6 @@ const kWtDefaultHideItems = [
   '/trackerLibrary',
   '/updates',
   '/history',
-  '/discover',
 ];
 
 const kWtStaticRoutes = [

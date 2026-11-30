@@ -4,13 +4,12 @@ import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:collection/collection.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:watchtower/modules/music/collections/assets.gen.dart';
-import 'package:watchtower/modules/music/collections/music_icons.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
+import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/components/playbutton_view/playbutton_view.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
 import 'package:watchtower/modules/music/modules/playlist/playlist_create_dialog.dart';
-import 'package:watchtower/modules/music/components/inter_scrollbar/inter_scrollbar.dart';
 import 'package:watchtower/modules/music/components/fallbacks/anonymous_fallback.dart';
 import 'package:watchtower/modules/music/modules/playlist/playlist_card.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
@@ -100,68 +99,41 @@ class UserPlaylistsPage extends HookConsumerWidget {
       onRefresh: () async {
         ref.invalidate(metadataPluginSavedPlaylistsProvider);
       },
-      child: SafeArea(
-        bottom: false,
-        child: InterScrollbar(
-          controller: controller,
-          child: CustomScrollView(
-            controller: controller,
-            slivers: [
-              SliverAppBar(
-                automaticallyImplyLeading: false,
-                floating: true,
-                backgroundColor: Theme.of(context).colorScheme.surface,
-                flexibleSpace: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: SizedBox(
-                    height: 48,
-                    child: TextField(
-                      onChanged: (value) => searchText.value = value,
-                      decoration: InputDecoration(
-                        hintText: context.l10n.filter_playlists,
-                        prefixIcon: const Icon(MusicIcons.filter),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(28),
-                          borderSide: BorderSide.none,
-                        ),
-                        contentPadding:
-                            const EdgeInsets.symmetric(horizontal: 20),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
+      child: MusicPageScaffold(
+        title: context.l10n.playlists,
+        scrollController: controller,
+        showSearch: true,
+        searchHint: context.l10n.filter_playlists,
+        onSearchChanged: (value) => searchText.value = value,
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 10)),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            sliver: PlaybuttonView(
+              leading: const Expanded(
+                child: Row(
+                  children: [
+                    PlaylistCreateDialogButton(),
+                  ],
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 10)),
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                sliver: PlaybuttonView(
-                  leading: const Expanded(
-                    child: Row(
-                      children: [
-                        PlaylistCreateDialogButton(),
-                      ],
-                    ),
-                  ),
-                  controller: controller,
-                  hasMore: playlistsQuery.asData?.value.hasMore == true,
-                  isLoading: playlistsQuery.isLoading,
-                  onRequestMore: playlistsQueryNotifier.fetchMore,
-                  itemCount: playlists.length,
-                  gridItemBuilder: (context, index) {
-                    return PlaylistCard(playlists[index]);
-                  },
-                  listItemBuilder: (context, index) {
-                    return PlaylistCard.tile(playlists[index]);
-                  },
-                ),
-              ),
-              const SliverSafeArea(
-                sliver: SliverToBoxAdapter(child: SizedBox(height: 10)),
-              ),
-            ],
+              controller: controller,
+              hasMore: playlistsQuery.asData?.value.hasMore == true,
+              isLoading: playlistsQuery.isLoading,
+              onRequestMore: playlistsQueryNotifier.fetchMore,
+              itemCount: playlists.length,
+              gridItemBuilder: (context, index) {
+                return PlaylistCard(playlists[index]);
+              },
+              listItemBuilder: (context, index) {
+                return PlaylistCard.tile(playlists[index]);
+              },
+            ),
           ),
-        ),
+          const SliverSafeArea(
+            sliver: SliverToBoxAdapter(child: SizedBox(height: 10)),
+          ),
+        ],
       ),
     );
   }
