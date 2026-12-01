@@ -208,11 +208,16 @@ class Synching extends _$Synching {
     }
   }
 
+  /// Clears the sync journal.
+  ///
+  /// [txn] is true only when the caller already owns a write transaction.
+  /// Otherwise the clear must open its own: a bare `clearSync()` outside a
+  /// transaction throws `Write operations require an explicit transaction`.
   void clearAllChangedParts(bool txn) {
     if (txn) {
-      isar.writeTxnSync(() => isar.changedParts.clearSync());
-    } else {
       isar.changedParts.clearSync();
+    } else {
+      isar.writeTxnSync(() => isar.changedParts.clearSync());
     }
   }
 }

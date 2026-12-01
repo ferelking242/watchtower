@@ -253,9 +253,9 @@ void restoreBackup(Ref ref, Map<String, dynamic> backup, {bool full = true}) {
           if (customButtons != null) {
             isar.customButtons.putAllSync(customButtons);
           }
-          _invalidateCommonState(ref);
         }
       });
+      _invalidateCommonState(ref);
     } catch (e) {
       rethrow;
     }
@@ -348,8 +348,8 @@ void restoreKotatsuBackup(Ref ref, Archive archive) {
       isar.updates.clearSync();
       isar.tracks.clearSync();
       isar.trackPreferences.clearSync();
-      _invalidateCommonState(ref);
     });
+    _invalidateCommonState(ref);
   } catch (e) {
     rethrow;
   }
