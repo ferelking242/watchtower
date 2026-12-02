@@ -388,9 +388,11 @@ class _UnifiedLibraryEmptyState extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(24),
                   ),
-                  textStyle: const TextStyle(
+                  textStyle: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
+                    fontFamily:
+                        Theme.of(context).textTheme.labelLarge?.fontFamily,
                   ),
                 ),
                 child: Text(l10n.library_empty_cta),

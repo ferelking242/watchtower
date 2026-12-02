@@ -65,6 +65,8 @@ final dockHiddenProvider = NotifierProvider<_DockHiddenNotifier, bool>(
 class _MenuOpenNotifier extends Notifier<bool> {
   @override
   bool build() => false;
+
+  void open() => state = true;
 }
 
 final menuOpenProvider = NotifierProvider<_MenuOpenNotifier, bool>(

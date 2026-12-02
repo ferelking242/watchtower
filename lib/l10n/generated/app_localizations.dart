@@ -458,7 +458,7 @@ abstract class AppLocalizations {
   /// No description provided for @library_title.
   ///
   /// In en, this message translates to:
-  /// **'My list'**
+  /// **'Library'**
   String get library_title;
 
   /// No description provided for @library_empty_title.

@@ -188,7 +188,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get empty_library => 'Empty library';
 
   @override
-  String get library_title => 'My list';
+  String get library_title => 'Library';
 
   @override
   String get library_empty_title => 'Your list is empty';

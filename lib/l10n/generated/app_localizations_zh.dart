@@ -186,7 +186,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get empty_library => '空图书馆';
 
   @override
-  String get library_title => 'My list';
+  String get library_title => 'Library';
 
   @override
   String get library_empty_title => 'Your list is empty';

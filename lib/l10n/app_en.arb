@@ -63,7 +63,7 @@
   "show_continue_reading_buttons": "Show continue reading buttons",
   "show_continue_watching_buttons": "Show continue watching buttons",
   "empty_library": "Empty library",
-  "library_title": "My list",
+  "library_title": "Library",
   "library_empty_title": "Your list is empty",
   "library_empty_hint": "Tap + on a poster to add it.",
   "library_empty_cta": "Explore",

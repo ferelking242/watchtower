@@ -190,7 +190,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get empty_library => 'Пустая библиотека';
 
   @override
-  String get library_title => 'My list';
+  String get library_title => 'Library';
 
   @override
   String get library_empty_title => 'Your list is empty';
