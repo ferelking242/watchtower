@@ -15,6 +15,10 @@ on:
       max_screens:
         description: 'Limit screens per pass (0 = every screen)'
         default: '0'
+      malloc_guard:
+        description: "Put a guard page behind every allocation (hunts heap overflows)"
+        required: false
+        default: "false"
       extra_defines:
         description: 'Extra --dart-define entries (space separated KEY=VALUE)'
         default: ''
@@ -134,6 +138,7 @@ jobs:
           # APK with no x86_64 libflutter.so and the app dies on launch.
           ORG_GRADLE_PROJECT_watchtowerCiAbi: x86_64
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          WT_MALLOC_GUARD: ${{ inputs.malloc_guard || 'false' }}
           WT_PASSES: ${{ github.event.inputs.passes || 'onboarding phone desktop tv' }}
           WT_MAX_SCREENS: ${{ github.event.inputs.max_screens || '0' }}
           WT_EXTRA_DEFINES: ${{ github.event.inputs.extra_defines || '' }}

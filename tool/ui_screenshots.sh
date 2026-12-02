@@ -73,6 +73,17 @@ collect_tombstones() {
   fi
 }
 
+# A heap overflow only shows up as a corrupted header at some later free, in a
+# thread that has nothing to do with the writer. Scudo's back guard turns the
+# overflowing store itself into a SIGSEGV, so the tombstone names the writer.
+if [ "${WT_MALLOC_GUARD:-0}" = "1" ]; then
+  adb root >/dev/null 2>&1 || true
+  sleep 3
+  adb shell setprop libc.debug.malloc.options back_guard >/dev/null 2>&1 || true
+  adb shell setprop libc.debug.malloc.program com.watchtower.app \
+    >/dev/null 2>&1 || true
+fi
+
 # run_pass <tier> <wm-size|reset> <density|reset> <skip-onboarding> <onboarding-only>
 run_pass() {
   tier="$1"
