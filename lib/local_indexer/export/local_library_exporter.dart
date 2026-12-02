@@ -239,7 +239,7 @@ class LocalLibraryExporter {
             file.artist ?? '',
             file.album ?? '',
             metadata?.provider ?? '',
-            metadata?.externalId.toString() ?? '',
+            metadata?.externalId?.toString() ?? '',
             metadata?.year?.toString() ?? '',
           ].map(_csvField).join(','),
         );
