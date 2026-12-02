@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
@@ -121,131 +120,128 @@ void showAccountSheet(BuildContext context) {
 class _AccountSheet extends StatelessWidget {
   const _AccountSheet();
 
+  void _close(BuildContext context) => Navigator.of(context).pop();
+
+  void _go(BuildContext context, String route) {
+    _close(context);
+    context.push(route);
+  }
+
+  void _comingSoon(BuildContext context, String label) {
+    final messenger = ScaffoldMessenger.of(context);
+    _close(context);
+    messenger.showSnackBar(
+      SnackBar(content: Text('$label bientôt disponible')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-        child: Container(
-          decoration: BoxDecoration(
-            color: cs.surface.withValues(alpha: 0.93),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            border: Border(
-              top: BorderSide(
-                  color: cs.outline.withValues(alpha: 0.10), width: 0.8),
-            ),
-          ),
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: cs.onSurface.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+      child: Container(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: cs.onSurface.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      Container(
-                        width: 54,
-                        height: 54,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [cs.primary, cs.tertiary],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: cs.primary.withValues(alpha: 0.30),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.person_rounded,
-                            color: Colors.white, size: 26),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(context.l10n.account_guest,
-                                style: tt.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 2),
-                            Text(
-                              context.l10n.account_connect_tracker,
-                              style: tt.bodySmall?.copyWith(
-                                  color: cs.onSurface.withValues(alpha: 0.50)),
-                            ),
-                          ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Votre compte',
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.7,
+                          color: cs.onSurface,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  Divider(
-                      color: cs.outlineVariant.withValues(alpha: 0.35),
-                      height: 1),
-                  const SizedBox(height: 8),
-                  _SheetTile(
-                    icon: Broken.setting,
-                    label: context.l10n.account_settings,
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.push('/settings');
-                    },
-                  ),
-                  _SheetTile(
-                    icon: Broken.chart_21,
-                    label: context.l10n.account_tracking,
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.push('/trackerLibrary');
-                    },
-                  ),
-                  _SheetTile(
-                    icon: Broken.clock_1,
-                    label: context.l10n.account_history,
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.push('/history');
-                    },
-                  ),
-                  _SheetTile(
-                    icon: Broken.driver,
-                    label: context.l10n.account_downloads,
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.push('/downloadQueue');
-                    },
-                  ),
-                  _SheetTile(
-                    icon: Broken.info_circle,
-                    label: context.l10n.account_about,
-                    onTap: () {
-                      Navigator.pop(context);
-                      context.push('/about');
-                    },
-                  ),
-                ],
-              ),
+                    ),
+                    _RoundSheetButton(
+                      icon: Broken.close_circle,
+                      onTap: () => _close(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _ProfileCard(
+                  name: l10n.account_guest,
+                  subtitle:
+                      'Sans compte · vos données restent sur cet appareil',
+                  onTap: () => _go(context, '/profile'),
+                ),
+                const SizedBox(height: 12),
+                _XpCard(color: cs.primary, surface: cs.surfaceContainerHigh),
+                const SizedBox(height: 12),
+                GridView.count(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 1.7,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    _AccountActionCard(
+                      icon: Broken.task_square,
+                      label: 'Ma liste',
+                      onTap: () => _go(context, '/Library'),
+                    ),
+                    _AccountActionCard(
+                      icon: Broken.clock,
+                      label: 'Reprendre la lecture',
+                      onTap: () => _go(context, '/history'),
+                    ),
+                    _AccountActionCard(
+                      icon: Broken.presention_chart,
+                      label: l10n.statistics,
+                      onTap: () => _go(context, '/statistics'),
+                    ),
+                    _AccountActionCard(
+                      icon: Broken.messages_2,
+                      label: 'Communauté',
+                      onTap: () => _comingSoon(context, 'Communauté'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Divider(
+                  color: cs.outlineVariant.withValues(alpha: 0.3),
+                  height: 1,
+                ),
+                _AccountRow(
+                  icon: Broken.setting,
+                  label: l10n.account_settings,
+                  onTap: () => _go(context, '/settings'),
+                ),
+                _AccountRow(
+                  icon: Broken.login,
+                  label: 'Connexion ou inscription',
+                  onTap: () => _go(context, '/profile'),
+                ),
+              ],
             ),
           ),
         ),
@@ -254,32 +250,271 @@ class _AccountSheet extends StatelessWidget {
   }
 }
 
-class _SheetTile extends StatelessWidget {
+class _RoundSheetButton extends StatelessWidget {
+  const _RoundSheetButton({required this.icon, required this.onTap});
+
   final IconData icon;
-  final String label;
   final VoidCallback onTap;
-  const _SheetTile(
-      {required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: cs.primaryContainer.withValues(alpha: 0.50),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(icon, color: cs.primary, size: 19),
-      ),
-      title: Text(label,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-      trailing: Icon(Broken.arrow_right_3,
-          size: 18, color: cs.onSurface.withValues(alpha: 0.28)),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: cs.surfaceContainerHigh,
+          border: Border.all(
+            color: cs.outlineVariant.withValues(alpha: 0.2),
+          ),
+        ),
+        child: Icon(icon, size: 20, color: cs.onSurface),
+      ),
+    );
+  }
+}
+
+class _ProfileCard extends StatelessWidget {
+  const _ProfileCard({
+    required this.name,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String name;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: cs.outlineVariant.withValues(alpha: 0.14),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [cs.primary, cs.tertiary],
+                ),
+              ),
+              child: const Icon(
+                Icons.person_rounded,
+                color: Colors.white,
+                size: 28,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.35,
+                      color: cs.onSurface.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Broken.arrow_right_3,
+              size: 18,
+              color: cs.onSurface.withValues(alpha: 0.35),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _XpCard extends StatelessWidget {
+  const _XpCard({required this.color, required this.surface});
+
+  final Color color;
+  final Color surface;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Niveau 1',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '0 / 25 XP',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: cs.onSurface.withValues(alpha: 0.45),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: Stack(
+              children: [
+                LinearProgressIndicator(
+                  value: 0,
+                  minHeight: 4,
+                  backgroundColor: cs.onSurface.withValues(alpha: 0.10),
+                  valueColor: AlwaysStoppedAnimation(color),
+                ),
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountActionCard extends StatelessWidget {
+  const _AccountActionCard({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: cs.outlineVariant.withValues(alpha: 0.14),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 22, color: cs.onSurface),
+            const Spacer(),
+            Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+                color: cs.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: cs.onSurface),
+            const SizedBox(width: 16),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

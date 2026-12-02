@@ -22,8 +22,8 @@ import 'package:watchtower/modules/library/widgets/library_dialogs.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
 import 'package:watchtower/modules/home/widgets/home_header.dart'
     show Account3DButton, showAccountSheet;
-import 'package:watchtower/modules/main_view/main_screen.dart'
-    show menuOpenProvider;
+import 'package:watchtower/modules/main_view/widgets/reotaku_menu_sheet.dart';
+import 'package:watchtower/modules/updates/notifications_sheet.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
 import 'package:watchtower/modules/more/categories/providers/isar_providers.dart';
@@ -131,36 +131,58 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     return result;
   }
 
-  Widget _buildTopBar(BuildContext context, WidgetRef ref, ColorScheme cs) {
+  Widget _buildTopBar(BuildContext context, ColorScheme cs) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       child: Row(
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => context.go('/Library'),
-            child: Text(
-              'WATCH\nTOWER',
-              style: TextStyle(
-                fontSize: 20,
-                height: 0.85,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -1.2,
-                color: cs.onSurface,
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => context.go('/Library'),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Image.asset(
+                      'assets/app_icons/icon.png',
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.contain,
+                    ),
+                    const SizedBox(width: 8),
+                    Transform(
+                      alignment: Alignment.centerLeft,
+                      transform: Matrix4.skewX(-0.04),
+                      child: Text(
+                        'WATCH\nTOWER',
+                        style: TextStyle(
+                          fontFamily: 'Bangers',
+                          fontSize: 24,
+                          height: 0.84,
+                          letterSpacing: 0.6,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 8),
           _TopBarIcon(
             icon: Broken.menu_1,
-            iconSize: 22,
-            onTap: () => ref.read(menuOpenProvider.notifier).open(),
+            iconSize: 24,
+            onTap: () => showReOtakuMenuSheet(context),
           ),
           const SizedBox(width: 6),
           _buildNotificationBell(context, cs),
           const SizedBox(width: 6),
           Account3DButton(
-            size: 40,
+            size: 42,
             onTap: () => showAccountSheet(context),
           ),
         ],
@@ -175,8 +197,9 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         final count = (snapshot.data as List?)?.length ?? 0;
         return _TopBarIcon(
           icon: Broken.notification_1,
+          iconSize: 24,
           badgeCount: count,
-          onTap: () => context.push('/notifications'),
+          onTap: () => showNotificationsSheet(context),
         );
       },
     );
@@ -485,7 +508,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildTopBar(context, ref, cs),
+            _buildTopBar(context, cs),
             _buildHeader(l10n, cs, mangaList),
             _buildTabs(l10n, cs, entries),
             const SizedBox(height: 12),

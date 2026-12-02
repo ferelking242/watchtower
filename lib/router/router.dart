@@ -97,6 +97,7 @@ import 'package:watchtower/modules/more/about/about_screen.dart';
 import 'package:watchtower/modules/more/about/log_viewer_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/app_language_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/appearance_screen.dart';
+import 'package:watchtower/modules/profile/profile_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/ui_settings_screen.dart';
 import 'package:watchtower/modules/more/settings/browse/browse_screen.dart';
 import 'package:watchtower/modules/more/settings/general/general_screen.dart';
@@ -467,6 +468,7 @@ class RouterNotifier extends ChangeNotifier {
       name: "ExtensionLang",
       builder: (itemType) => ExtensionsLang(itemType: itemType),
     ),
+    _genericRoute(name: "profile", child: const ProfileScreen()),
     _genericRoute(name: "settings", child: const SettingsScreen()),
     _genericRoute(name: "appearance", child: const AppearanceScreen()),
     _genericRoute(name: "appLanguage", child: const AppLanguageScreen()),
