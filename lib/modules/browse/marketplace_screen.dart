@@ -17,7 +17,6 @@ import 'package:watchtower/modules/browse/marketplace_languages.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
 import 'package:watchtower/modules/browse/marketplace_search_filter.dart';
 import 'package:watchtower/modules/browse/marketplace_tabs.dart';
-import 'package:watchtower/modules/browse/widgets/marketplace_live_section.dart';
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/models/catalog_shelf.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
@@ -68,6 +67,7 @@ const List<String> kMarketplaceIndexPaths = [
   'index/music.json',
   'index/game.json',
   'index/subtitles.json',
+  'index/short.json',
 ];
 
 const _kFeaturedNames = {
@@ -305,15 +305,17 @@ List<Map<String, dynamic>> parseMarketplaceIndex(Map<String, String> args) {
       if (rawId is! num || e['name'] is! String) continue;
       final rawItemType = e['itemType'];
       final rawCompat = e['sourceCodeLanguage'];
-      final itemTypeIdx = (rawItemType is num ? rawItemType.toInt() : 0).clamp(
-        0,
-        4,
-      );
-      // The raw itemType drives the taxonomy; it is not clamped because the
-      // catalogue publishes values outside the app's ItemType enum (subtitles).
       final rawItemTypeValue = rawItemType is num
           ? rawItemType.toInt()
-          : itemTypeIdx;
+          : 0;
+      // `contentType` is an index into [ItemType], whose last member is now
+      // `short` (6). Clamping to 4 silently turned every Short source into a
+      // game, which is why Short installs landed in the Games tab and never
+      // appeared in the Short library. Subtitle providers (7) have no enum
+      // member and install as watch sources.
+      final itemTypeIdx = rawItemTypeValue == 7
+          ? ItemType.anime.index
+          : rawItemTypeValue.clamp(0, ItemType.values.length - 1);
       final compatIdx = rawCompat is num ? rawCompat.toInt() : 1;
       if (compatIdx < 0 || compatIdx > 1) continue;
       final rawSubCategories = e['subCategories'];
@@ -482,9 +484,14 @@ enum MarketplaceSection { extensions, plugins, search }
 class MarketplaceScreen extends ConsumerStatefulWidget {
   final MarketplaceSection initialSection;
 
+  /// Content tab to open first. Browse passes the type the user was viewing so
+  /// "Marketplace" from Short lands on Short, not on For You.
+  final ItemType? initialItemType;
+
   const MarketplaceScreen({
     super.key,
     this.initialSection = MarketplaceSection.extensions,
+    this.initialItemType,
   });
 
   @override
@@ -499,7 +506,6 @@ const _kTabNovel = 3;
 const _kTabGames = 4;
 const _kTabMusic = 5;
 const _kTabShort = 8;
-const _kTabLive = 9;
 const _kTabBinary = 6;
 const _kTabTools = 7;
 
@@ -1252,7 +1258,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       _kTabGames, // 4 Game
       _kTabMusic, // 5 Music
       _kTabShort, // 6 Short
-      _kTabLive, // 7 Live
     ];
     return visual < m.length ? m[visual] : _kTabHome;
   }
@@ -1267,7 +1272,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       _kTabGames: 4,
       _kTabMusic: 5,
       _kTabShort: 6,
-      _kTabLive: 7,
     };
     return m[tabConst] ?? 0;
   }
@@ -1312,6 +1316,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         : _all
               .where(
                 (entry) =>
+                    entry.contentType == ItemType.short ||
                     marketplaceEntryMatchesLanguages(entry.languages, allowed),
               )
               .toList();
@@ -1391,6 +1396,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       ItemType.manga => Broken.bookmark,
       ItemType.novel => Broken.book_1,
       ItemType.music => Broken.musicnote,
+      ItemType.short => Broken.video_vertical,
       _ => Broken.game,
     };
   }
@@ -1405,6 +1411,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       ItemType.manga => const Color(0xFFE91E63),
       ItemType.novel => const Color(0xFF009688),
       ItemType.music => const Color(0xFF0288D1),
+      ItemType.short => const Color(0xFFE53935),
       _ => const Color(0xFF607D8B),
     };
   }
@@ -1460,6 +1467,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
               loading: _loading,
               error: _error,
               initialSearch: isSearchRoute,
+              initialItemType: widget.initialItemType,
               showNsfw: _showNsfw,
               onEnableNsfw: () =>
                   ref.read(showNSFWStateProvider.notifier).set(true),
@@ -2358,7 +2366,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       ),
       (
         _kTabShort,
-        Icons.video_collection_rounded,
+        Broken.video_vertical,
         'Short',
         const Color(0xFFE53935),
       ),
@@ -3399,7 +3407,7 @@ class _ExtIcon extends StatelessWidget {
                       imageUrl: iconUrl!,
                       width: size,
                       height: size,
-                      fit: BoxFit.cover,
+                      fit: BoxFit.contain,
                       loadingWidget: _SkeletonShimmer(
                         width: size,
                         height: size,
@@ -5246,6 +5254,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
   final bool loading;
   final String? error;
   final bool initialSearch;
+  final ItemType? initialItemType;
   final bool showNsfw;
   final VoidCallback onEnableNsfw;
   final VoidCallback onOpenSettings;
@@ -5270,6 +5279,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
     required this.loading,
     required this.error,
     required this.initialSearch,
+    this.initialItemType,
     required this.showNsfw,
     required this.onEnableNsfw,
     required this.onOpenSettings,
@@ -5290,6 +5300,16 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   final _searchFocus = FocusNode();
   int _tab = 0;
   bool _searching = false;
+
+  static int _tabForItemType(ItemType? type) => switch (type) {
+    ItemType.anime => 1,
+    ItemType.manga => 2,
+    ItemType.music => 3,
+    ItemType.game => 4,
+    ItemType.novel => 5,
+    ItemType.short => 6,
+    _ => 0,
+  };
 
   /// True once the current query has been submitted (Enter or a suggestion
   /// tap). Suggestions are a typing aid and step aside at that point, so the
@@ -5334,6 +5354,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   @override
   void initState() {
     super.initState();
+    _tab = _tabForItemType(widget.initialItemType);
     _searchFocus.addListener(_handleSearchFocus);
     _loadRecentSearches();
     if (widget.initialSearch) {
@@ -5429,20 +5450,22 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         updates.add(entry);
       }
       if (query.isNotEmpty && !entry.searchText.contains(query)) continue;
-      switch (_tab) {
-        case 1:
-        case 2:
-        case 3:
-        case 4:
-        case 5:
-          if (!_tabMatches(entry)) continue;
+      // A query searches the whole catalogue: filtering by the tab the user
+      // happened to open first is why searching "chartdrama" from Watch
+      // returned nothing even though the Short source was published.
+      if (query.isEmpty) {
+        switch (_tab) {
+          case 1:
+          case 2:
+          case 3:
+          case 4:
+          case 5:
+          case 6:
+            if (!_tabMatches(entry)) continue;
+        }
       }
       visible.add(entry);
     }
-    // Live providers are not extension entries: the tab renders its own
-    // section, so no catalogue row must leak into it. A search started from
-    // this tab still queries the whole catalogue, like everywhere else.
-    if (_tab == _kLiveTab && !_searching) visible.clear();
     visible.sort((a, b) {
       final aNeedsUpdate = updateIds.contains(a.id);
       final bNeedsUpdate = updateIds.contains(b.id);
@@ -5501,8 +5524,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   }
 
   bool _tabMatches(_ExtEntry entry) {
-    // Live providers are not extension entries, so nothing matches this tab.
-    if (_tab == _kLiveTab) return false;
     // Routed on the raw `itemType`, not [ItemType]: subtitle providers publish
     // itemType 7, which the enum cannot represent and which would otherwise
     // fall through to the wrong tab. Legacy entries default their itemType to
@@ -5528,10 +5549,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     _ensureDerived();
     return _updatesCache ?? const [];
   }
-
-  /// Live providers are published in their own index and are not `_ExtEntry`
-  /// records, so this tab renders its own section instead of catalogue rows.
-  static int get _kLiveTab => marketplaceLiveTabIndex;
 
   static List<IconData> get _tabIcons => [
     for (final tab in MarketplaceTab.values) tab.icon,
@@ -5594,7 +5611,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// replaces the hard-coded "Midnight World" / "Midnight Library" rows the
   /// discovery page used to append by hand.
   List<CatalogShelfSpec> _specsForTab(int tab) {
-    if (tab == _kLiveTab) return const <CatalogShelfSpec>[];
     final base = switch (tab) {
       1 => CatalogShelves.watch,
       2 => CatalogShelves.read,
@@ -5970,9 +5986,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             ),
           ),
           if (!_searching) _buildTabs(),
-          if (!_searching && _tab == _kLiveTab)
-            const SliverToBoxAdapter(child: MarketplaceLiveSection())
-          else if (widget.error != null && widget.entries.isEmpty)
+          if (widget.error != null && widget.entries.isEmpty)
             SliverFillRemaining(hasScrollBody: false, child: _buildError())
           else if (widget.loading && widget.entries.isEmpty)
             SliverToBoxAdapter(
@@ -6362,7 +6376,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// entries in the same deterministic order as its shelves.
   List<_ExtEntry> _featuredForTab(int tab) {
     if (tab == 0) return _featured;
-    if (tab == _kLiveTab) return const [];
     final builder = _shelfBuilder;
     final scoped = _visible.where(_tabMatches).toList();
     if (scoped.isEmpty) return const [];
@@ -7037,6 +7050,12 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
               Navigator.pop(pageContext);
               widget.onInstall(entry);
             },
+            onUninstall: widget.installed.contains(entry.id)
+                ? () {
+                    Navigator.pop(pageContext);
+                    _uninstall(entry);
+                  }
+                : null,
           ),
         ),
       ),
@@ -7298,6 +7317,7 @@ class _PlayStoreDetails extends StatelessWidget {
   final bool busy;
   final VoidCallback onInstall;
   final VoidCallback? onSettings;
+  final VoidCallback? onUninstall;
 
   const _PlayStoreDetails({
     required this.entry,
@@ -7307,6 +7327,7 @@ class _PlayStoreDetails extends StatelessWidget {
     required this.busy,
     required this.onInstall,
     this.onSettings,
+    this.onUninstall,
   });
 
   @override
@@ -7452,6 +7473,21 @@ class _PlayStoreDetails extends StatelessWidget {
                 ],
               ],
             ),
+            if (installed && onUninstall != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 44,
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: busy ? null : onUninstall,
+                  icon: const Icon(Broken.trash, size: 18),
+                  label: Text(l10n.uninstall),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 25),
             Text(
               l10n.marketplace_about_extension,
@@ -7786,7 +7822,7 @@ class _PlayStoreIcon extends StatelessWidget {
                 imageUrl: url,
                 width: size,
                 height: size,
-                fit: BoxFit.cover,
+                fit: BoxFit.contain,
                 loadingWidget: _fallback(context),
                 errorWidget: _fallback(context),
               ),

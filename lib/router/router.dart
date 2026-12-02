@@ -316,7 +316,12 @@ class RouterNotifier extends ChangeNotifier {
           ),
         ),
         _genericRoute(name: "browse", child: const BrowseScreen()),
-        _genericRoute(name: "marketplace", child: const MarketplaceScreen()),
+        _genericRoute<ItemType?>(
+          name: "marketplace",
+          allowNullExtra: true,
+          builder: (itemType) =>
+              MarketplaceScreen(initialItemType: itemType),
+        ),
         _genericRoute(
           name: "marketplacePlugins",
           path: "/marketplace/plugins",

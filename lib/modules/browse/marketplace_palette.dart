@@ -211,7 +211,7 @@ class MarketplacePalette {
     ItemType.novel => typeAccents[4],
     ItemType.music => typeAccents[2],
     ItemType.game => typeAccents[3],
-    ItemType.short => typeAccents[0],
+    ItemType.short => const Color(0xFFE53935),
     _ => typeAccents[0],
   };
 

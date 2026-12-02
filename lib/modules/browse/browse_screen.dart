@@ -419,7 +419,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
       BuildContext context, ItemType type, _SrcMenuAction action) {
     switch (action) {
       case _SrcMenuAction.market:
-        context.push('/marketplace');
+        context.push('/marketplace', extra: type);
       case _SrcMenuAction.howTo:
         _openHowTo(context, type);
       case _SrcMenuAction.openRandomSource:
@@ -635,7 +635,7 @@ class _BrowseTypeViewState extends ConsumerState<_BrowseTypeView> {
           itemType: ItemType.music,
           searchQuery: widget.searchQuery,
           filters: widget.filters,
-          onShowExtensions: () => context.push('/marketplace'),
+          onShowExtensions: () => context.push('/marketplace', extra: widget.itemType),
         );
       }
       if (widget.itemType == ItemType.game) {
@@ -643,7 +643,7 @@ class _BrowseTypeViewState extends ConsumerState<_BrowseTypeView> {
           itemType: ItemType.game,
           searchQuery: widget.searchQuery,
           filters: widget.filters,
-          onShowExtensions: () => context.push('/marketplace'),
+          onShowExtensions: () => context.push('/marketplace', extra: widget.itemType),
         );
       }
       // (ItemType.plugin n'est plus listé dans Browse : les extensions et
@@ -652,7 +652,7 @@ class _BrowseTypeViewState extends ConsumerState<_BrowseTypeView> {
         itemType: widget.itemType,
         searchQuery: widget.searchQuery,
         filters: widget.filters,
-        onShowExtensions: () => context.push('/marketplace'),
+        onShowExtensions: () => context.push('/marketplace', extra: widget.itemType),
       );
     }
   }

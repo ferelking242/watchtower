@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
+import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/browse/marketplace_screen.dart';
 
 /// Builds one raw index entry with the fields the parser requires.
@@ -119,8 +120,16 @@ void main() {
       final parsed = _parse([_raw(id: 14, name: 'Kitsunekko', itemType: 7)]);
 
       expect(parsed.single['itemType'], 7);
-      // contentType still has to stay inside ItemType.values for the UI.
-      expect(parsed.single['contentType'], lessThan(5));
+      // Subtitles install as watch sources; contentType must still be a valid
+      // ItemType index for the UI.
+      expect(parsed.single['contentType'], ItemType.anime.index);
+    });
+
+    test('maps itemType 6 to the short ItemType, not to game', () {
+      final parsed = _parse([_raw(id: 15, name: 'Chartdrama', itemType: 6)]);
+
+      expect(parsed.single['itemType'], 6);
+      expect(parsed.single['contentType'], ItemType.short.index);
     });
 
     test('returns nothing for a body that is not a JSON list', () {

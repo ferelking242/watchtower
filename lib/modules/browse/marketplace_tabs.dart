@@ -2,13 +2,6 @@ import 'package:flutter/widgets.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 
-/// Position of the Live tab in the Marketplace tab bar.
-///
-/// The screen keeps its selected tab as an `int`, so this is the single place
-/// that maps the enum back to an index; a test asserts the two agree.
-int get marketplaceLiveTabIndex =>
-    MarketplaceTab.values.indexOf(MarketplaceTab.live);
-
 /// The Marketplace tabs, in display order.
 ///
 /// The screen used to keep two parallel lists — one of icons, one of captions —
@@ -24,11 +17,7 @@ enum MarketplaceTab {
   novels(Broken.book_1),
 
   /// Vertical short dramas (ReelShort-style sources).
-  short(Broken.video_vertical),
-
-  /// Live TV providers. They are published in their own index and are not
-  /// catalogue entries, so this tab renders its own section.
-  live(Broken.radio);
+  short(Broken.video_vertical);
 
   const MarketplaceTab(this.icon);
 
@@ -42,6 +31,5 @@ enum MarketplaceTab {
     games => l10n.catalog_tab_games,
     novels => l10n.catalog_tab_novels,
     short => 'Short',
-    live => l10n.catalog_tab_live,
   };
 }

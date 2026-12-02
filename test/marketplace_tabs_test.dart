@@ -36,14 +36,16 @@ void main() {
     expect(labels.toSet(), hasLength(MarketplaceTab.values.length));
   });
 
-  test('the Live tab is the last one, after every content tab', () {
-    expect(marketplaceLiveTabIndex, MarketplaceTab.values.length - 1);
-    expect(MarketplaceTab.values[marketplaceLiveTabIndex], MarketplaceTab.live);
+  test('Live TV is not a tab', () {
+    expect(
+      MarketplaceTab.values.where((tab) => tab.name == 'live'),
+      isEmpty,
+    );
   });
 
   test('the content tabs keep their historical positions', () {
     // Existing code and deep links select tabs by index, so the order is part
-    // of the contract: inserting Live in the middle would silently reroute
+    // of the contract: inserting a tab in the middle would silently reroute
     // every one of those call sites.
     expect(MarketplaceTab.values.indexOf(MarketplaceTab.forYou), 0);
     expect(MarketplaceTab.values.indexOf(MarketplaceTab.watch), 1);
@@ -51,5 +53,6 @@ void main() {
     expect(MarketplaceTab.values.indexOf(MarketplaceTab.music), 3);
     expect(MarketplaceTab.values.indexOf(MarketplaceTab.games), 4);
     expect(MarketplaceTab.values.indexOf(MarketplaceTab.novels), 5);
+    expect(MarketplaceTab.values.indexOf(MarketplaceTab.short), 6);
   });
 }
