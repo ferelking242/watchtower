@@ -543,6 +543,18 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                   mangaList: mangaList,
                   itemType: _currentType,
                 ),
+                onReindexDownloads: () => _runMaintenance(
+                  context,
+                  notifTitle: l10n.settings_reindex_downloads,
+                  busyMessage: l10n.settings_reindexing,
+                  run: (onProgress) => reindexDownloadsFromExtensions(
+                    ref: ref,
+                    onProgress: onProgress,
+                    itemType: _currentType,
+                  ),
+                  message: (result) =>
+                      extensionRelinkToastMessage(l10n, result),
+                ),
                 onRandom: () => _openRandom(mangaList),
                 onImport: () => showImportLocalDialog(context, _currentType),
                 onTorrent: () => addTorrent(context),
@@ -571,21 +583,6 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                   ),
                 ],
                 maintenanceItems: [
-                  _LibraryMenuItem(
-                    icon: Broken.refresh_left_square,
-                    label: l10n.settings_reindex_downloads,
-                    subtitle: l10n.settings_reindex_downloads_desc,
-                    onTap: () => _runMaintenance(
-                      context,
-                      notifTitle: l10n.settings_reindex_downloads,
-                      busyMessage: l10n.settings_reindexing,
-                      run: (onProgress) => reindexDownloads(
-                        onProgress: onProgress,
-                        itemType: _currentType,
-                      ),
-                      message: (result) => reindexToastMessage(l10n, result),
-                    ),
-                  ),
                   _LibraryMenuItem(
                     icon: Broken.folder_favorite,
                     label: l10n.settings_downloads_not_in_library,
@@ -1380,6 +1377,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
     required this.activityItems,
     required this.maintenanceItems,
     required this.onUpdateLibrary,
+    required this.onReindexDownloads,
     required this.onRandom,
     required this.onImport,
     required this.onTorrent,
@@ -1393,6 +1391,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
   final List<_LibraryMenuItem> activityItems;
   final List<_LibraryMenuItem> maintenanceItems;
   final VoidCallback onUpdateLibrary;
+  final VoidCallback onReindexDownloads;
   final VoidCallback onRandom;
   final VoidCallback onImport;
   final VoidCallback onTorrent;
@@ -1439,6 +1438,12 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
           icon: Broken.tick_square,
           label: l10n.common_select,
           onTap: () => _run(widget.onSelect),
+        ),
+        AdaptiveOverlayItem(
+          icon: Broken.refresh_left_square,
+          label: l10n.settings_reindex_downloads,
+          subtitle: l10n.settings_reindex_downloads_desc,
+          onTap: () => _run(widget.onReindexDownloads),
         ),
         if (widget.showTorrent)
           AdaptiveOverlayItem(

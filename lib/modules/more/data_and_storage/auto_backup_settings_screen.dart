@@ -51,7 +51,7 @@ class _AutoBackupSettingsScreenState
 
   Future<void> _load() async {
     final enabled = await AutoBackupService.isEnabled();
-    final has = await AutoBackupService.hasBackup();
+    final has = await AutoBackupService.hasRestorableBackup();
     final last = await AutoBackupService.lastBackupTime();
     final path = await AutoBackupService.backupDirectoryPath();
     if (!mounted) return;

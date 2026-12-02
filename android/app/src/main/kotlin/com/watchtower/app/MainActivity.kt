@@ -86,6 +86,14 @@ package com.watchtower.app
   private var volumeNavSink: io.flutter.plugin.common.EventChannel.EventSink? = null
   private val pendingVolumeDirections = ArrayDeque<Int>()
 
+  // Volume up + down within this window is the clean-restart gesture. It has
+  // to be detected before the reader claims the keys, otherwise the shortcut
+  // would only work outside the player.
+  private val volumeComboWindowMs = 350L
+  private var lastVolumeUpAt = 0L
+  private var lastVolumeDownAt = 0L
+  private var volumeComboConsumed = false
+
   private fun deliverPendingVolumeDirections() {
       val sink = volumeNavSink ?: return
       if (!volumeNavRequested) return
@@ -700,6 +708,22 @@ package com.watchtower.app
           if (direction != 0) {
               val isInitialDown =
                   event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
+              if (isInitialDown) {
+                  val now = android.os.SystemClock.elapsedRealtime()
+                  if (direction > 0) lastVolumeUpAt = now else lastVolumeDownAt = now
+                  val paired =
+                      lastVolumeUpAt > 0 &&
+                          lastVolumeDownAt > 0 &&
+                          kotlin.math.abs(lastVolumeUpAt - lastVolumeDownAt) <=
+                              volumeComboWindowMs
+                  if (paired && !volumeComboConsumed) {
+                      volumeComboConsumed = true
+                      Log.i(VOLUME_KEY_TAG, "event=clean_restart_gesture")
+                      restartApp(clearSession = true)
+                      return true
+                  }
+                  if (!paired) volumeComboConsumed = false
+              }
               if (volumeNavRequested) {
                   if (isInitialDown) {
                       val sink = volumeNavSink
@@ -745,8 +769,14 @@ package com.watchtower.app
        * after. A restore rewrites the database and the settings, and several of
        * them are only read at startup.
        */
-      private fun restartApp() {
+      private fun restartApp(clearSession: Boolean = false) {
           val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+          if (clearSession) {
+              try {
+                  File(filesDir, "clean_restart.flag").writeText("1")
+              } catch (_: Exception) {
+              }
+          }
           launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
           val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
               PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -19,6 +19,7 @@ import 'package:watchtower/services/settings_store.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
 import 'package:watchtower/services/restore_notification_service.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
+import 'package:watchtower/services/diagnostics/session_marker.dart';
 import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:hive_flutter/adapters.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -281,6 +282,7 @@ void main(List<String> args) async {
           logLevel: LogLevel.error,
         );
         DiagnosticsService.instance.noteError('FlutterError', details.exception);
+        SessionRestore.instance.noteBrokenRestoredScreen();
       };
 
       // In release, a widget that throws during build renders as an empty grey
@@ -288,9 +290,12 @@ void main(List<String> args) async {
       // app. Keep the diagnostics in debug and show a readable, escapable view
       // in production so one broken widget costs one screen.
       if (kReleaseMode) {
-        ErrorWidget.builder = (FlutterErrorDetails details) => FriendlyErrorView(
-          message: details.exceptionAsString(),
-        );
+        ErrorWidget.builder = (FlutterErrorDetails details) {
+          SessionRestore.instance.noteBrokenRestoredScreen();
+          return FriendlyErrorView(
+            message: details.exceptionAsString(),
+          );
+        };
       }
 
       // Async errors that escape the Flutter framework (PlatformDispatcher)
@@ -305,6 +310,7 @@ void main(List<String> args) async {
           logLevel: LogLevel.error,
         );
         DiagnosticsService.instance.noteError('PlatformDispatcher', error);
+        SessionRestore.instance.noteBrokenRestoredScreen();
         return true; // handled — prevent app termination
       };
 
@@ -1030,6 +1036,21 @@ class _MyAppState extends ConsumerState<MyApp>
   /// Reopens the screen recorded by the previous run, if any.
   Future<void> _restoreSessionScreen() async {
     if (needsOnboarding) return;
+    // A screen that killed the process once (or keeps ending sessions
+    // uncleanly) must not be reopened on the next launch: that is exactly how
+    // a black page became permanent until the user cleared the app data.
+    final previousExit = DiagnosticsService.instance.previousExit;
+    if (previousExit == SessionEndKind.foregroundCrash ||
+        DiagnosticsService.instance.uncleanStreak >= 3) {
+      SessionRestore.instance.clear();
+      await SessionRestore.instance.flush();
+      AppLogger.log(
+        'Session restore skipped after ${previousExit.name} '
+        '(streak ${DiagnosticsService.instance.uncleanStreak})',
+        logLevel: LogLevel.warning,
+      );
+      return;
+    }
     try {
       await WidgetsBinding.instance.endOfFrame;
       final route = await SessionRestore.instance.restore(

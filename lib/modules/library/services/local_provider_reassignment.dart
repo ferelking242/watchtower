@@ -100,27 +100,37 @@ Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
   required WidgetRef ref,
   required Manga manga,
   required Source destination,
+  MManga? selectedCandidate,
+  MManga? destinationPreview,
 }) async {
   if (manga.id == null) {
     return LocalProviderReassignmentResult.failure('Manga has no id');
   }
 
   try {
-    final resolved = await resolveMassMigrationItem(
-      ref: ref,
-      manga: manga,
-      destinationSource: destination,
-    );
-    final selected = resolved.selectedCandidate;
-    if (selected == null) {
-      return LocalProviderReassignmentResult.failure(
-        resolved.errorMessage ?? 'No match found',
+    final MManga selected;
+    final MManga preview;
+    if (selectedCandidate != null) {
+      selected = selectedCandidate;
+      // A failed detail call still leaves a usable search result: keep the
+      // provider link and cover, and preserve the local description instead of
+      // aborting the whole repair.
+      preview = destinationPreview ?? selectedCandidate;
+    } else {
+      final resolved = await resolveMassMigrationItem(
+        ref: ref,
+        manga: manga,
+        destinationSource: destination,
       );
+      final candidate = resolved.selectedCandidate;
+      if (candidate == null) {
+        return LocalProviderReassignmentResult.failure(
+          resolved.errorMessage ?? 'No match found',
+        );
+      }
+      selected = candidate;
+      preview = resolved.destinationPreview ?? candidate;
     }
-    // A failed detail call still leaves a usable search result: keep the
-    // provider link and cover, and preserve the local description instead of
-    // aborting the whole repair.
-    final preview = resolved.destinationPreview ?? selected;
 
     final storage = StorageProvider();
     final oldFolder = manga.isLocalArchive == true

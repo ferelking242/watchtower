@@ -1,8 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io'
+    if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
@@ -74,10 +79,18 @@ class SessionRestore {
   static const _prefsKey = 'session.restore.v1';
   static const _maxAge = Duration(days: 7);
   static const _flushDelay = Duration(milliseconds: 400);
+  static const _cleanRestartMarker = 'clean_restart.flag';
 
   SessionSnapshot? _snapshot;
   String _tab = '/Library';
   Timer? _flushTimer;
+  Timer? _restoreWindow;
+  bool _restoring = false;
+
+  /// True while a restored screen is being built. A widget error in that
+  /// window means the screen itself is broken, so the next launch must not
+  /// reopen it.
+  bool get isRestoring => _restoring;
 
   /// Read once from disk in `main()` before `runApp`, so the router can start
   /// on the tab the user left instead of the first dock item.
@@ -90,6 +103,17 @@ class SessionRestore {
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      if (!kIsWeb) {
+        try {
+          final support = await getApplicationSupportDirectory();
+          final marker = File(p.join(support.path, _cleanRestartMarker));
+          if (await marker.exists()) {
+            await marker.delete();
+            await prefs.remove(_prefsKey);
+            return;
+          }
+        } catch (_) {}
+      }
       final raw = prefs.getString(_prefsKey);
       if (raw == null || raw.isEmpty) return;
       final snapshot = SessionSnapshot.fromJson(jsonDecode(raw));
@@ -143,18 +167,31 @@ class SessionRestore {
   void resetForTest() {
     _flushTimer?.cancel();
     _flushTimer = null;
+    _restoreWindow?.cancel();
+    _restoreWindow = null;
+    _restoring = false;
     _snapshot = null;
     _tab = '/Library';
   }
 
   /// Forget everything: used when the screen could not be reopened anyway.
   void clear() {
+    _restoreWindow?.cancel();
+    _restoreWindow = null;
+    _restoring = false;
     _snapshot = SessionSnapshot(
       kind: 'tab',
       tab: _tab,
       savedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     _scheduleFlush();
+  }
+
+  /// Called by the global error handlers when a restored screen throws while
+  /// it is being built. Keeps the crash from being replayed on every launch.
+  void noteBrokenRestoredScreen() {
+    if (!_restoring) return;
+    clear();
   }
 
   void _scheduleFlush() {
@@ -188,7 +225,13 @@ class SessionRestore {
     try {
       final route = await _routeFor(snapshot);
       if (route == null) return null;
+      _restoring = true;
+      _restoreWindow?.cancel();
+      _restoreWindow = Timer(const Duration(seconds: 3), () {
+        _restoring = false;
+      });
       router.pushNamed(route.name, extra: route.extra);
+      await WidgetsBinding.instance.endOfFrame;
       return route.name;
     } catch (error) {
       AppLogger.log(

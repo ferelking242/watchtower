@@ -68,6 +68,11 @@ class DiagnosticsService with WidgetsBindingObserver {
   bool _writeRequested = false;
 
   SessionEndKind get previousExit => _previousExit;
+
+  /// Consecutive sessions that ended without a clean shutdown, including this
+  /// one. Used to leave a crash-looping restored screen instead of reopening it.
+  int get uncleanStreak => _marker?.uncleanStreak ?? 0;
+
   int get freezeCount => _freezeCount;
   int get longestFreezeMs => _longestFreezeMs;
 

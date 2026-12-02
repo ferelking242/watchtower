@@ -316,8 +316,14 @@ class CacheStorageManager {
     return files;
   }
 
-  @visibleForTesting
   Future<void> clearDirectory(Directory dir) async {
+    if (StorageProvider.isProtectedDataPath(dir.path)) {
+      AppLogger.log(
+        'refusing to clear protected data path ${dir.path}',
+        logLevel: LogLevel.warning,
+      );
+      return;
+    }
     if (!await dir.exists()) return;
     try {
       await dir.delete(recursive: true);

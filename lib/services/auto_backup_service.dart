@@ -123,16 +123,42 @@ class AutoBackupService {
     return dir?.path;
   }
 
-  /// Whether a restorable snapshot exists on disk.
+  /// Whether a snapshot file exists on disk.
   static Future<bool> hasBackup() async {
     if (kIsWeb) return false;
     try {
       final dir = await _backupDirectory(create: false);
       if (dir == null) return false;
-      return File(p.join(dir.path, _isarFileName)).existsSync();
+      final db = File(p.join(dir.path, _isarFileName));
+      return db.existsSync() && db.lengthSync() > 0;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Whether the snapshot can be opened safely: it needs the schema
+  /// fingerprint written next to the database. A snapshot without one is kept
+  /// but never restored, because guessing its schema can abort the process.
+  static Future<bool> hasRestorableBackup() async {
+    if (!await hasBackup()) return false;
+    try {
+      final dir = await _backupDirectory(create: false);
+      if (dir == null) return false;
+      return _hasSchemaFingerprint(dir);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _hasSchemaFingerprint(Directory dir) {
+    for (final name in [
+      IsarOpenGuard.fingerprintFileName(_dbName),
+      IsarOpenGuard.fingerprintV2FileName(_dbName),
+      IsarOpenGuard.fingerprintV3FileName(_dbName),
+    ]) {
+      if (File(p.join(dir.path, name)).existsSync()) return true;
+    }
+    return false;
   }
 
   // ─── Directory resolution ───────────────────────────────────────────────────
@@ -193,6 +219,17 @@ class AutoBackupService {
     final isarBackup = File(p.join(dir.path, _isarFileName));
     if (!isarBackup.existsSync()) return false;
     if (await isarBackup.length() == 0) return false;
+    // A snapshot without a schema fingerprint cannot be opened safely: the
+    // guard would have to guess the schema, and guessing wrong is what turns a
+    // restore into a native abort. Old snapshots are left in place instead.
+    if (!_hasSchemaFingerprint(dir)) {
+      AppLogger.log(
+        'AutoBackup: snapshot has no schema fingerprint; refusing to restore',
+        logLevel: LogLevel.warning,
+        tag: LogTag.maintenance,
+      );
+      return false;
+    }
 
     final pendingRestore = File(p.join(dir.path, _pendingRestoreName));
     final isPending = pendingRestore.existsSync();
@@ -297,7 +334,7 @@ class AutoBackupService {
           )
           .toList();
       copies.sort((a, b) => b.path.compareTo(a.path));
-      for (final copy in copies.skip(2)) {
+      for (final copy in copies.skip(4)) {
         await copy.delete();
       }
     } catch (_) {}
@@ -440,13 +477,23 @@ class AutoBackupService {
     if (kIsWeb) return false;
     final dir = await _backupDirectory(create: false);
     if (dir == null) return false;
-    if (!File(p.join(dir.path, _isarFileName)).existsSync()) return false;
+    if (!await hasRestorableBackup()) return false;
     try {
       await _restoreHive(dir);
       await _restorePreferences(dir);
       await File(p.join(dir.path, _pendingRestoreName)).writeAsString(
         '${DateTime.now().millisecondsSinceEpoch}',
       );
+      // An explicit restore is the user asking for one more attempt, even if
+      // the previous restored snapshot aborted.
+      final dbDir = await StorageProvider().getDatabaseDirectory();
+      if (dbDir != null) {
+        try {
+          await File(
+            p.join(dbDir.path, 'watchtowerDb.restore_inflight'),
+          ).delete();
+        } catch (_) {}
+      }
       AppLogger.log(
         'AutoBackup: restore queued, database will be swapped on restart',
         logLevel: LogLevel.info,

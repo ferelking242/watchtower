@@ -39,6 +39,24 @@ class StorageProvider {
   StorageProvider._internal();
   factory StorageProvider() => _instance;
 
+  /// Whether [path] is a directory that holds user data rather than scratch
+  /// files. Cache clearing must never delete one of these, even if a future
+  /// platform path change makes a cache location resolve to it.
+  static bool isProtectedDataPath(String path) {
+    final normalized = path.replaceAll('\\', '/').toLowerCase();
+    final segments = normalized.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return false;
+    final last = segments.last;
+    if (last == 'app_flutter' ||
+        last == 'databases' ||
+        last == 'watchtower' ||
+        last == '.backup') {
+      return true;
+    }
+    if (last.startsWith('watchtowerdb')) return true;
+    return segments.contains('databases');
+  }
+
   /// Check (and optionally request) the storage permission on Android.
   ///
   /// [requestIfNeeded] — when true (default) the real OS dialog / Settings
@@ -272,6 +290,10 @@ class StorageProvider {
   }
 
   Future<void> _deleteDirectoryQuietly(String path) async {
+    if (isProtectedDataPath(path)) {
+      debugPrint('[StorageProvider] refused to delete protected path: $path');
+      return;
+    }
     try {
       final dir = Directory(path);
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -838,10 +860,30 @@ class StorageProvider {
 
     Future<bool> restoreSnapshotAndPrepare() async {
       if (restoreBackup == null) return false;
+      final restoreMarker = File(
+        '${dir!.path}/watchtowerDb.restore_inflight',
+      );
+      // A snapshot that was already restored once and still aborted must not
+      // be put back a third time: that is the crash loop the user cannot leave
+      // without clearing app data. The original files stay on disk.
+      if (await restoreMarker.exists()) {
+        debugPrint(
+          '[initDB] a restored snapshot already aborted; refusing to restore '
+          'it again',
+        );
+        return false;
+      }
       await evictBrokenInstance();
       final restored = await restoreBackup();
       if (!restored) return false;
-      await guard.openSucceeded();
+      try {
+        await restoreMarker.writeAsString(
+          '${DateTime.now().millisecondsSinceEpoch}',
+        );
+      } catch (_) {}
+      // Keep the abort marker until `openGuarded` actually succeeds. Clearing
+      // it here hid a snapshot that aborts from the crash counter, so the next
+      // launch restored the same broken snapshot again.
       var state = await detectSchemaState();
       if (state == _DbSchemaState.legacy) {
         final migrated = await _migrateLegacyLocalIndexer(
@@ -937,6 +979,12 @@ class StorageProvider {
           maxSizeMiB: maxSizeMiB,
         );
         await guard.openSucceeded();
+        try {
+          final marker = File(
+            '${dir!.path}/watchtowerDb.restore_inflight',
+          );
+          if (await marker.exists()) await marker.delete();
+        } catch (_) {}
         return opened;
       } catch (_) {
         await guard.openFailed();

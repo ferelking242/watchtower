@@ -476,11 +476,9 @@ class _AdvancedScreenState extends ConsumerState<AdvancedScreen> {
   Future<void> _reindexDownloads() async {
     _toast(context.l10n.settings_reindexing);
     try {
-      final result = await reindexDownloads();
+      final result = await reindexDownloadsFromExtensions(ref: ref);
       if (!mounted) return;
-      _toast(
-        context.l10n.settings_reindex_done('${result.fixed}', '${result.total}'),
-      );
+      _toast(extensionRelinkToastMessage(context.l10n, result));
     } catch (e) {
       if (!mounted) return;
       _toast(context.l10n.settings_error);

@@ -4,6 +4,7 @@ import 'package:watchtower/main.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/providers/storage_provider.dart';
+import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:watchtower/router/router.dart';
 import 'package:watchtower/utils/extensions/others.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -27,9 +28,7 @@ class TotalChapterCacheSizeState extends _$TotalChapterCacheSizeState {
     String? msg;
     try {
       final dir = await _storage.getCacheDirectory('cacheimagemanga');
-      if (dir.existsSync()) {
-        await dir.delete(recursive: true);
-      }
+      await CacheStorageManager.instance.clearDirectory(dir);
       msg = "0.00 B";
     } catch (_) {}
     try {

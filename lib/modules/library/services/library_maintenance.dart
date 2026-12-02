@@ -3,6 +3,7 @@ import 'dart:io'
 import 'dart:typed_data';
 
 import 'package:flutter/painting.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path/path.dart' as p;
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -11,13 +12,20 @@ import 'package:watchtower/main.dart';
 import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/download.dart';
+import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/models/manga.dart';
+import 'package:watchtower/models/source.dart';
+import 'package:watchtower/modules/library/services/local_provider_reassignment.dart';
+import 'package:watchtower/modules/mass_migration/services/mass_migration_service.dart';
 import 'package:watchtower/providers/storage_provider.dart';
+import 'package:watchtower/services/get_detail.dart';
+import 'package:watchtower/services/search_.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
 import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/services/video_cover_extractor.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/intelligent_search.dart';
 
 typedef MaintenanceProgress = void Function(int done, int total);
 
@@ -135,6 +143,176 @@ Future<ReindexResult> reindexDownloads({
     removed: removed,
     added: added,
   );
+}
+
+class ExtensionRelinkResult {
+  const ExtensionRelinkResult({
+    required this.added,
+    required this.linked,
+    required this.reindex,
+  });
+
+  /// Local entries created from folders that had no library row.
+  final int added;
+
+  /// Local entries matched to an installed extension and converted back to a
+  /// provider-backed entry.
+  final int linked;
+
+  final ReindexResult reindex;
+}
+
+/// Rebuilds the library from the download folder using the extensions.
+///
+/// 1. Imports any series folder that has no library row yet.
+/// 2. For each local entry, finds the extension that owns its folder, searches
+///    the exact series name and converts the entry to that provider entry while
+///    keeping the downloaded files attached.
+/// 3. Reconciles the Download table with the files on disk.
+Future<ExtensionRelinkResult> reindexDownloadsFromExtensions({
+  required WidgetRef ref,
+  MaintenanceProgress? onProgress,
+  ItemType? itemType,
+}) async {
+  final added = await addDownloadedToLibrary(
+    onProgress: onProgress,
+    itemType: itemType,
+  );
+  final linked = await linkLocalDownloadsToExtensions(
+    ref: ref,
+    onProgress: onProgress,
+    itemType: itemType,
+  );
+  final reindex = await reindexDownloads(
+    onProgress: onProgress,
+    itemType: itemType,
+  );
+  return ExtensionRelinkResult(
+    added: added,
+    linked: linked,
+    reindex: reindex,
+  );
+}
+
+/// Converts downloaded local entries to provider-backed entries when their
+/// folder belongs to an installed extension and the extension has an exact
+/// title match. Returns how many entries were linked.
+Future<int> linkLocalDownloadsToExtensions({
+  required WidgetRef ref,
+  MaintenanceProgress? onProgress,
+  ItemType? itemType,
+}) async {
+  final mangas = itemType == null
+      ? await isar.mangas
+            .filter()
+            .favoriteEqualTo(true)
+            .isLocalArchiveEqualTo(true)
+            .findAll()
+      : await isar.mangas
+            .filter()
+            .favoriteEqualTo(true)
+            .isLocalArchiveEqualTo(true)
+            .itemTypeEqualTo(itemType)
+            .findAll();
+  final total = mangas.length;
+  var done = 0;
+  var linked = 0;
+  onProgress?.call(0, total);
+
+  for (final manga in mangas) {
+    done++;
+    onProgress?.call(done, total);
+    if (manga.id == null) continue;
+    final folderPath = await _seriesFolderPath(manga);
+    if (folderPath == null || folderPath.isEmpty) continue;
+    final folder = Directory(folderPath);
+    if (!await folder.exists()) continue;
+
+    final source = _sourceForDownloadFolder(folder, manga.itemType);
+    if (source == null) continue;
+    final metadata = await readSeriesMetadata(folderPath);
+    final title = (metadata?.name ?? '').trim().isNotEmpty
+        ? metadata!.name!.trim()
+        : p.basename(folderPath);
+    if (title.isEmpty || title == 'download') continue;
+
+    final candidate = await _findExactExtensionEntry(
+      ref: ref,
+      source: source,
+      title: title,
+    );
+    if (candidate == null) continue;
+
+    MManga? preview;
+    try {
+      preview = await ref.read(
+        getDetailProvider(url: candidate.link!, source: source).future,
+      );
+    } catch (_) {
+      preview = null;
+    }
+
+    final result = await reassignLocalItemToSource(
+      ref: ref,
+      manga: manga,
+      destination: source,
+      selectedCandidate: candidate,
+      destinationPreview: preview,
+    );
+    if (result.success) linked++;
+  }
+  return linked;
+}
+
+/// The installed source that owns [folder], based on the downloader layout
+/// `download/<source> (<lang>)/<series>`. Returns null for folders outside a
+/// known source directory.
+Source? _sourceForDownloadFolder(Directory folder, ItemType itemType) {
+  final parent = p.basename(p.dirname(folder.path)).toLowerCase();
+  if (parent.isEmpty || parent == 'download') return null;
+  for (final source in localReassignmentSources(itemType)) {
+    final name = (source.name ?? '').trim().toLowerCase();
+    if (name.isEmpty) continue;
+    final lang = (source.lang ?? '').trim();
+    final expected = {
+      name,
+      if (lang.isNotEmpty) '$name (${lang.toLowerCase()})',
+      if (lang.isNotEmpty) '$name (${lang.toUpperCase()})',
+    };
+    if (expected.contains(parent)) return source;
+  }
+  return null;
+}
+
+/// Searches [source] for an entry whose normalized title equals [title].
+/// Approximate matches are deliberately rejected: a wrong relink would merge
+/// two different series and move the downloaded files into the wrong folder.
+Future<MManga?> _findExactExtensionEntry({
+  required WidgetRef ref,
+  required Source source,
+  required String title,
+}) async {
+  final target = normalizeTitle(title);
+  if (target.isEmpty) return null;
+  for (final query in buildMassMigrationQueriesForTitle(title)) {
+    try {
+      final pages = await ref.read(
+        searchProvider(
+          source: source,
+          page: 1,
+          query: query,
+          filterList: const [],
+        ).future,
+      );
+      for (final candidate in pages?.list ?? const <MManga>[]) {
+        if ((candidate.link ?? '').trim().isEmpty) continue;
+        if (normalizeTitle(candidate.name ?? '') == target) return candidate;
+      }
+    } catch (_) {
+      // One failed query should not abort the whole reindex.
+    }
+  }
+  return null;
 }
 
 /// Adds to the library every series present in `watchtower/download` but not
@@ -1079,3 +1257,18 @@ String addDownloadedToastMessage(AppLocalizations l10n, int added) =>
 
 String purgeMissingToastMessage(AppLocalizations l10n, int purged) =>
     l10n.settings_purged_downloads('$purged');
+
+String extensionRelinkToastMessage(
+  AppLocalizations l10n,
+  ExtensionRelinkResult result,
+) {
+  final parts = <String>[
+    if (result.added > 0) l10n.settings_added_to_library('${result.added}'),
+    if (result.linked > 0) l10n.settings_added_to_library('${result.linked}'),
+    l10n.settings_reindex_done(
+      '${result.reindex.fixed}',
+      '${result.reindex.total}',
+    ),
+  ];
+  return parts.join(' · ');
+}
