@@ -16,6 +16,11 @@ passes="${WT_PASSES:-onboarding phone desktop tv}"
 max_screens="${WT_MAX_SCREENS:-0}"
 pass_timeout="${WT_PASS_TIMEOUT:-1500}"
 pass_retries="${WT_PASS_RETRIES:-1}"
+# Space separated KEY=VALUE pairs forwarded as --dart-define (diagnostics).
+extra_defs=""
+for define in ${WT_EXTRA_DEFINES:-}; do
+  extra_defs="$extra_defs --dart-define=$define"
+done
 # Profile by default: an AOT build has no debug banner and no overflow stripes,
 # so the gallery shows the app as users see it. `--release` is not an option —
 # the app reports through the VM service extension that release builds drop.
@@ -80,7 +85,8 @@ run_pass() {
       --dart-define=WT_SKIP_ONBOARDING="$skip" \
       --dart-define=WT_ONBOARDING_ONLY="$onboarding_only" \
       --dart-define=WT_MAX_SCREENS="$max_screens" \
-      --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" && break
+      --dart-define=TMDB_READ_TOKEN="${TMDB_READ_TOKEN:-}" \
+      $extra_defs && break
     if [ "$attempt" -ge "$((pass_retries + 1))" ]; then
       fail=1
       # A launch failure only shows up in logcat; keep it next to the captures.

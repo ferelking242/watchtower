@@ -543,6 +543,13 @@ void main(List<String> args) async {
           // still means the first extension call finds a warm pool.
           unawaited(
             Future<void>.delayed(const Duration(seconds: 2), () async {
+              // Diagnostic switch for the screenshot tour: the pool spawns one
+              // isolate per worker, each with its own QuickJS runtime, and it
+              // is the prime suspect for the native heap aborts seen at launch.
+              if (const bool.fromEnvironment('WT_SKIP_EXTENSION_POOL')) {
+                debugPrint('[startup] extension pool skipped (diagnostic)');
+                return;
+              }
               await StartupBreadcrumb.mark('extension pool');
               try {
                 await getIsolateService.start();

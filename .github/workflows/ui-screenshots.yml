@@ -15,6 +15,9 @@ on:
       max_screens:
         description: 'Limit screens per pass (0 = every screen)'
         default: '0'
+      extra_defines:
+        description: 'Extra --dart-define entries (space separated KEY=VALUE)'
+        default: ''
   # Not every `lib/**` commit: the tour takes ~30 minutes on an emulator, and
   # this repository pushes to main several times an hour. Launch it from the
   # Actions tab (or dispatch it) after a UI change.
@@ -133,6 +136,7 @@ jobs:
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           WT_PASSES: ${{ github.event.inputs.passes || 'onboarding phone desktop tv' }}
           WT_MAX_SCREENS: ${{ github.event.inputs.max_screens || '0' }}
+          WT_EXTRA_DEFINES: ${{ github.event.inputs.extra_defines || '' }}
         with:
           api-level: 34
           target: google_apis
@@ -192,6 +196,18 @@ jobs:
           </body></html>""")
           print('gallery written')
           PY
+
+      # The AOT snapshot keeps its symbols in profile mode. Without it a native
+      # abort can only be reported, not symbolized, because the tombstone in
+      # logcat has no load base for libapp.so.
+      - name: Upload AOT snapshot
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: aot-snapshot
+          path: build/app/intermediates/flutter/*/*/app.so
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Upload screenshots
         if: always()
