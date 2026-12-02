@@ -745,7 +745,7 @@ class _ScheduleItem extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
 
     ImageProvider? imgProvider;
-    if (manga.customCoverImage != null) {
+    if (manga.hasCustomCover) {
       imgProvider = coverMemoryImage(
         manga.customCoverImage as Uint8List,
         width: 320,

@@ -454,12 +454,34 @@ class _MangaDetailsViewState extends ConsumerState<MangaDetailsView> {
                     ),
                   ],
                   if (showProvider && !widget.sourceExist)
-                    const Padding(
-                      padding: EdgeInsets.all(3),
-                      child: Icon(
-                        Broken.warning_2,
-                        color: Colors.deepOrangeAccent,
-                        size: 14,
+                    Container(
+                      margin: const EdgeInsets.all(3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        color: Colors.redAccent,
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Broken.danger,
+                            color: Colors.white,
+                            size: 11,
+                          ),
+                          SizedBox(width: 2),
+                          Text(
+                            'Dead',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],

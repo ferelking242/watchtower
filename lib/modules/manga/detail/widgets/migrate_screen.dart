@@ -290,7 +290,7 @@ class _MigrationMangaGlobalImageCardState
                       Builder(
                         builder: (context) {
                           if (hasData &&
-                              snapshot.data!.first.customCoverImage != null) {
+                              snapshot.data!.first.hasCustomCover) {
                             return Image.memory(
                               snapshot.data!.first.customCoverImage
                                   as Uint8List,

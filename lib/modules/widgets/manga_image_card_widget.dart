@@ -58,7 +58,7 @@ class MangaImageCardWidget extends ConsumerWidget {
             isComfortableGrid: isComfortableGrid,
           ),
           isComfortableGrid: isComfortableGrid,
-          image: hasData && mangaList.first.customCoverImage != null
+          image: hasData && mangaList.first.hasCustomCover
               ? coverMemoryImage(
                   mangaList.first.customCoverImage as Uint8List,
                   width: 600,
@@ -220,7 +220,7 @@ class MangaImageCardListTileWidget extends ConsumerWidget {
                     ""
               : getMangaDetail!.imageUrl ?? "",
         );
-        final ImageProvider<Object> image = hasData && mangaList.first.customCoverImage != null
+        final ImageProvider<Object> image = hasData && mangaList.first.hasCustomCover
             ? coverMemoryImage(
                 mangaList.first.customCoverImage as Uint8List,
                 width: 600,

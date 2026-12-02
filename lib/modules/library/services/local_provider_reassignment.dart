@@ -320,7 +320,7 @@ Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
           folderPath: newFolder.path,
           // An explicit empty payload prevents the writer from reviving the
           // old first-chapter cover that is still inside the moved sidecar.
-          coverBytes: manga.customCoverImage == null
+          coverBytes: !manga.hasCustomCover
               ? Uint8List(0)
               : Uint8List.fromList(manga.customCoverImage!),
         );

@@ -906,7 +906,7 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
           ));
     final imgUrl = toImgUrl(manga.customCoverFromTracker ?? manga.imageUrl ?? '');
 
-    if (manga.customCoverImage != null) {
+    if (manga.hasCustomCover) {
       return Image.memory(
         manga.customCoverImage as Uint8List,
         fit: BoxFit.cover,

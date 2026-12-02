@@ -25,6 +25,13 @@ Future<dynamic> updateMangaDetail(
     final manga = isar.mangas.getSync(mangaId!);
     if (manga == null) return;
 
+    // An empty blob from an import must not shadow the cover URL: the library
+    // checks `hasCustomCover`, so clearing it also lets the next cover write
+    // land instead of being skipped forever.
+    if (manga.customCoverImage != null && manga.customCoverImage!.isEmpty) {
+      manga.customCoverImage = null;
+    }
+
     // Library update preferences (Mihon "Mises à jour" section). They only
     // apply to background/library refreshes — opening a title always shows
     // fresh data.
@@ -89,7 +96,11 @@ Future<dynamic> updateMangaDetail(
     // entry with no cover at all (common after a Mihon import whose backup had
     // no thumbnail) must still get one: waiting for a setting the user may
     // never enable left the library full of blank cards.
-    final needsCover = (manga.imageUrl ?? '').trim().isEmpty;
+    final hasAnyCover =
+        (manga.imageUrl ?? '').trim().isNotEmpty ||
+        manga.hasCustomCover ||
+        (manga.customCoverFromTracker ?? '').trim().isNotEmpty;
+    final needsCover = !hasAnyCover;
     if (checkNewCover || needsCover) {
       manga
         ..imageUrl = imgUrl == null

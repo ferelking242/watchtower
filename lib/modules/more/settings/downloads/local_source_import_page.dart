@@ -186,7 +186,7 @@ import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.
                 final bool isLocalArchive = manga.isLocalArchive ?? false;
 
                 // Local mangas store their cover as bytes — no network URL needed
-                final ImageProvider? image = manga.customCoverImage != null
+                final ImageProvider? image = manga.hasCustomCover
                     ? coverMemoryImage(manga.customCoverImage as Uint8List)
                     : null;
 

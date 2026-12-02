@@ -64,7 +64,7 @@ class UpdateChapterListTileWidget extends ConsumerWidget {
                               fit: BoxFit.cover,
                               width: 40,
                               height: 45,
-                              image: manga.customCoverImage != null
+                              image: manga.hasCustomCover
                                   ? coverMemoryImage(
                                       manga.customCoverImage as Uint8List,
                                       width: 160,

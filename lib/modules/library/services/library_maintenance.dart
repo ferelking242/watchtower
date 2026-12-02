@@ -649,7 +649,7 @@ Future<CoverRefreshResult> refreshLibraryCovers({
         : null;
     if (folder != null && folder.isNotEmpty) {
       final hadCover =
-          manga.customCoverImage != null && manga.customCoverImage!.isNotEmpty;
+          manga.hasCustomCover;
       final metadata = await readSeriesMetadata(folder);
       if (metadata != null) metadata.applyTo(manga, keepLink: true);
       if ((manga.imageUrl ?? '').trim().isEmpty) {

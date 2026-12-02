@@ -3408,7 +3408,7 @@ class _GroupedDownloadTabListState
               children: [
                 _CoverThumbnail(
                   imageUrl: _resolveCover(parentDownload),
-                  customBytes: manga?.customCoverImage?.cast<int>(),
+                  customBytes: manga?.customCoverOrNull?.cast<int>(),
                   itemType: itemType,
                   width: 56,
                   height: 78,
@@ -4302,7 +4302,7 @@ class _DownloadCard extends ConsumerWidget {
           children: [
             _CoverThumbnail(
               imageUrl: _resolveCover(download),
-              customBytes: manga?.customCoverImage?.cast<int>(),
+              customBytes: manga?.customCoverOrNull?.cast<int>(),
               itemType: itemType,
               width: 40,
               height: 56,
@@ -4562,7 +4562,7 @@ class _DownloadCard extends ConsumerWidget {
             // Larger cover
             _CoverThumbnail(
               imageUrl: _resolveCover(download),
-              customBytes: manga?.customCoverImage?.cast<int>(),
+              customBytes: manga?.customCoverOrNull?.cast<int>(),
               itemType: itemType,
               width: 60,
               height: 82,
@@ -4723,7 +4723,7 @@ class _DownloadCard extends ConsumerWidget {
         children: [
           MbThumb(
             imageUrl: _resolveCover(download),
-            customBytes: manga?.customCoverImage?.cast<int>(),
+            customBytes: manga?.customCoverOrNull?.cast<int>(),
             itemType: itemType,
             badge: srcBadge,
             isVideo: itemType == ItemType.anime,

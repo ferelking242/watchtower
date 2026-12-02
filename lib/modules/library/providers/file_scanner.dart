@@ -205,7 +205,7 @@ Future<void> _scanDirectory(Ref ref, Directory? dir) async {
       } catch (e) {
         botToast("Error reading cover image: $e");
       }
-    } else if (imageFiles.isEmpty && manga.customCoverImage != null) {
+    } else if (imageFiles.isEmpty && manga.hasCustomCover) {
       manga.customCoverImage = null;
     }
 

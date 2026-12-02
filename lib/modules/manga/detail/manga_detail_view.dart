@@ -441,7 +441,7 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                         // Arrière-plan du cover : shimmer détaillé pendant le
                         // chargement (le voile de lisibilité n'est appliqué
                         // qu'une fois l'image prête).
-                        imageProvider: widget.manga!.customCoverImage != null
+                        imageProvider: widget.manga!.hasCustomCover
                             ? coverMemoryImage(
                                 widget.manga!.customCoverImage as Uint8List,
                                 width: 1080,
@@ -1872,7 +1872,7 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
   }
 
   Widget _coverCard() {
-    final isCustomCover = widget.manga!.customCoverImage != null;
+    final isCustomCover = widget.manga!.hasCustomCover;
     final imageProvider = isCustomCover
         ? coverMemoryImage(
             widget.manga!.customCoverImage as Uint8List,

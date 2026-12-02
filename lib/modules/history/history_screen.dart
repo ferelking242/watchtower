@@ -715,7 +715,7 @@ class _HistoryListItem extends ConsumerWidget {
       openHistoryEntry(context, element, manga: manga);
 
   Widget _buildCover(Manga manga, WidgetRef ref) {
-    if (manga.customCoverImage != null) {
+    if (manga.hasCustomCover) {
       return Image.memory(
         manga.customCoverImage as Uint8List,
         fit: BoxFit.cover,
@@ -854,7 +854,7 @@ class _HistoryGrid extends ConsumerWidget {
   }
 
   Widget _buildCover(Manga manga, WidgetRef ref) {
-    if (manga.customCoverImage != null) {
+    if (manga.hasCustomCover) {
       return Image.memory(
         manga.customCoverImage as Uint8List,
         fit: BoxFit.cover,

@@ -141,8 +141,8 @@ Future<void> runLibraryUpdate({
       if (!hasSource && !(manga.isLocalArchive ?? false)) {
         final sourceName = (manga.source ?? '').trim();
         if (sourceName.isNotEmpty) missingSources.add(sourceName);
-        failed++;
-        failedNames.add(manga.name ?? 'Unknown $typeLabel');
+        // A missing extension is not an update failure: the entry is dead,
+        // not broken, and the library shows a badge for it.
         done++;
         await showProgress(done, failed);
         continue;

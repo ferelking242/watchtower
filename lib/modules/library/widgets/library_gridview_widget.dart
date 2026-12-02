@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/modules/library/providers/library_filter_provider.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
+import 'package:watchtower/modules/library/providers/source_status_provider.dart';
 import 'package:watchtower/modules/more/settings/library/providers/library_settings_provider.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
@@ -17,6 +18,7 @@ import 'package:watchtower/modules/widgets/gridview_widget.dart';
 import 'package:watchtower/modules/library/widgets/library_swipe_wrapper.dart';
 import 'package:watchtower/modules/library/widgets/continue_reading_button.dart';
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
+import 'package:watchtower/modules/plugin/nfile/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 class LibraryGridViewWidget extends StatefulWidget {
@@ -60,6 +62,10 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
         final isPicking =
             ref.watch(isLongPressedStateProvider) ||
             widget.mangaIdsList.isNotEmpty;
+        final installedSourceKeys = ref
+            .watch(installedSourceKeysProvider)
+            .asData
+            ?.value;
 
         // Badge stats come from a provider that re-runs only when a chapter or
         // download row actually changes — not on every grid rebuild. The old
@@ -112,6 +118,7 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
           itemCount: widget.entriesManga.length,
           itemBuilder: (context, index) {
             final entry = widget.entriesManga[index];
+            final deadSource = isDeadSource(entry, installedSourceKeys);
             final entryStats =
                 statsByManga[entry.id] ??
                 const MangaChapterStats(total: 0, unread: 0, downloaded: 0);
@@ -150,7 +157,7 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                         isComfortableGrid: widget.isComfortableGrid,
                       ),
                       isComfortableGrid: widget.isComfortableGrid,
-                      image: entry.customCoverImage != null
+                      image: entry.hasCustomCover
                           ? coverMemoryImage(
                               entry.customCoverImage as Uint8List,
                             )
@@ -253,6 +260,40 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (deadSource)
+                                        Container(
+                                          decoration: BoxDecoration(
+                                            borderRadius:
+                                                BorderRadius.circular(7),
+                                            color: Colors.redAccent,
+                                          ),
+                                          child: const Padding(
+                                            padding: EdgeInsets.symmetric(
+                                              horizontal: 5,
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Broken.danger,
+                                                  color: Colors.white,
+                                                  size: 11,
+                                                ),
+                                                SizedBox(width: 2),
+                                                Text(
+                                                  'Dead',
+                                                  maxLines: 1,
+                                                  softWrap: false,
+                                                  style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ),

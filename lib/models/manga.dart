@@ -70,6 +70,13 @@ class Manga {
       source != 'archive' &&
       source != 'autre';
 
+  /// An imported row can carry an empty cover blob; treating that as a cover
+  /// hides the network URL behind a blank `Image.memory`.
+  bool get hasCustomCover =>
+      customCoverImage != null && customCoverImage!.isNotEmpty;
+
+  List<int>? get customCoverOrNull => hasCustomCover ? customCoverImage : null;
+
   Manga({
     this.id = Isar.autoIncrement,
     required this.source,

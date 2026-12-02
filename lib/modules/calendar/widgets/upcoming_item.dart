@@ -63,7 +63,7 @@ class UpcomingItem extends ConsumerWidget {
   }
 
   ImageProvider _getImageProvider(WidgetRef ref) {
-    if (manga.customCoverImage != null) {
+    if (manga.hasCustomCover) {
       return coverMemoryImage(manga.customCoverImage as Uint8List, width: 320);
     }
     return CustomExtendedNetworkImageProvider(
