@@ -1124,6 +1124,19 @@ must not leak into watch code paths or logs:
   either default must update both the `Settings` constructor and the
   `Settings.fromJson` fallback.
 
+## Crop borders (Rust isolate)
+- `process_crop_image` (`rust/src/api/image.rs`) must only drop **whole uniform
+  rows/columns from each edge**, using the colour sampled at the four corners.
+  It must never filter individual white/black pixels: that deleted white art on
+  dark pages (a hand, line art) while keeping grey-ish margins, which showed up
+  as a blank band between pages plus missing content. Corners that disagree mean
+  full-bleed art and the page must be left untouched. Keep the 16 px / 1 % area
+  guard so a blank page cannot collapse to a sliver.
+- The crop isolate can die; `ImageCropIsolate.process` times out and restarts
+  it, and `_processCropBordersAt` drops the page marker on a null result so the
+  next window pass retries instead of leaving the page uncropped for the
+  session. `_processCropBorders` crops the visible page first.
+
 ## Library automatic updates
 - `LibraryAutoUpdater` (`lib/services/library_auto_updater.dart`) is started and
   stopped by `MainScreen` (start in `_initializeTimers`, stop in `dispose`). The
