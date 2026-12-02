@@ -89,6 +89,12 @@ run_pass() {
     adb shell wm density "$density" >/dev/null 2>&1
   fi
   sleep 3
+  # The onboarding tier only means something on a clean install: a reinstall
+  # keeps the app data, so the second onboarding pass would start on the home
+  # screen instead of the wizard.
+  if [ "$onboarding_only" = "true" ]; then
+    adb shell pm clear com.watchtower.app >/dev/null 2>&1 || true
+  fi
   grant_permissions
   echo "::group::capture $tier — $(adb shell wm size | tr -d '\r') @ $(adb shell wm density | tr -d '\r')"
 
