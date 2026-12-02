@@ -204,6 +204,10 @@ class MarketplacePalette {
           _lightAccent(const Color(0xFF63B8DA)),
         ];
 
+  /// Accent of the `short` content type. It has no card in the category grid,
+  /// so it sits beside the five discovery accents rather than inside them.
+  Color get shortAccent => const Color(0xFFE53935);
+
   /// Colour used for a content type's caption and icon.
   Color typeColor(ItemType type) => switch (type) {
     ItemType.anime => typeAccents[0],
@@ -211,7 +215,7 @@ class MarketplacePalette {
     ItemType.novel => typeAccents[4],
     ItemType.music => typeAccents[2],
     ItemType.game => typeAccents[3],
-    ItemType.short => const Color(0xFFE53935),
+    ItemType.short => shortAccent,
     _ => typeAccents[0],
   };
 

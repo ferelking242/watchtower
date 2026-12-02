@@ -55,8 +55,12 @@ void main() {
         final palette = await _paletteFor(tester, brightness);
         expect(palette.typeAccents, hasLength(5));
         expect(palette.typeAccents.toSet(), hasLength(5));
+        // Shorts have no category card, so their accent lives beside the five
+        // discovery accents; every type must still resolve to a palette colour.
+        final accents = {...palette.typeAccents, palette.shortAccent};
+        expect(accents, hasLength(6));
         for (final type in ItemType.values) {
-          expect(palette.typeAccents, contains(palette.typeColor(type)));
+          expect(accents, contains(palette.typeColor(type)));
         }
       }
     });
