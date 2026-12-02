@@ -127,6 +127,47 @@ class ServerPlaybackRoutes {
     );
   }
 
+  /// Host/client/expiry of a CDN URL, safe to log (the signature stays out of
+  /// the log). This is what tells an expired URL apart from a bot-checked one.
+  static String _urlTag(String url) {
+    try {
+      final uri = Uri.parse(url);
+      return 'c=${uri.queryParameters['c'] ?? '?'} '
+          'host=${uri.host} '
+          'expire=${uri.queryParameters['expire'] ?? '?'}';
+    } catch (_) {
+      return 'invalid-url';
+    }
+  }
+
+  /// Tries every URL the manifest returned for this video. A mixed-client
+  /// manifest often has an Android URL that 403s and an iOS URL that still
+  /// plays, so a single preferred URL is not enough.
+  Future<(dio_lib.Response<ResponseBody>, String)> _getFirstWorkingStream(
+    SourcedTrack track,
+    Options Function(String) buildOptions,
+  ) async {
+    Object? lastError;
+    StackTrace? lastStack;
+    for (final candidate in track.streamingUrls) {
+      try {
+        final response = await _getWithRedirects(candidate, buildOptions);
+        return (response, candidate);
+      } catch (error, stack) {
+        lastError = error;
+        lastStack = stack;
+        AppLogger.log.w(
+          'CDN stream failed for ${track.query.name} (${_urlTag(candidate)})'
+          '${error is dio_lib.DioException && error.response?.statusCode != null ? ' HTTP ${error.response!.statusCode}' : ': $error'}',
+        );
+      }
+    }
+    if (lastError != null) {
+      Error.throwWithStackTrace(lastError, lastStack!);
+    }
+    throw StateError('No stream URL for ${track.query.name}');
+  }
+
   Future<SourcedTrack?> _getSourcedTrack(
     Request request,
     String trackId,
@@ -242,12 +283,6 @@ class ServerPlaybackRoutes {
       );
     }
 
-    String url = track.url ??
-        await ref
-            .read(sourcedTrackProvider(track.query).notifier)
-            .swapWithNextSibling()
-            .then((track) => track.url!);
-
     Options buildOptions(String targetUrl) => Options(
           headers: {
             "user-agent": _userAgentForUrl(targetUrl),
@@ -265,23 +300,32 @@ class ServerPlaybackRoutes {
           maxRedirects: 8,
         );
 
-    // YouTube CDN returns 403 on HEAD requests for videoplayback URLs,
-    // so we skip HEAD entirely and go straight to GET.
-    // If GET fails (expired URL), we refresh and retry once.
-    dio_lib.Response<ResponseBody> res;
+    // YouTube CDN returns 403 on HEAD requests for videoplayback URLs, so we
+    // skip HEAD and go straight to GET. Try every manifest URL first, then a
+    // fresh manifest, then another matching video before giving up.
+    final notifier = ref.read(sourcedTrackProvider(track.query).notifier);
+    late dio_lib.Response<ResponseBody> res;
+    late String url;
     try {
-      res = await _getWithRedirects(url, buildOptions);
+      (res, url) = await _getFirstWorkingStream(track, buildOptions);
     } catch (e, stack) {
-      AppLogger.reportError(e, stack);
-
-      // URL likely expired — refresh it and retry GET once.
-      final sourcedTrack = await ref
-          .read(sourcedTrackProvider(track.query).notifier)
-          .refreshStreamingUrl();
-
-      url = sourcedTrack.url!;
-      AppLogger.log.i("Refreshing ${track.query.name}: $url");
-      res = await _getWithRedirects(url, buildOptions);
+      AppLogger.log.w(
+        'All CDN URLs failed for ${track.query.name}; refreshing the stream',
+        error: e,
+        stackTrace: stack,
+      );
+      try {
+        final refreshed = await notifier.refreshStreamingUrl();
+        (res, url) = await _getFirstWorkingStream(refreshed, buildOptions);
+      } catch (refreshError, refreshStack) {
+        AppLogger.log.w(
+          'Refreshing failed for ${track.query.name}; trying the next match',
+          error: refreshError,
+          stackTrace: refreshStack,
+        );
+        final sibling = await notifier.swapWithNextSibling();
+        (res, url) = await _getFirstWorkingStream(sibling, buildOptions);
+      }
     }
 
     // Check if the refreshed/initial URL is an m3u8 playlist — redirect
@@ -376,12 +420,6 @@ class ServerPlaybackRoutes {
   /// file. This also keeps libmpv on plain HTTP to loopback, away from its
   /// bundled TLS stack.
   Future<Response> proxyTrack(Request request, SourcedTrack track) async {
-    String url = track.url ??
-        await ref
-            .read(sourcedTrackProvider(track.query).notifier)
-            .swapWithNextSibling()
-            .then((t) => t.url!);
-
     final requestedRange = request.headers['range'];
     final range = boundedRange(requestedRange);
 
@@ -398,38 +436,40 @@ class ServerPlaybackRoutes {
           maxRedirects: 8,
         );
 
-    dio_lib.Response<ResponseBody> res;
+    final notifier = ref.read(sourcedTrackProvider(track.query).notifier);
+    late dio_lib.Response<ResponseBody> res;
+    late String url;
     AppLogger.log.i(
       'Proxy request for ${track.query.name}\n'
       'Range: $requestedRange -> $range\n'
-      'URL: $url',
+      'URL: ${_urlTag(track.url ?? '')}',
     );
     try {
-      res = await _getWithRedirects(url, options);
+      (res, url) = await _getFirstWorkingStream(track, options);
     } catch (e) {
-      // The first CDN hit often 403s on a freshly-minted URL; refreshing the
-      // stream usually makes the retry succeed. Keep the first failure as a
-      // warning and only report an error when the retry also fails.
+      // The first CDN hit often 403s on a freshly-minted URL; try a fresh
+      // manifest, then another video match before surfacing the error.
       AppLogger.log.w(
-        'Proxy first attempt failed for ${track.query.name}'
-        '${e is dio_lib.DioException && e.response?.statusCode != null ? ' (HTTP ${e.response!.statusCode})' : ': $e'}',
+        'All CDN URLs failed for ${track.query.name}; refreshing the stream',
+        error: e,
       );
-      final refreshed = await ref
-          .read(sourcedTrackProvider(track.query).notifier)
-          .refreshStreamingUrl();
-      url = refreshed.url!;
-      AppLogger.log.i('Refreshing ${track.query.name}: $url');
       try {
-        res = await _getWithRedirects(url, options);
-      } catch (retryError, retryStack) {
-        AppLogger.reportError(retryError, retryStack);
-        rethrow;
+        final refreshed = await notifier.refreshStreamingUrl();
+        (res, url) = await _getFirstWorkingStream(refreshed, options);
+      } catch (refreshError) {
+        AppLogger.log.w(
+          'Refreshing failed for ${track.query.name}; trying the next match',
+          error: refreshError,
+        );
+        final sibling = await notifier.swapWithNextSibling();
+        (res, url) = await _getFirstWorkingStream(sibling, options);
       }
     }
 
     AppLogger.log.i(
       'Proxying ${track.query.name}\n'
       'Range: $requestedRange -> $range\n'
+      'URL: ${_urlTag(url)}\n'
       'Status Code: ${res.statusCode}\n'
       'Headers: ${res.headers.map}',
     );

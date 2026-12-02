@@ -2,6 +2,7 @@ import 'dart:isolate';
 
   import 'package:flutter/foundation.dart';
   import 'package:http/http.dart' as http;
+  import 'package:watchtower/modules/music/services/youtube_engine/newpipe_engine.dart';
   import 'package:watchtower/modules/music/services/youtube_engine/youtube_engine.dart';
   // import 'package:youtube_explode_dart/solvers.dart';
   import 'package:youtube_explode_dart/youtube_explode_dart.dart';
@@ -14,6 +15,19 @@ import 'dart:isolate';
   /// proxy performs the real request with the client-matching user-agent.
   class _HeadTolerantYoutubeHttpClient extends YoutubeHttpClient {
     _HeadTolerantYoutubeHttpClient([http.Client? inner]) : super(inner);
+
+    @override
+    Map<String, String> get headers => {
+          ...super.headers,
+          // youtube_explode_dart still ships a 2021 Chrome user-agent. YouTube
+          // serves the bot-check page to that string on some networks, which
+          // makes search return zero results and playback fail with
+          // TrackNotFoundError. Keep the request looking like a current browser.
+          'user-agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'cookie': 'CONSENT=YES+cb; SOCS=CAI',
+        };
 
     @override
     Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -172,26 +186,23 @@ import 'dart:isolate';
   class YouTubeExplodeEngine implements YouTubeEngine {
     static final _youtubeExplode = IsolatedYoutubeExplode.instance;
 
+    /// Android first: it is the client that needs no PO token, and its URLs
+    /// are the least likely to be bot-checked. The other clients stay in the
+    /// manifest so playback has an alternate CDN URL when one client's URL is
+    /// rejected.
+    static final _manifestClients = [
+      YoutubeApiClient.androidSdkless,
+      YoutubeApiClient.ios,
+      YoutubeApiClient.android,
+    ];
+
     static bool get isAvailableForPlatform => true;
 
     static Future<bool> isInstalled() async {
       return true;
     }
 
-    @override
-    Future<StreamManifest> getStreamManifest(String videoId) async {
-      await IsolatedYoutubeExplode.initialize();
-
-      final streamManifest = await _youtubeExplode.manifest(
-        videoId,
-        requireWatchPage: false,
-        ytClients: [
-          YoutubeApiClient.ios,
-          YoutubeApiClient.androidSdkless,
-          YoutubeApiClient.android,
-        ],
-      );
-
+    static StreamManifest _mapAudioStreams(StreamManifest streamManifest) {
       final audioStreams = streamManifest.audioOnly.where(
         (stream) => stream.bitrate.bitsPerSecond >= 40960,
       );
@@ -220,9 +231,57 @@ import 'dart:isolate';
     }
 
     @override
+    Future<StreamManifest> getStreamManifest(String videoId) async {
+      await IsolatedYoutubeExplode.initialize();
+
+      Object? lastError;
+      StackTrace? lastStack;
+      try {
+        final streamManifest = await _youtubeExplode.manifest(
+          videoId,
+          requireWatchPage: false,
+          ytClients: _manifestClients,
+        );
+        final mapped = _mapAudioStreams(streamManifest);
+        if (mapped.audioOnly.isNotEmpty) return mapped;
+        debugPrint(
+          '[Music] YouTube manifest for $videoId had no audio streams; '
+          'trying NewPipe',
+        );
+      } catch (error, stack) {
+        lastError = error;
+        lastStack = stack;
+        debugPrint('[Music] YouTube manifest failed for $videoId: $error');
+      }
+
+      if (NewPipeEngine.isAvailableForPlatform) {
+        try {
+          final fallback = await NewPipeEngine().getStreamManifest(videoId);
+          if (fallback.audioOnly.isNotEmpty) return fallback;
+        } catch (error) {
+          debugPrint('[Music] NewPipe manifest failed for $videoId: $error');
+        }
+      }
+
+      if (lastError != null) {
+        Error.throwWithStackTrace(lastError, lastStack!);
+      }
+      return StreamManifest(const []);
+    }
+
+    @override
     Future<Video> getVideo(String videoId) async {
       await IsolatedYoutubeExplode.initialize();
-      return _youtubeExplode.video(videoId);
+      try {
+        return await _youtubeExplode.video(videoId);
+      } catch (error) {
+        if (NewPipeEngine.isAvailableForPlatform) {
+          try {
+            return await NewPipeEngine().getVideo(videoId);
+          } catch (_) {}
+        }
+        rethrow;
+      }
     }
 
     @override
@@ -239,12 +298,26 @@ import 'dart:isolate';
     Future<List<Video>> searchVideos(String query) async {
       await IsolatedYoutubeExplode.initialize();
 
-      return _youtubeExplode
-          .search(
-            query,
-            filter: TypeFilters.video,
-          )
-          .then((searchList) => searchList.toList());
+      try {
+        final results = await _youtubeExplode.search(
+          query,
+          filter: TypeFilters.video,
+        );
+        if (results.isNotEmpty) return results;
+        debugPrint('[Music] YouTube search returned no results for "$query"');
+      } catch (error) {
+        debugPrint('[Music] YouTube search failed for "$query": $error');
+      }
+
+      if (NewPipeEngine.isAvailableForPlatform) {
+        try {
+          final results = await NewPipeEngine().searchVideos(query);
+          if (results.isNotEmpty) return results;
+        } catch (error) {
+          debugPrint('[Music] NewPipe search failed for "$query": $error');
+        }
+      }
+      return const [];
     }
 
     @override

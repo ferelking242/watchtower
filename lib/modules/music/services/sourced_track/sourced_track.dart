@@ -71,6 +71,10 @@ class SourcedTrack extends BasicSourcedTrack {
           );
           final manifest = await backend.plugin.audioSource.streams(item);
           cacheHit = true;
+          if (manifest.isEmpty) {
+            lastError = TrackNotFoundError(query);
+            continue;
+          }
           final sourcedTrack = SourcedTrack(
             ref: ref,
             siblings: [],
@@ -86,12 +90,20 @@ class SourcedTrack extends BasicSourcedTrack {
         final siblings = await _fetchSiblingsFor(backend, query);
         if (siblings.isEmpty) {
           // This provider has no match — remember it and try the next one.
+          AppLogger.log.w(
+            "Audio source '${config.slug}' found no match for "
+            "'${query.name}' by ${query.artists.map((a) => a.name).join(', ')}",
+          );
           lastError = TrackNotFoundError(query);
           continue;
         }
 
         final manifest =
             await backend.plugin.audioSource.streams(siblings.first);
+        if (manifest.isEmpty) {
+          lastError = TrackNotFoundError(query);
+          continue;
+        }
 
         await database.into(database.sourceMatchTable).insert(
               SourceMatchTableCompanion.insert(
@@ -254,6 +266,7 @@ class SourcedTrack extends BasicSourcedTrack {
       ..insert(0, info);
 
     final manifest = await backend.plugin.audioSource.streams(newSourceInfo);
+    if (manifest.isEmpty) return null;
 
     final database = ref.read(databaseProvider);
 
@@ -298,11 +311,18 @@ class SourcedTrack extends BasicSourcedTrack {
     // Dart's HttpClient (TLS fingerprint mismatch).
     final freshStreams = await backend.plugin.audioSource.streams(info);
 
+    // Falling back to the old sources here reuses an expired URL: the retry
+    // then 403s again and the log only shows a generic CDN failure. Surface
+    // the empty manifest so playback can move to the next sibling/provider.
+    if (freshStreams.isEmpty) {
+      throw TrackNotFoundError(query);
+    }
+
     final sourcedTrack = SourcedTrack(
       ref: ref,
       siblings: siblings,
       source: source,
-      sources: freshStreams.isNotEmpty ? freshStreams : sources.toList(),
+      sources: freshStreams,
       info: info,
       query: query,
     );
@@ -319,6 +339,19 @@ class SourcedTrack extends BasicSourcedTrack {
     );
     if (preset == null) return null;
     return getUrlOfQuality(preset, preferences.selectedStreamingQualityIndex);
+  }
+
+  /// The preferred URL first, then every other URL the plugin returned for this
+  /// video. A manifest can mix clients (Android, iOS) and one client's CDN URL
+  /// may 403 while another one still plays, so playback tries these in order
+  /// before refreshing the manifest or swapping to a different video.
+  Iterable<String> get streamingUrls sync* {
+    final seen = <String>{};
+    final preferred = url;
+    if (preferred != null && seen.add(preferred)) yield preferred;
+    for (final source in sources) {
+      if (seen.add(source.url)) yield source.url;
+    }
   }
 
   /// Returns the URL of the track based on the codec and quality preferences.

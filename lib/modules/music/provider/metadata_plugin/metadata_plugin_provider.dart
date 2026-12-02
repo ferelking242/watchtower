@@ -128,6 +128,15 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
     return await toStatePlugins(pluginsAfter);
   }
 
+  static bool _isLegacyYoutubeMusic(PluginConfiguration config) {
+    if (config.name.toLowerCase() != 'youtube music') return false;
+    try {
+      return Version.parse(config.version).major == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<MetadataPluginState> toStatePlugins(
     List<PluginsTableData> plugins,
   ) async {
@@ -187,6 +196,15 @@ class MetadataPluginNotifier extends AsyncNotifier<MetadataPluginState> {
         try {
           await pluginExtractionDir.delete(recursive: true);
         } catch (_) {}
+        await database.pluginsTable.deleteOne(plugin);
+        continue;
+      }
+
+      // The catalogue once carried a renumbered "YouTube Music" 0.1.x build
+      // that wrapped the login page and duplicated the bundled audio source.
+      // It cannot play without credentials and shadows the real 1.0.0
+      // metadata provider, so drop it from the installed set.
+      if (_isLegacyYoutubeMusic(pluginConfig)) {
         await database.pluginsTable.deleteOne(plugin);
         continue;
       }

@@ -51,7 +51,13 @@ class SourcedTrackNotifier
 
   Future<SourcedTrack> swapWithNextSibling() async {
     return await update((prev) async {
-      return await prev.swapWithSibling(prev.siblings.first) as SourcedTrack;
+      // A cache hit is built without siblings; fetch them before indexing, or
+      // a dead cached URL turns into "Bad state: No element" instead of a
+      // fallback video.
+      final current =
+          prev.siblings.isEmpty ? await prev.copyWithSibling() : prev;
+      if (current.siblings.isEmpty) return prev;
+      return await current.swapWithSibling(current.siblings.first) ?? prev;
     });
   }
 }
