@@ -698,7 +698,7 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
     final data =
         ((body['data'] as Map?)?.cast<String, dynamic>())?['Page'] as Map<String, dynamic>?;
     final hasNext =
-        ((data?['pageInfo'] as Map?)?.cast<String, dynamic>()?['hasNextPage'] as bool?) ?? false;
+        ((data?['pageInfo'] as Map?)?.cast<String, dynamic>()['hasNextPage'] as bool?) ?? false;
     final mediaList = (data?['media'] as List?) ?? [];
     return (
       mediaList.map((e) => _DiscoverItem.fromJson(e as Map<String, dynamic>)).toList(),
@@ -1198,9 +1198,9 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
 
     return AdaptiveOverlayMenuButton(
       menuWidth: 280,
-      trigger: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Icon(Broken.more_2, size: 22),
+      trigger: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        child: Icon(Broken.more_2, size: 22, color: cs.primary),
       ),
       contentBuilder: (close) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -2050,7 +2050,7 @@ class _FilterIconButton extends StatelessWidget {
             child: Icon(
               Broken.filter,
               size: 18,
-              color: active ? cs.primary : cs.onSurfaceVariant,
+              color: active ? cs.primary : cs.primary.withValues(alpha: 0.8),
             ),
           ),
           if (count > 0)
@@ -2906,7 +2906,9 @@ class _ModePill extends StatelessWidget {
                 return Icon(
                   icon,
                   size: sz,
-                  color: selected ? cs.onPrimaryContainer : cs.onSurface.withValues(alpha: 0.55),
+                  color: selected
+                      ? cs.onPrimaryContainer
+                      : cs.primary.withValues(alpha: 0.75),
                 );
               },
             ),
@@ -2963,7 +2965,7 @@ class _SearchField extends StatelessWidget {
         onChanged: onChanged,
         style: TextStyle(color: cs.onSurface, fontSize: 14),
         decoration: InputDecoration(
-          prefixIcon: Icon(Broken.search_normal_1, color: cs.onSurfaceVariant, size: 18),
+          prefixIcon: Icon(Broken.search_normal_1, color: cs.primary, size: 18),
           hintText: context.l10n.discover_search,
           hintStyle: TextStyle(color: cs.onSurfaceVariant, fontSize: 14),
           border: InputBorder.none,

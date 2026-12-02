@@ -292,7 +292,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
       child: Icon(
         Broken.sort,
         size: 22,
-        color: cs.onSurface.withValues(alpha: 0.75),
+        color: cs.primary,
       ),
     );
 
@@ -314,7 +314,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                   Icon(
                     Broken.search_normal_1,
                     size: 19,
-                    color: cs.onSurface.withValues(alpha: 0.5),
+                    color: cs.primary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -348,7 +348,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                         child: Icon(
                           Broken.close_circle,
                           size: 19,
-                          color: cs.onSurface.withValues(alpha: 0.5),
+                          color: cs.primary.withValues(alpha: 0.8),
                         ),
                       ),
                     ),
@@ -481,7 +481,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
             menuWidth: 288,
             trigger: Icon(
               Broken.more,
-              color: cs.onSurface.withValues(alpha: 0.75),
+              color: cs.primary,
               size: iconSize,
             ),
             contentBuilder: (close) {
