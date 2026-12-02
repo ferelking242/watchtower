@@ -567,6 +567,42 @@ class StorageProvider {
     );
   }
 
+  /// The LocalIndexedItem schema from the music build, before its filePath
+  /// index lost `unique`. Used only to recognise that build's v1 fingerprint.
+  CollectionSchema<LocalIndexedItem> _uniqueLocalIndexedItemSchema() {
+    final schema = LocalIndexedItemSchema;
+    return CollectionSchema<LocalIndexedItem>(
+      id: schema.id,
+      name: schema.name,
+      properties: schema.properties,
+      // ignore: invalid_use_of_protected_member
+      estimateSize: schema.estimateSize,
+      // ignore: invalid_use_of_protected_member
+      serialize: schema.serialize,
+      // ignore: invalid_use_of_protected_member
+      deserialize: schema.deserialize,
+      // ignore: invalid_use_of_protected_member
+      deserializeProp: schema.deserializeProp,
+      idName: schema.idName,
+      indexes: {
+        for (final entry in schema.indexes.entries)
+          entry.key: IndexSchema(
+            id: entry.value.id,
+            name: entry.value.name,
+            unique: entry.key == 'filePath' ? true : entry.value.unique,
+            replace: entry.value.replace,
+            properties: entry.value.properties,
+          ),
+      },
+      links: schema.links,
+      embeddedSchemas: schema.embeddedSchemas,
+      getId: schema.getId,
+      getLinks: schema.getLinks,
+      attach: schema.attach,
+      version: schema.version,
+    );
+  }
+
   /// Opens an old database with the pre-music `LocalIndexedItem` schema, wipes
   /// the local-indexer collections (they are a rebuildable cache), and closes
   /// it. The caller then reopens with the current schema; Isar can add the new
@@ -673,9 +709,12 @@ class StorageProvider {
         else
           schema,
     ];
+    final uniqueLocalIndexedItem = _uniqueLocalIndexedItemSchema();
     final preV2FingerprintSchemas = [
       for (final schema in schemas)
-        if (schema.name == LocalFileCacheSchema.name)
+        if (schema.name == LocalIndexedItemSchema.name)
+          uniqueLocalIndexedItem
+        else if (schema.name == LocalFileCacheSchema.name)
           uniqueFileCache
         else
           schema,
