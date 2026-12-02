@@ -1094,10 +1094,12 @@ class _WorkCard extends StatelessWidget {
         final poster = metadata?.posterUrl;
         // A music work is an album, so its card title is the album name, not
         // the first track's title the metadata record carries.
-        final album = metadata?.album?.trim();
-        final displayTitle = work.isMusic
-            ? (album != null && album.isNotEmpty ? album : work.title)
-            : (metadata?.title ?? work.title);
+        final catalogue = work.isMusic
+            ? metadata?.album?.trim()
+            : metadata?.title.trim();
+        final displayTitle = catalogue != null && catalogue.isNotEmpty
+            ? catalogue
+            : work.title;
         return InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
