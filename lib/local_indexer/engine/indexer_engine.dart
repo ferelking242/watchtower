@@ -530,11 +530,13 @@ class IndexerEngine {
       final next = start + probeBatch;
       final end = next < candidates.length ? next : candidates.length;
       final slice = candidates.sublist(start, end);
+      // Each future resolves to "this row must be removed": a stale platform
+      // row always goes, a real file only when the stat says it is gone.
       final results = await Future.wait([
         for (final item in slice)
           item.filePath.startsWith('content://')
               ? Future<bool>.value(true)
-              : File(item.filePath).exists(),
+              : File(item.filePath).exists().then((exists) => !exists),
       ]);
       for (var i = 0; i < slice.length; i++) {
         if (results[i]) missing.add(slice[i]);
