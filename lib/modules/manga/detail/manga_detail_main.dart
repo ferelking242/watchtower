@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/main.dart';
+import 'package:watchtower/services/missing_extension_prompt.dart';
 import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/source.dart';
@@ -93,6 +94,16 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
   }
 
   bool _isLoading = true;
+  bool _missingSourcePromptShown = false;
+
+  void _promptMissingSource(Manga manga) {
+    if (_missingSourcePromptShown) return;
+    _missingSourcePromptShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      promptMissingExtension(context: context, ref: ref, manga: manga);
+    });
+  }
 
   /// Source row resolved for this page's item type cross-check.
   ///
@@ -164,6 +175,11 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
                   source != null &&
                   (source.isActive ?? false) &&
                   (source.isAdded ?? false);
+              if (!sourceExist &&
+                  !_isLoading &&
+                  snapshot.connectionState != ConnectionState.waiting) {
+                _promptMissingSource(manga);
+              }
 
               // For local archives (source='archive' or 'local'), trust the
               // stored itemType directly — never look up in sources table,
@@ -171,7 +187,7 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
               final isLocalArchive = manga.isLocalArchive ?? false;
               final ItemType effectiveType;
               if (isLocalArchive) {
-                effectiveType = manga.itemType ?? ItemType.manga;
+                effectiveType = manga.itemType;
               } else {
                 // Cross-check the source's declared itemType (prevents manga-type
                 // extensions from opening in WatchDetailView due to a stale DB entry).

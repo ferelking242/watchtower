@@ -26,6 +26,7 @@ import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/services/video_cover_extractor.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/intelligent_search.dart';
+import 'package:watchtower/utils/utils.dart';
 
 typedef MaintenanceProgress = void Function(int done, int total);
 
@@ -626,6 +627,7 @@ class CoverRefreshResult {
 Future<CoverRefreshResult> refreshLibraryCovers({
   MaintenanceProgress? onProgress,
   ItemType? itemType,
+  WidgetRef? ref,
 }) async {
   final mangas = itemType == null
       ? await isar.mangas.where().findAll()
@@ -672,10 +674,37 @@ Future<CoverRefreshResult> refreshLibraryCovers({
     } else {
       var poster = '';
       if ((manga.imageUrl ?? '').trim().isEmpty) {
-        poster = await _posterFromDownloads(manga.id!);
-        if (poster.isNotEmpty) {
-          manga.imageUrl = poster;
-          restored++;
+        // A Mihon backup does not always carry a thumbnail. Ask the extension
+        // for the detail page once instead of leaving the card blank forever.
+        if (ref != null && (manga.link ?? '').isNotEmpty) {
+          final source = getSource(
+            manga.lang ?? '',
+            manga.source ?? '',
+            manga.sourceId,
+            installedOnly: true,
+          );
+          if (source != null) {
+            try {
+              final detail = await ref.read(
+                getDetailProvider(url: manga.link!, source: source).future,
+              );
+              final remoteCover = (detail.imageUrl ?? '').trim();
+              if (remoteCover.isNotEmpty) {
+                poster = remoteCover.startsWith('http')
+                    ? remoteCover
+                    : '${source.baseUrl ?? ''}/${remoteCover.getUrlWithoutDomain}';
+                manga.imageUrl = poster;
+                restored++;
+              }
+            } catch (_) {}
+          }
+        }
+        if (poster.isEmpty) {
+          poster = await _posterFromDownloads(manga.id!);
+          if (poster.isNotEmpty) {
+            manga.imageUrl = poster;
+            restored++;
+          }
         }
       }
       // Only fill from a download row when the entry had no cover at all;

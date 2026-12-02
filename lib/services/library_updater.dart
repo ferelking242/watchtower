@@ -3,13 +3,12 @@ import 'dart:math' show min;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/material.dart';
-import 'package:watchtower/eval/model/m_bridge.dart';
 import 'package:watchtower/modules/manga/detail/providers/update_manga_detail_providers.dart';
-import 'package:watchtower/modules/more/settings/appearance/providers/theme_mode_state_provider.dart';
-import 'package:watchtower/providers/l10n_providers.dart';
-import 'package:watchtower/utils/extensions/build_context_extensions.dart';
-import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/models/manga.dart';
+import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/services/update_notification_service.dart';
+import 'package:watchtower/utils/log/logger.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Library updater — source-parallel, per-source sequential
@@ -84,33 +83,28 @@ Future<void> runLibraryUpdate({
     return;
   }
 
-  final isDark = ref(themeModeStateProvider);
+  final l10n =
+      context?.l10n ??
+      lookupAppLocalizations(WidgetsBinding.instance.platformDispatcher.locale);
+  final notifications = WatchtowerNotificationService.instance;
+  final total = mangaList.length;
 
-  // ── Show initial toast ──────────────────────────────────────────────────────
-  void showProgress(int done, int failed, int total) {
+  Future<void> showProgress(int done, int failed) async {
     onProgress?.call(done, failed, total);
-    if (context == null || !context.mounted) return;
-    botToast(
-      context.l10n.updating_library(done, failed, total),
-      fontSize: 13,
-      second: 15,
-      alignY: !context.isTablet ? 0.85 : 1,
-      animationDuration: 0,
-      dismissDirections: [DismissDirection.none],
-      onlyOne: false,
-      themeDark: isDark,
+    await notifications.showLibraryUpdateProgress(
+      title: l10n.update_library,
+      body: l10n.updating_library(done, failed, total),
+      done: done,
+      total: total,
     );
   }
 
-  if (context != null && context.mounted) {
-    botToast(
-      context.l10n.updating_library(0, 0, mangaList.length),
-      fontSize: 13,
-      second: 30,
-      alignY: !context.isTablet ? 0.85 : 1,
-      themeDark: isDark,
-    );
-  }
+  await notifications.showLibraryUpdateProgress(
+    title: l10n.update_library,
+    body: l10n.updating_library(0, 0, total),
+    done: 0,
+    total: total,
+  );
 
   // ── Group by source ─────────────────────────────────────────────────────────
   // Key = "${source}_${lang}" so entries on different sources are independent.
@@ -121,7 +115,6 @@ Future<void> runLibraryUpdate({
   }
 
   final sourceGroups = bySource.values.toList();
-  final total = mangaList.length;
 
   // Shared mutable counters — safe because Dart event loop is single-threaded.
   var done = 0;
@@ -152,23 +145,23 @@ Future<void> runLibraryUpdate({
         failedNames.add(manga.name ?? 'Unknown $typeLabel');
       }
       done++;
-      showProgress(done, failed, total);
+      await showProgress(done, failed);
     }
   });
 
-  // ── Final toast ─────────────────────────────────────────────────────────────
-  if (context != null) await Future.delayed(const Duration(seconds: 1));
-  if (context != null && context.mounted && failedNames.isNotEmpty) {
-    final plural = failed == 1 ? typeLabel : '${typeLabel}s';
-    final list = failedNames.map((m) => '• $m').join('\n');
-    botToast(
-      'Failed to update $failed $plural:\n$list',
-      fontSize: 13,
-      second: 12,
-      alignY: !context.isTablet ? 0.85 : 1,
-      themeDark: isDark,
-    );
-  }
+  // ── Final notification ──────────────────────────────────────────────────────
+  // Keep the same card as the progress bar: it flips from ongoing to a summary
+  // instead of adding a second notification the user has to dismiss.
+  final failedSuffix = failedNames.isEmpty
+      ? ''
+      : '\n${failedNames.take(8).map((name) => '• $name').join('\n')}';
+  await notifications.showLibraryUpdateProgress(
+    title: l10n.update_library,
+    body: '${l10n.updating_library(total, failed, total)}$failedSuffix',
+    done: total,
+    total: total,
+    finished: true,
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

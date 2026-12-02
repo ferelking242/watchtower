@@ -241,6 +241,66 @@ class RestoreJob {
     return missing;
   }
 
+  /// Looks up one extension by name in the configured repositories.
+  ///
+  /// Used when an imported entry is opened without its extension: unlike
+  /// [findMissingExtensions], this does not filter against installed sources,
+  /// because a source row can exist as an inactive catalogue entry and still
+  /// be unusable.
+  Future<RestoreMissingExtension?> findCatalogueExtension(String name) async {
+    final key = normalizeSourceName(name);
+    if (key.isEmpty) return null;
+    final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    for (final repo in repos) {
+      if (repo.hidden == true) continue;
+      try {
+        final sources = await loadRepoCatalogue(
+          repo: repo,
+          itemType: ItemType.manga,
+        );
+        for (final source in sources) {
+          if (normalizeSourceName(source.name ?? '') != key) continue;
+          return RestoreMissingExtension(
+            name: source.name ?? name,
+            lang: source.lang ?? '',
+            catalogueId: source.id,
+            repoName: repo.name,
+          );
+        }
+      } catch (error) {
+        AppLogger.log(
+          'Could not search catalogue ${repo.name ?? repo.jsonUrl}: $error',
+          logLevel: LogLevel.warning,
+          tag: LogTag.repo,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// Installs a single catalogue extension, then repairs the restored links.
+  Future<bool> installCatalogueExtension(
+    RestoreMissingExtension extension,
+  ) async {
+    final id = extension.catalogueId;
+    if (id == null) return false;
+    final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    final repo = repos
+        .where((candidate) => candidate.name == extension.repoName)
+        .firstOrNull;
+    if (repo == null) return false;
+    await fetchSourcesList(
+      id: id,
+      refresh: false,
+      autoUpdateExtensions: false,
+      itemType: ItemType.manga,
+      repo: repo,
+    );
+    await _relinkRestoredMangas();
+    _ref.invalidate(extensionsRepoStateProvider(ItemType.manga));
+    return true;
+  }
+
   /// Installs every missing extension that a repository still publishes.
   Future<int> installMissing(List<RestoreMissingExtension> missing) async {
     final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));

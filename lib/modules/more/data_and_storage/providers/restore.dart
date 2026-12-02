@@ -21,6 +21,7 @@ import 'package:watchtower/models/source.dart';
 import 'package:watchtower/models/track.dart';
 import 'package:watchtower/models/track_preference.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/mihon_backup.dart';
+import 'package:watchtower/modules/more/data_and_storage/providers/restore_progress.dart';
 import 'package:watchtower/modules/more/settings/appearance/providers/blend_level_state_provider.dart';
 import 'package:watchtower/modules/more/settings/appearance/providers/flex_scheme_color_state_provider.dart';
 import 'package:watchtower/modules/more/settings/appearance/providers/pure_black_dark_mode_state_provider.dart';
@@ -722,10 +723,11 @@ Source? _resolveMihonSourceByPreferenceKey(String key) {
 
 Source? _resolveMihonSource(String name) {
   if (name.trim().isEmpty) return null;
+  final key = normalizeSourceName(name);
   final candidates = isar.sources
       .where()
       .findAllSync()
-      .where((s) => (s.name ?? '').toLowerCase() == name.toLowerCase())
+      .where((s) => normalizeSourceName(s.name ?? '') == key)
       .toList();
   if (candidates.isEmpty) return null;
   return candidates.firstWhere(

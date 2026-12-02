@@ -652,6 +652,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                       run: (onProgress) => refreshLibraryCovers(
                         onProgress: onProgress,
                         itemType: _currentType,
+                        ref: ref,
                       ),
                       message: (_) => l10n.cover_updated,
                     ),

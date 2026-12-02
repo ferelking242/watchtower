@@ -223,6 +223,7 @@ enum DownloadQueueNotificationAction { pause, resume, cancel }
 
 class WatchtowerNotificationService {
   DateTime? _lastProgressAt;
+  DateTime? _lastLibraryUpdateProgressAt;
 
   WatchtowerNotificationService._();
   static final WatchtowerNotificationService instance =
@@ -453,6 +454,18 @@ class WatchtowerNotificationService {
             importance: Importance.defaultImportance,
             playSound: false,
             enableVibration: false,
+          ),
+        );
+
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            _kLibraryUpdateChannelId,
+            _kLibraryUpdateChannelName,
+            description: 'Progression des mises à jour de la bibliothèque',
+            importance: Importance.low,
+            playSound: false,
+            enableVibration: false,
+            showBadge: false,
           ),
         );
 
@@ -1335,6 +1348,70 @@ class WatchtowerNotificationService {
     } catch (e) {
       AppLogger.log(
         'showUpdateAvailable failed: $e',
+        logLevel: LogLevel.warning,
+        tag: LogTag.network,
+      );
+    }
+  }
+
+  /// Ongoing progress for a library update, then its final summary.
+  ///
+  /// The update walks hundreds of entries; posting a toast per entry flooded
+  /// the log with `botToast(no overlay)` and gave no usable progress. This is
+  /// the same notification id for the whole run, so Android updates one card
+  /// with a determinate bar instead of stacking messages.
+  Future<void> showLibraryUpdateProgress({
+    required String title,
+    required String body,
+    required int done,
+    required int total,
+    bool finished = false,
+  }) async {
+    if (!_supported) return;
+    if (!_initialized) await init();
+    if (!_supported) return;
+    if (!finished) {
+      final now = DateTime.now();
+      if (_lastLibraryUpdateProgressAt != null &&
+          now.difference(_lastLibraryUpdateProgressAt!) <
+              const Duration(milliseconds: 500)) {
+        return;
+      }
+      _lastLibraryUpdateProgressAt = now;
+    }
+    try {
+      final hasTotal = total > 0;
+      final androidDetails = AndroidNotificationDetails(
+        _kLibraryUpdateChannelId,
+        _kLibraryUpdateChannelName,
+        channelDescription: 'Progression des mises à jour de la bibliothèque',
+        importance: Importance.low,
+        priority: Priority.low,
+        onlyAlertOnce: true,
+        showProgress: !finished,
+        indeterminate: !finished && !hasTotal,
+        maxProgress: hasTotal ? total : 100,
+        progress: hasTotal ? done.clamp(0, total) : 0,
+        ongoing: !finished,
+        autoCancel: finished,
+        playSound: false,
+        enableVibration: false,
+        styleInformation: finished ? BigTextStyleInformation(body) : null,
+      );
+      final iosDetails = DarwinNotificationDetails(
+        presentAlert: finished,
+        presentBadge: false,
+        presentSound: false,
+      );
+      await _plugin.show(
+        _kLibraryUpdateNotifId,
+        title,
+        body,
+        NotificationDetails(android: androidDetails, iOS: iosDetails),
+      );
+    } catch (e) {
+      AppLogger.log(
+        'showLibraryUpdateProgress failed: $e',
         logLevel: LogLevel.warning,
         tag: LogTag.network,
       );

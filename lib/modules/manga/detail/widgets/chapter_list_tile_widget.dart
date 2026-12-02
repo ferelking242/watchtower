@@ -16,6 +16,7 @@ import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
+import 'package:watchtower/services/missing_extension_prompt.dart';
 import 'package:watchtower/modules/plugin/nfile/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/manga/download/download_page_widget.dart';
 import 'package:photo_view/photo_view.dart';
@@ -121,6 +122,14 @@ class ChapterListTileWidget extends ConsumerWidget {
                 ? Colors.white.withValues(alpha: 0.3)
                 : Colors.white,
             onTap: () async {
+              if (!sourceExist && !(manga.isLocalArchive ?? false)) {
+                await promptMissingExtension(
+                  context: context,
+                  ref: ref,
+                  manga: manga,
+                );
+                return;
+              }
               if (chapter.mangaId == manga.id) {
                 chapter.manga.value = manga;
               }

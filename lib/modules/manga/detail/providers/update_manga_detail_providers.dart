@@ -85,9 +85,12 @@ Future<dynamic> updateMangaDetail(
     final imgUrl = getManga.imageUrl.trimmedOrDefault(manga.imageUrl);
     final now = DateTime.now().millisecondsSinceEpoch;
 
-    // Cover/synopsis are only rewritten when the user asked for it; the rest
-    // of the metadata is skipped entirely when auto-refresh is disabled.
-    if (checkNewCover) {
+    // Cover/synopsis are only rewritten when the user asked for it, but an
+    // entry with no cover at all (common after a Mihon import whose backup had
+    // no thumbnail) must still get one: waiting for a setting the user may
+    // never enable left the library full of blank cards.
+    final needsCover = (manga.imageUrl ?? '').trim().isEmpty;
+    if (checkNewCover || needsCover) {
       manga
         ..imageUrl = imgUrl == null
             ? null
