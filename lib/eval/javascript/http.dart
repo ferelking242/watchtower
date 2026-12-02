@@ -209,7 +209,28 @@ Future<String> _toHttpResponse(
     // JS `undefined` that arrived as the literal "undefined"). Rejecting those
     // with a FormatException failed the whole request for a cosmetic reason.
     final headerMap = _coerceHeaders(rawHeaders);
-    headers = headerMap?.toMapStringString;
+    if (headerMap != null) {
+      trace(
+        'headers',
+        details: headerMap.entries
+            .map((entry) => '${entry.key}:${entry.value.runtimeType}')
+            .join('; '),
+      );
+    }
+    // Extensions occasionally pass a list (for example a repeated header)
+    // where the HTTP client requires a single String. Coerce every value here
+    // so a malformed header cannot abort the whole request before it starts.
+    headers = headerMap == null
+        ? null
+        : <String, String>{
+            for (final entry in headerMap.entries)
+              entry.key.toString(): switch (entry.value) {
+                final String value => value,
+                final List<dynamic> values => values.join(', '),
+                final Object value => value.toString(),
+                null => '',
+              },
+          };
     trace(
       'start',
       details: 'method=$method browserFetchOnError=$browserFetchOnError',
