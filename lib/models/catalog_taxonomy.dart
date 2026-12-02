@@ -168,6 +168,7 @@ class CatalogTaxonomy {
     3: 'music',
     4: 'game',
     5: 'read', // plugin entries that ship reading sources
+    6: 'watch', // short drama / vertical video
     7: 'watch', // subtitle tracks accompany watchable media
   };
 
