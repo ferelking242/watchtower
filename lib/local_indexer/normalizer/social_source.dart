@@ -91,7 +91,7 @@ class SocialSource {
     if (_screenRecording.hasMatch(stem)) {
       for (final entry in _screenRecordingApps.entries) {
         if (RegExp(
-          '(?:^|[_\\-. ])${RegExp.escape(entry.key)}(?:$|[_\\-. ])',
+          '(?:^|[_\\-. ])${RegExp.escape(entry.key)}(?:\$|[_\\-. ])',
         ).hasMatch(stem)) {
           return entry.value;
         }
