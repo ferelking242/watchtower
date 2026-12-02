@@ -799,7 +799,7 @@ class _Header extends StatelessWidget {
                 enabled: !isScanning,
                 child: _menuRow(
                   Broken.refresh_left_square,
-                  l10n.smart_search_changes,
+                  l10n.refresh,
                 ),
               ),
               PopupMenuItem<int>(
