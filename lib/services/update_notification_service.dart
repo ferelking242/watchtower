@@ -212,6 +212,7 @@ const String _kActionQueueResume = 'action_queue_resume';
 const String _kActionQueueCancel = 'action_queue_cancel';
 const int _kQueueNotificationId = 880041;
 const int _kCatalogueNotificationId = 880042;
+const int _kBulkAnalysisNotificationId = 880043;
 const String _kQueueNotificationCategory = 'download_queue';
 
 enum MediaDownloadNotificationAction { pause, resume, cancel, retry }
@@ -2337,6 +2338,66 @@ class WatchtowerNotificationService {
     } catch (e) {
       AppLogger.log(
         'showDownloadQueueProgress failed: $e',
+        logLevel: LogLevel.warning,
+        tag: LogTag.network,
+      );
+    }
+  }
+
+  /// Ongoing card for the half of a bulk batch that is still being analysed
+  /// after the sheet closed.
+  ///
+  /// Confirming early leaves hundreds of entries to resolve in the background;
+  /// without a card the queue looks finished while it keeps growing. Its own id
+  /// keeps it independent from the queue card, which reports the downloads
+  /// themselves.
+  Future<void> showBulkAnalysisProgress({
+    required int analysed,
+    required int queued,
+    required int total,
+    int failed = 0,
+    required bool finished,
+  }) async {
+    if (!_supported) return;
+    if (!_initialized) await init();
+    try {
+      if (finished) {
+        await _plugin.cancel(_kBulkAnalysisNotificationId);
+        return;
+      }
+      final androidDetails = AndroidNotificationDetails(
+        _kDownloadChannelId,
+        _kDownloadChannelName,
+        channelDescription: 'Progression de chaque téléchargement Watchtower',
+        importance: Importance.low,
+        priority: Priority.low,
+        onlyAlertOnce: true,
+        showProgress: total > 0,
+        maxProgress: total > 0 ? total : 0,
+        progress: total > 0 ? analysed.clamp(0, total) : 0,
+        indeterminate: total <= 0,
+        ongoing: true,
+        autoCancel: false,
+        playSound: false,
+        enableVibration: false,
+      );
+      final iosDetails = DarwinNotificationDetails(
+        threadIdentifier: _kQueueNotificationCategory,
+        presentAlert: false,
+        presentBadge: false,
+        presentSound: false,
+      );
+      await _plugin.show(
+        _kBulkAnalysisNotificationId,
+        'Rafale · analyse en cours',
+        '${total > 0 ? '$analysed/$total' : '$analysed'} entrées analysées · '
+            '$queued en file${failed > 0 ? ' · $failed en échec' : ''}',
+        NotificationDetails(android: androidDetails, iOS: iosDetails),
+        payload: jsonEncode(const <String, dynamic>{'type': 'bulk_analysis'}),
+      );
+    } catch (e) {
+      AppLogger.log(
+        'showBulkAnalysisProgress failed: $e',
         logLevel: LogLevel.warning,
         tag: LogTag.network,
       );

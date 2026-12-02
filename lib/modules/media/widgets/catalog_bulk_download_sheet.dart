@@ -14,11 +14,15 @@ import 'package:watchtower/modules/manga/download/providers/download_provider.da
     show QualityFallback;
 import 'package:watchtower/modules/media/extension_image_headers.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/modules/media/bulk_cover.dart';
+import 'package:watchtower/modules/media/bulk_download_plan.dart';
+import 'package:watchtower/modules/media/bulk_download_tail.dart';
+
+export 'package:watchtower/modules/media/bulk_download_plan.dart';
 import 'package:watchtower/modules/media/widgets/bulk_download_formats.dart';
 import 'package:watchtower/modules/media/widgets/catalog_bulk_filter_menu.dart';
 import 'package:watchtower/modules/media/widgets/download_unit.dart';
 import 'package:watchtower/modules/more/download_queue/moviebox_card_widgets.dart';
-import 'package:watchtower/modules/watch/home/extension_collection_route.dart';
 import 'package:watchtower/services/get_detail.dart';
 import 'package:watchtower/services/get_video_list.dart';
 import 'package:watchtower/services/isolate_service.dart';
@@ -27,167 +31,12 @@ import 'package:watchtower/models/video.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/concurrency.dart';
-import 'package:watchtower/utils/cover_url.dart';
-
-/// One catalogue entry resolved for the batch: its detail, the episodes kept
-/// and the quality/language to download them in.
-class BulkDownloadItem {
-  BulkDownloadItem({
-    required this.item,
-    required this.detail,
-    required this.chapters,
-    this.quality,
-    this.language,
-    this.estimatedBytesPerVideo,
-    this.fallback = QualityFallback.exact,
-  });
-
-  final MManga item;
-  final MManga detail;
-  final List<MChapter> chapters;
-  final String? quality;
-  final String? language;
-  final int? estimatedBytesPerVideo;
-
-  /// Strategy used by the engine when [quality] is absent from the episode's
-  /// real video list (supérieure / inférieure / exacte).
-  final QualityFallback fallback;
-}
-
-/// Everything the batch needs to start, once the user confirmed the sheet.
-class BulkDownloadPlan {
-  const BulkDownloadPlan({required this.items});
-
-  final List<BulkDownloadItem> items;
-
-  int get totalVideos =>
-      items.fold(0, (sum, item) => sum + item.chapters.length);
-
-  int get totalEstimatedBytes => items.fold(
-    0,
-    (sum, item) =>
-        sum + (item.estimatedBytesPerVideo ?? 0) * item.chapters.length,
-  );
-
-  int get unestimatedVideos => items.fold(
-    0,
-    (sum, item) =>
-        sum + (item.estimatedBytesPerVideo == null ? item.chapters.length : 0),
-  );
-
-  /// Exact total of the videos whose stream could be weighed. Never an
-  /// estimate: videos whose stream could not be measured are counted as
-  /// "unknown" instead of being folded into a made-up number.
-  String get estimatedSizeSummary {
-    final label = formatVideoBytes(totalEstimatedBytes);
-    if (label == null) return 'Poids indisponible';
-    if (unestimatedVideos > 0) return '$label connus · $unestimatedVideos inconnus';
-    return '$label au total';
-  }
-}
 
 const LinearGradient _kSheetGradient = LinearGradient(
   begin: Alignment.centerLeft,
   end: Alignment.centerRight,
   colors: [Color(0xFF1EA7EF), Color(0xFF36E07D)],
 );
-
-/// Fetches one more catalogue page for a bulk download.
-///
-/// The sheet opens first and calls this while it is already on screen, so the
-/// box never waits for the drain: paginating a whole extension listing (up to
-/// 250 pages, ~1s each) used to delay the sheet by several minutes. Returns the
-/// entries known so far and whether the catalogue has more pages.
-typedef CataloguePageLoader =
-    Future<({List<MManga> items, bool hasMore})> Function();
-
-/// Pages a [CatalogueDrain] fetches at once. A source runtime is serial *inside*
-/// an isolate, so a lane only buys time when it is pinned to another worker
-/// ([GetIsolateService.runOnWorkerSlot]); [kCatalogueDrainLanes] keeps the
-/// concurrency polite for the site.
-const int kCatalogueDrainLanes = 4;
-
-/// Parallel lanes available to a drain: one per healthy extension worker,
-/// capped. Web and single-worker devices fall back to fetching page by page.
-int catalogueDrainLanes() {
-  if (kIsWeb) return 1;
-  final workers = getIsolateService.workerCount;
-  if (workers <= 1) return 1;
-  return workers > kCatalogueDrainLanes ? kCatalogueDrainLanes : workers;
-}
-
-/// Entries a bulk download can actually queue: a collection row (studio,
-/// person…) opens a sub-list instead of a video, and an entry without a link
-/// cannot be resolved.
-bool isBulkDownloadTarget(MManga item) =>
-    item.link?.trim().isNotEmpty == true &&
-    ExtensionCollectionRoute.fromItem(item) == null;
-
-/// Pulls the remaining catalogue pages one by one for a bulk download.
-///
-/// The download sheet is already open when this runs, so the drain never gates
-/// the box: every page is merged into [items] and handed to [onPage], which
-/// appends the matching rows. A page that adds nothing is not proof of the end
-/// (listings repeat a card across a page boundary), so it only stops after
-/// [maxStalls] consecutive empty pages.
-class CatalogueDrain {
-  CatalogueDrain({
-    required this.loadMore,
-    this.onPage,
-    this.limit,
-    this.maxStalls = 3,
-  });
-
-  final CataloguePageLoader loadMore;
-  final void Function(List<MManga> fresh, int pages)? onPage;
-
-  /// Row cap for the "Télécharger N" entries; null means every entry.
-  final int? limit;
-  final int maxStalls;
-
-  /// Downloadable entries collected so far, deduplicated by link.
-  final List<MManga> items = [];
-
-  /// Pages fetched so far, including the ones that added nothing.
-  int pages = 0;
-
-  bool _stopped = false;
-
-  bool get stopped => _stopped;
-
-  void stop() => _stopped = true;
-
-  Future<void> run() async {
-    final cap = limit;
-    var stalls = 0;
-    while (!_stopped) {
-      if (cap != null && items.length >= cap) return;
-      final before = items.length;
-      final page = await loadMore();
-      if (_stopped) return;
-      pages++;
-      final fresh = _merge(page.items, cap);
-      if (fresh.isNotEmpty) onPage?.call(fresh, pages);
-      if (!page.hasMore) return;
-      stalls = items.length == before ? stalls + 1 : 0;
-      if (stalls >= maxStalls) return;
-    }
-  }
-
-  List<MManga> _merge(List<MManga> batch, int? cap) {
-    final known = {for (final item in items) item.link ?? item.name ?? ''};
-    final fresh = <MManga>[];
-    for (final item in batch) {
-      if (!isBulkDownloadTarget(item)) continue;
-      if (!known.add(item.link ?? item.name ?? '')) continue;
-      if (cap != null && items.length + fresh.length >= cap) break;
-      fresh.add(item);
-    }
-    items.addAll(fresh);
-    return fresh;
-  }
-}
-
 /// Opens the batch configuration sheet: one row per catalogue video with its
 /// own quality box, plus a header that applies a single quality/language to the
 /// whole batch. Returns null when the user backs out.
@@ -203,6 +52,14 @@ Future<BulkDownloadPlan?> showCatalogBulkDownloadSheet({
   int? limit,
   CataloguePageLoader? loadMore,
 }) {
+  // The sheet is built in the navigator overlay, outside the screen that
+  // installed [ExtensionImageHeaders], so the scope is invisible from there.
+  // Reading it here — from the caller's context, before the modal opens — is
+  // what gives the rows the extension's Referer/User-Agent; without it a
+  // hotlink-protected CDN (most manga ones) answers nothing and every cover
+  // stays a placeholder.
+  final headers = ExtensionImageHeaders.of(context);
+  final sourceId = ExtensionImageHeaders.sourceIdOf(context);
   return showModalBottomSheet<BulkDownloadPlan>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -214,6 +71,8 @@ Future<BulkDownloadPlan?> showCatalogBulkDownloadSheet({
       items: items,
       limit: limit,
       loadMore: loadMore,
+      imageHeaders: headers,
+      imageSourceId: sourceId,
     ),
   );
 }
@@ -262,6 +121,12 @@ class _ResolvedVideo {
   /// Whether the row's episode list is unfolded (drives the chevron).
   bool expanded = false;
 
+  /// Episodes rendered at once. A 300-chapter manga would otherwise build 300
+  /// tiles inside a list that is already scrollable.
+  int chapterLimit = 60;
+
+  bool get hasHiddenChapters => chapters.length > chapterLimit;
+
   /// Episode indices currently shown, i.e. those of [seasons]-matching
   /// [season] when one is picked.
   List<int> get visibleIndices {
@@ -303,11 +168,19 @@ class _CatalogBulkDownloadSheet extends StatefulWidget {
     required this.items,
     this.limit,
     this.loadMore,
+    this.imageHeaders,
+    this.imageSourceId,
   });
 
   final WidgetRef ref;
   final Source source;
   final List<MManga> items;
+
+  /// Extension headers of the screen that opened the box. The modal lives in
+  /// the navigator overlay, where the [ExtensionImageHeaders] scope installed
+  /// by that screen is out of reach.
+  final Map<String, String>? imageHeaders;
+  final int? imageSourceId;
 
   /// Row cap for the "Télécharger N" entries; null means every entry.
   final int? limit;
@@ -326,6 +199,18 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   QualityFallback _bulkFallback = QualityFallback.higher;
   String? _bulkLanguage;
   String? _bulkSeason;
+
+  /// Set when the batch was confirmed with work still running: the drain then
+  /// belongs to the background runner and must survive this State.
+  bool _handedOff = false;
+
+  /// One resolution pass at a time: the drain calls [_resolveAll] again after
+  /// every page, and the refresh action calls it too.
+  bool _resolving = false;
+
+  /// Height of the box, as a fraction of the screen. The grabber and the
+  /// three-dots menu move it between the normal and the full-screen height.
+  double _heightFactor = 0.86;
 
   /// Search text and narrowing rules of the visible rows.
   final TextEditingController _searchCtl = TextEditingController();
@@ -408,15 +293,17 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
 
   @override
   void dispose() {
-    _drain?.stop();
+    if (!_handedOff) {
+      _drain?.stop();
+      unawaited(
+        WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
+          items: _rows.length,
+          pages: _drainedPages,
+          finished: true,
+        ),
+      );
+    }
     _searchCtl.dispose();
-    unawaited(
-      WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
-        items: _rows.length,
-        pages: _drainedPages,
-        finished: true,
-      ),
-    );
     super.dispose();
   }
 
@@ -456,6 +343,16 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   }
 
   Future<void> _resolveAll() async {
+    if (_resolving) return;
+    _resolving = true;
+    try {
+      await _resolvePending();
+    } finally {
+      _resolving = false;
+    }
+  }
+
+  Future<void> _resolvePending() async {
     // Each extension runtime is non-reentrant. Pin independent catalogue
     // entries to separate isolates so their getDetail/getVideoList calls can
     // actually run in parallel instead of merely queuing on one runtime.
@@ -511,14 +408,20 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       // A failing page ends the drain: what is loaded stays downloadable.
     } finally {
       _draining = false;
+      if (_handedOff) {
+        // The runner owns the catalogue now: tell it there is nothing left to
+        // wait for once the rows it was given are resolved.
+        BulkDownloadTail.drainFinished(drain);
+      } else {
+        unawaited(
+          WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
+            items: _rows.length,
+            pages: _drainedPages,
+            finished: true,
+          ),
+        );
+      }
       if (mounted) setState(() {});
-      unawaited(
-        WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
-          items: _rows.length,
-          pages: _drainedPages,
-          finished: true,
-        ),
-      );
     }
   }
 
@@ -942,9 +845,8 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   }
 
   void _confirm() {
-    // Stop paginating: the plan only carries rows that are already resolved.
-    _drain?.stop();
     final items = <BulkDownloadItem>[];
+    final pending = <MManga>[];
     // Only the rows the user can see: with a search or a filter active, the
     // batch is what is on screen, not the whole catalogue.
     for (final row in _visibleRows) {
@@ -975,27 +877,139 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       );
       return;
     }
-    Navigator.of(context).pop(BulkDownloadPlan(items: items));
+    // Everything the user could not see yet — rows still resolving and pages
+    // the drain has not fetched — keeps going in the background: the batch the
+    // user asked for is the whole listing, not the part that fit in the first
+    // seconds of analysis.
+    for (final row in _visibleRows) {
+      if (!row.resolved || row.error != null) pending.add(row.item);
+    }
+    // With a search or a filter the batch is what is on screen: handing the
+    // drain over would queue the pages the user just filtered out.
+    final drain = _draining && !_filter.hasFilters ? _drain : null;
+    final tail = drain == null && pending.isEmpty
+        ? null
+        : BulkTailRequest(
+            pending: pending,
+            drain: drain,
+            quality: _bulkQuality,
+            language: _bulkLanguage,
+            fallback: _bulkFallback,
+          );
+    if (tail != null) {
+      // Ownership moves to the runner: keep the drain alive and route every
+      // further page into the request instead of this (soon dead) State.
+      _handedOff = true;
+      // The catalogue card is replaced by the runner's own card.
+      unawaited(
+        WatchtowerNotificationService.instance.showCatalogueLoadingProgress(
+          items: _rows.length,
+          pages: _drainedPages,
+          finished: true,
+        ),
+      );
+      drain?.onPage = (fresh, pages) {
+        tail.pending.addAll(fresh);
+        BulkDownloadTail.wake();
+      };
+    }
+    Navigator.of(context).pop(BulkDownloadPlan(items: items, tail: tail));
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final height = MediaQuery.of(context).size.height * 0.86;
-    return Container(
-      height: height,
+    final screen = MediaQuery.of(context).size.height;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      height: screen * _heightFactor,
       decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      child: Column(
-        children: [
-          _header(cs),
-          Expanded(child: _list(cs)),
-          _footer(cs),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        // A tinted gradient instead of the raw surface colour: on a dark theme
+        // `surface` is almost black, and the box read as a hole in the screen.
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.alphaBlend(
+              cs.primary.withValues(alpha: 0.13),
+              cs.surfaceContainerHigh,
+            ),
+            Color.alphaBlend(
+              cs.primary.withValues(alpha: 0.03),
+              cs.surfaceContainerLow,
+            ),
+          ],
+        ),
+        border: Border(
+          top: BorderSide(color: cs.primary.withValues(alpha: 0.38), width: 1.2),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.32),
+            blurRadius: 30,
+            offset: const Offset(0, -8),
+          ),
         ],
       ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        child: Column(
+          children: [
+            _grabber(cs),
+            _header(cs),
+            Expanded(child: _list(cs)),
+            _footer(cs),
+          ],
+        ),
+      ),
     );
+  }
+
+  /// Grab bar. Dragging it resizes the box between its normal height and the
+  /// full-screen one; dragging it well down closes it. Tapping it flips
+  /// between the two heights, which is what most people will do.
+  Widget _grabber(ColorScheme cs) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleFullscreen,
+      onVerticalDragUpdate: (details) {
+        final screen = MediaQuery.of(context).size.height;
+        setState(() {
+          _heightFactor = (_heightFactor - details.delta.dy / screen).clamp(
+            0.55,
+            0.99,
+          );
+        });
+      },
+      onVerticalDragEnd: (_) {
+        if (_heightFactor < 0.68) {
+          Navigator.of(context).maybePop();
+          return;
+        }
+        setState(() => _heightFactor = _heightFactor > 0.92 ? 0.99 : 0.86);
+      },
+      child: SizedBox(
+        height: 26,
+        child: Center(
+          child: Container(
+            width: 46,
+            height: 5,
+            decoration: BoxDecoration(
+              color: cs.onSurface.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool get _fullscreen => _heightFactor > 0.92;
+
+  void _toggleFullscreen() {
+    setState(() => _heightFactor = _fullscreen ? 0.86 : 0.99);
   }
 
   Widget _titleBlock(ColorScheme cs) {
@@ -1055,7 +1069,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
           isLabelVisible: _filter.activeCount > 0,
           label: Text('${_filter.activeCount}'),
           child: Icon(
-            Broken.slider_horizontal,
+            Broken.filter,
             size: 19,
             color: _filter.hasFilters
                 ? cs.primary
@@ -1074,41 +1088,25 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
   }
 
   Widget _kebab(ColorScheme cs) {
+    final failed = _rows.where((row) => row.error != null).length;
     return AdaptiveOverlayMenu<int>(
       icon: Icon(Broken.more_2, color: cs.onSurfaceVariant),
-      menuWidth: 240,
+      menuWidth: 250,
       itemBuilder: (context) => [
-        PopupMenuItem<int>(
-          value: 0,
-          child: Row(
-            children: [
-              const Icon(Broken.tick_circle, size: 18),
-              const SizedBox(width: 10),
-              Text(context.l10n.select_all),
-            ],
-          ),
+        _menuItem(0, Broken.tick_circle, context.l10n.select_all),
+        _menuItem(1, Broken.close_circle, context.l10n.media_deselect_all),
+        _menuItem(
+          2,
+          Broken.refresh,
+          failed > 0 ? 'Réessayer les $failed en échec' : 'Rafraîchir les formats',
         ),
-        PopupMenuItem<int>(
-          value: 1,
-          child: Row(
-            children: [
-              const Icon(Broken.close_circle, size: 18),
-              const SizedBox(width: 10),
-              Text(context.l10n.media_deselect_all),
-            ],
-          ),
+        _menuItem(
+          3,
+          _fullscreen ? Broken.maximize_2 : Broken.maximize,
+          _fullscreen ? 'Réduire' : 'Plein écran',
         ),
         if (_filter.hasFilters)
-          PopupMenuItem<int>(
-            value: 2,
-            child: Row(
-              children: [
-                const Icon(Broken.refresh, size: 18),
-                const SizedBox(width: 10),
-                const Text('Réinitialiser les filtres'),
-              ],
-            ),
-          ),
+          _menuItem(4, Broken.filter, 'Réinitialiser les filtres'),
       ],
       onSelected: (value) {
         switch (value) {
@@ -1117,10 +1115,44 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
           case 1:
             _clearSelection();
           case 2:
+            _refreshFormats(onlyFailed: failed > 0);
+          case 3:
+            _toggleFullscreen();
+          case 4:
             setState(() => _filter = _filter.withoutFilters());
         }
       },
     );
+  }
+
+  PopupMenuItem<int> _menuItem(int value, IconData icon, String label) =>
+      PopupMenuItem<int>(
+        value: value,
+        child: Row(
+          children: [
+            Icon(icon, size: 18),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+      );
+
+  /// Re-asks the extension for the formats of the rows that failed (or of
+  /// every row, when nothing failed). Useful after a rate limit or a timeout:
+  /// the row stays in the batch instead of having to be re-added.
+  void _refreshFormats({required bool onlyFailed}) {
+    final targets = onlyFailed
+        ? [for (final row in _rows) if (row.error != null) row]
+        : [..._rows];
+    if (targets.isEmpty) return;
+    setState(() {
+      for (final row in targets) {
+        row.error = null;
+        row.resolved = false;
+        row.formatsLoading = true;
+      }
+    });
+    unawaited(_resolveAll());
   }
 
   Widget _header(ColorScheme cs) {
@@ -1131,6 +1163,20 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
         children: [
           Row(
             children: [
+              // The box's own mark, at the same size the rest of the app uses
+              // for the Watchtower logo.
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.asset(
+                    'assets/app_icons/icon.png',
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
               // Search opens with the same fade-and-slide the library uses, so
               // the two surfaces answer the icon the same way.
               Expanded(
@@ -1201,6 +1247,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
               children: [
                 Expanded(
                   child: _BulkDropdown<String?>(
+                    icon: Broken.medal,
                     label: context.l10n.media_quality_all,
                     value: _bulkQuality,
                     items: [
@@ -1217,6 +1264,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _BulkDropdown<QualityFallback>(
+                    icon: Broken.arrow_swap_horizontal,
                     label: context.l10n.media_if_missing,
                     value: _bulkFallback,
                     items: [
@@ -1243,6 +1291,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
               children: [
                 Expanded(
                   child: _BulkDropdown<String?>(
+                    icon: Broken.global,
                     label: context.l10n.media_language_all,
                     value: _bulkLanguage,
                     items: [
@@ -1259,6 +1308,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: _BulkDropdown<String?>(
+                    icon: Broken.calendar,
                     label: 'Saison (toutes)',
                     value: _bulkSeason,
                     items: [
@@ -1383,9 +1433,9 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     });
   }
 
-  /// Swipe on a row: right drops the entry from this batch, left selects every
-  /// episode of the entry (or clears them when all were selected). Both act
-  /// without opening the card, which is what makes a long batch editable.
+  /// Swipe on a row: right drops the entry from this batch, left keeps that
+  /// entry alone (every other row is unselected). Both act without opening the
+  /// card, which is what makes a long batch editable.
   Widget _swipeableRowCard(_ResolvedVideo row, ColorScheme cs) {
     return Dismissible(
       key: ObjectKey(row),
@@ -1403,20 +1453,20 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
           setState(() => _rows.remove(row));
           return true;
         }
-        _toggleRowSelection(row);
+        _soloRow(row);
         return false;
       },
       child: _rowCard(row, cs),
     );
   }
 
-  void _toggleRowSelection(_ResolvedVideo row) {
+  /// Keeps [row] alone in the batch: the batch is about to be sent, and
+  /// "only this one" is the question a long list actually asks. Toggling every
+  /// episode of a row was useless — the rows are selected when they arrive.
+  void _soloRow(_ResolvedVideo row) {
     setState(() {
-      final visible = row.visibleIndices;
-      if (visible.every(row.selected.contains)) {
-        row.selected.removeAll(visible);
-      } else {
-        row.selected.addAll(visible);
+      for (final other in _rows) {
+        other.selected = other == row ? {...row.visibleIndices} : {};
       }
     });
   }
@@ -1426,10 +1476,8 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     final color = remove ? mbRed : _kSheetGradient.colors.first;
     final label = remove
         ? l10n.media_remove_from_list
-        : l10n.media_check_all;
-    final icon = remove
-        ? Icons.delete_outline_rounded
-        : Icons.checklist_rounded;
+        : 'Seulement celle-ci';
+    final icon = remove ? Broken.trash : Broken.star;
     final children = [
       Icon(icon, color: color, size: 20),
       const SizedBox(width: 8),
@@ -1476,10 +1524,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
           tilePadding: const EdgeInsets.fromLTRB(10, 2, 14, 2),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           onExpansionChanged: (value) => setState(() => row.expanded = value),
-          leading: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: _cover(row.item),
-          ),
+          leading: _cover(row),
           title: Text(
             row.item.name?.trim().isNotEmpty == true
                 ? row.item.name!.trim()
@@ -1576,60 +1621,22 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
                 ),
                 const SizedBox(height: 6),
               ],
-              Row(
-                children: [
-                  Text(
-                    _capitalize(
-                      queuedUnitLabel(
-                        context.l10n,
-                        widget.source.itemType,
-                        row.chapters.length,
-                      ),
+              _chapterToolbar(row, cs),
+              for (final i in row.visibleIndices.take(row.chapterLimit))
+                _chapterRow(row, i, cs),
+              if (row.hasHiddenChapters)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(
+                      () => row.chapterLimit = row.chapters.length,
                     ),
-                    style: TextStyle(
-                      color: cs.onSurface,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      final visible = row.visibleIndices;
-                      if (visible.every(row.selected.contains)) {
-                        row.selected.removeAll(visible);
-                      } else {
-                        row.selected.addAll(visible);
-                      }
-                    }),
-                    child: Text(
-                      row.visibleIndices.every(row.selected.contains)
-                          ? context.l10n.media_uncheck_all
-                          : context.l10n.media_check_all,
+                    icon: const Icon(Broken.arrow_down, size: 15),
+                    label: Text(
+                      'Voir les ${row.chapters.length - row.chapterLimit} '
+                      'autres',
                     ),
                   ),
-                ],
-              ),
-              for (final i in row.visibleIndices)
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: row.selected.contains(i),
-                  title: Text(
-                    row.chapters[i].name?.trim().isNotEmpty == true
-                        ? row.chapters[i].name!.trim()
-                        : context.l10n.media_episode_n(i + 1),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: cs.onSurface, fontSize: 12.5),
-                  ),
-                  onChanged: (v) => setState(() {
-                    if (v == true) {
-                      row.selected.add(i);
-                    } else {
-                      row.selected.remove(i);
-                    }
-                  }),
                 ),
             ],
           ],
@@ -1638,6 +1645,156 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       ),
     );
   }
+
+  /// Header of the unfolded episode list: how many are kept, plus the two
+  /// actions a long list asks for (all/none and the order).
+  Widget _chapterToolbar(_ResolvedVideo row, ColorScheme cs) {
+    final visible = row.visibleIndices;
+    final all = visible.every(row.selected.contains);
+    final unit = queuedUnitLabel(
+      context.l10n,
+      widget.source.itemType,
+      row.chapters.length,
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '${_capitalize(unit)} · '
+            '${row.selected.length}/${row.chapters.length}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: cs.onSurface,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        _toolbarButton(
+          cs,
+          icon: Broken.arrow_swap_horizontal,
+          tooltip: 'Inverser l’ordre',
+          onTap: () => _reverseChapters(row),
+        ),
+        _toolbarButton(
+          cs,
+          icon: all ? Broken.stop : Broken.tick_square,
+          tooltip: all ? context.l10n.media_uncheck_all : context.l10n.media_check_all,
+          onTap: () => setState(() {
+            if (all) {
+              row.selected.removeAll(visible);
+            } else {
+              row.selected.addAll(visible);
+            }
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _toolbarButton(
+    ColorScheme cs, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(6),
+          child: Icon(icon, size: 17, color: cs.primary),
+        ),
+      ),
+    );
+  }
+
+  /// One episode of the unfolded list. Tapping the whole line toggles it: a
+  /// 300-row list is read and tapped, not aimed at with a checkbox.
+  Widget _chapterRow(_ResolvedVideo row, int index, ColorScheme cs) {
+    final checked = row.selected.contains(index);
+    final chapter = row.chapters[index];
+    final name = chapter.name?.trim().isNotEmpty == true
+        ? chapter.name!.trim()
+        : context.l10n.media_episode_n(index + 1);
+    final meta = [
+      if (chapter.duration?.trim().isNotEmpty == true) chapter.duration!.trim(),
+      if (chapter.scanlator?.trim().isNotEmpty == true)
+        chapter.scanlator!.trim(),
+    ].join(' · ');
+    return Material(
+      color: checked ? cs.primary.withValues(alpha: 0.08) : Colors.transparent,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: () => setState(() {
+          if (checked) {
+            row.selected.remove(index);
+          } else {
+            row.selected.add(index);
+          }
+        }),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                checked ? Broken.tick_square : Broken.stop,
+                size: 17,
+                color: checked
+                    ? cs.primary
+                    : cs.onSurfaceVariant.withValues(alpha: 0.45),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: cs.onSurface,
+                    fontSize: 12.5,
+                    fontWeight: checked ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (meta.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  meta,
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 10.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Reverses the episode order, keeping the selection attached to the
+  /// episodes rather than to their position (manga lists often arrive
+  /// newest-first and are queued oldest-first).
+  void _reverseChapters(_ResolvedVideo row) {
+    setState(() {
+      final selectedUrls = <String>{
+        for (var i = 0; i < row.chapters.length; i++)
+          if (row.selected.contains(i)) _chapterKey(row.chapters[i], i),
+      };
+      row.chapters = row.chapters.reversed.toList();
+      row.seasons = _seasonsOf(row.chapters);
+      row.selected = {
+        for (var i = 0; i < row.chapters.length; i++)
+          if (selectedUrls.contains(_chapterKey(row.chapters[i], i))) i,
+      };
+    });
+  }
+
+  static String _chapterKey(MChapter chapter, int index) =>
+      (chapter.url ?? '').trim().isEmpty ? '#$index' : chapter.url!.trim();
 
   /// Row subtitle: episode count for a series, `1 vidéo` for a film, plus the
   /// size of the chosen quality (and a note when some resolutions are already
@@ -1678,24 +1835,34 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
     return parts.join(' · ');
   }
 
-  Widget _cover(MManga item) {
-    final url = normalizeCoverUrl(item.imageUrl);
-    if (url == null || url.isEmpty) {
-      return Container(
-        width: 44,
-        height: 60,
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        child: const Icon(Icons.movie_outlined, size: 18),
-      );
-    }
-    return cachedNetworkImage(
-      imageUrl: url,
+  Widget _cover(_ResolvedVideo row) {
+    final cs = Theme.of(context).colorScheme;
+    final placeholder = Container(
       width: 44,
       height: 60,
-      fit: BoxFit.cover,
-      headers: ExtensionImageHeaders.of(context),
-      sourceId: ExtensionImageHeaders.sourceIdOf(context),
-      errorWidget: const Icon(Icons.movie_outlined, size: 18),
+      decoration: BoxDecoration(
+        color: cs.surface.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Icon(
+        _isMangaLike ? Broken.book_1 : Broken.video_play,
+        size: 18,
+        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+      ),
+    );
+    final url = bulkCoverUrl(row.item, detail: row.detail);
+    if (url == null) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: cachedNetworkImage(
+        imageUrl: url,
+        width: 44,
+        height: 60,
+        fit: BoxFit.cover,
+        headers: widget.imageHeaders ?? ExtensionImageHeaders.of(context),
+        sourceId: widget.imageSourceId ?? ExtensionImageHeaders.sourceIdOf(context),
+        errorWidget: placeholder,
+      ),
     );
   }
 
@@ -1790,8 +1957,8 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
 
   Widget _footer(ColorScheme cs) {
     // The drain keeps appending rows for minutes, so the button follows what is
-    // ready instead of staying greyed out: confirming stops the drain and
-    // queues the rows already resolved.
+    // ready instead of staying greyed out: confirming queues the rows already
+    // resolved and hands the rest of the catalogue to the background runner.
     final enabled = _totalSelected > 0;
     return SafeArea(
       top: false,
@@ -1878,12 +2045,17 @@ class _BulkDropdown<T> extends StatelessWidget {
     required this.value,
     required this.items,
     required this.onChanged,
+    this.icon,
   });
 
   final String label;
   final T value;
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T> onChanged;
+
+  /// Marks what the box picks (quality, language, season…), so the four boxes
+  /// of the header are told apart at a glance instead of by label only.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -1901,20 +2073,31 @@ class _BulkDropdown<T> extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         Container(
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          height: 42,
+          padding: const EdgeInsets.only(left: 9, right: 8),
           decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(9),
+            color: cs.surface.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.5)),
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<T>(
-              isExpanded: true,
-              value: value,
-              items: items,
-              onChanged: (v) => onChanged(v as T),
-              style: TextStyle(color: cs.onSurface, fontSize: 12.5),
-            ),
+          child: Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 15, color: cs.primary),
+                const SizedBox(width: 7),
+              ],
+              Expanded(
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<T>(
+                    isExpanded: true,
+                    value: value,
+                    items: items,
+                    onChanged: (v) => onChanged(v as T),
+                    style: TextStyle(color: cs.onSurface, fontSize: 12.5),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

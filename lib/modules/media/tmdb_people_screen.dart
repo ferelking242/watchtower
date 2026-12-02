@@ -1083,7 +1083,7 @@ class _ExtensionPersonVideosState extends ConsumerState<_ExtensionPersonVideos> 
       trigger: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Icon(
-          Broken.slider_horizontal,
+          Broken.filter,
           size: 18,
           color: _filter.isDefault
               ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45)

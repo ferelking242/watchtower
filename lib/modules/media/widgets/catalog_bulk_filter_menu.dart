@@ -544,7 +544,7 @@ class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
         _row(
           context,
           label: 'Filtrer',
-          icon: Broken.slider_horizontal,
+          icon: Broken.filter,
           value: active == 0 ? null : '$active',
           chevron: true,
           onTap: () => setState(() => _level = _Level.filter),

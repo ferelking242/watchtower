@@ -124,7 +124,7 @@ class _LibraryAppBarState extends ConsumerState<LibraryAppBar> {
     Widget filterTrigger({double size = 22}) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Icon(
-            Broken.slider_horizontal,
+            Broken.filter,
             size: size,
             color: widget.isNotFiltering
                 ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45)

@@ -92,6 +92,38 @@ void main() {
       expect(batches, [1, 2]);
     });
 
+    test('marks itself finished once the catalogue ends', () async {
+      final drain = CatalogueDrain(
+        loadMore: _loader([
+          (items: [_video('https://x.test/1')], hasMore: false),
+        ]),
+      );
+
+      expect(drain.finished, isFalse);
+      await drain.run();
+      expect(drain.finished, isTrue);
+    });
+
+    test('routes later pages to a swapped onPage callback', () async {
+      // What the sheet does when the user confirms: the drain outlives the
+      // widget and its pages go to the background runner instead.
+      final handed = <String?>[];
+      final drain = CatalogueDrain(
+        loadMore: _loader([
+          (items: [_video('https://x.test/1')], hasMore: true),
+          (items: [_video('https://x.test/2')], hasMore: false),
+        ]),
+        onPage: (fresh, pages) => handed.add('sheet'),
+      );
+
+      drain.onPage = (fresh, pages) {
+        handed.addAll(fresh.map((item) => item.link));
+      };
+      await drain.run();
+
+      expect(handed, ['https://x.test/1', 'https://x.test/2']);
+    });
+
     test('ignores a card repeated across a page boundary', () async {
       final drain = CatalogueDrain(
         loadMore: _loader([
@@ -344,8 +376,118 @@ void main() {
       expect(find.text('Rafale'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.byIcon(Broken.search_normal_1), findsOneWidget);
-      expect(find.byIcon(Broken.slider_horizontal), findsOneWidget);
+      expect(find.byIcon(Broken.filter), findsOneWidget);
       expect(find.byIcon(Broken.more_2), findsOneWidget);
+    });
+
+    testWidgets('header shows the logo and each box its own icon', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final items = [MManga(name: 'Alpha', link: 'https://x.test/1')];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => showCatalogBulkDownloadSheet(
+                    context: context,
+                    ref: ref,
+                    source: Source(name: 'Test', itemType: ItemType.anime),
+                    items: items,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // The Watchtower mark sits at the left of the title.
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Image &&
+              widget.image is AssetImage &&
+              (widget.image as AssetImage).assetName ==
+                  'assets/app_icons/icon.png',
+        ),
+        findsOneWidget,
+      );
+
+      // Quality, fallback, language and season each carry an icon.
+      expect(find.byIcon(Broken.medal), findsOneWidget);
+      expect(find.byIcon(Broken.arrow_swap_horizontal), findsOneWidget);
+      expect(find.byIcon(Broken.global), findsOneWidget);
+      expect(find.byIcon(Broken.calendar), findsOneWidget);
+    });
+
+    testWidgets('three-dots menu offers refresh and full screen', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final items = [MManga(name: 'Alpha', link: 'https://x.test/1')];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) => TextButton(
+                  onPressed: () => showCatalogBulkDownloadSheet(
+                    context: context,
+                    ref: ref,
+                    source: Source(name: 'Test', itemType: ItemType.anime),
+                    items: items,
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final sheetHeight = tester.getSize(find.byType(BottomSheet)).height;
+      await tester.tap(find.byIcon(Broken.more_2));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Plein écran'), findsOneWidget);
+      expect(find.textContaining('Rafraîchir'), findsOneWidget);
+
+      await tester.tap(find.text('Plein écran'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // Full screen grows the box instead of leaving it at its usual height.
+      expect(
+        tester.getSize(find.byType(BottomSheet)).height,
+        greaterThan(sheetHeight),
+      );
     });
 
     testWidgets('search narrows the rows as the user types', (tester) async {

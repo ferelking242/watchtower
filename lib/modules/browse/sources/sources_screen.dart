@@ -115,7 +115,7 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
           trigger: Icon(
             // Same Library filter glyph; the primary colour marks an active
             // filter on this language group.
-            Broken.slider_horizontal,
+            Broken.filter,
             size: 18,
             color: active ? theme.colorScheme.primary : theme.hintColor,
           ),

@@ -261,7 +261,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   }
 
   /// Filter trigger, using the exact same component and icon as the Library
-  /// filter: an [AdaptiveOverlayMenuButton] whose `slider_horizontal` icon
+  /// filter: an [AdaptiveOverlayMenuButton] whose `filter` icon
   /// turns to the primary colour when any filter is active.
   Widget _buildFilterButton(BuildContext context, ColorScheme cs) {
     return AdaptiveOverlayMenuButton(
@@ -269,7 +269,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       trigger: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         child: Icon(
-          Broken.slider_horizontal,
+          Broken.filter,
           size: 18,
           color: _hasActiveFilters
               ? cs.primary
@@ -1401,7 +1401,7 @@ class _GlobalSearchFilterOverlay extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
                 children: [
-                  Icon(Broken.slider_horizontal, size: 16, color: cs.primary),
+                  Icon(Broken.filter, size: 16, color: cs.primary),
                   const SizedBox(width: 8),
                   Text(
                     l10n.browse_filters,
