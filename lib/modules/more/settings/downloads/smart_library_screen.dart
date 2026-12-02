@@ -819,7 +819,7 @@ class _Header extends StatelessWidget {
               ])
                 PopupMenuItem<int>(
                   value: value,
-                  enabled: !isExporting,
+                  enabled: !isExporting && !isScanning,
                   child: _menuRow(
                     Broken.document_text,
                     '${l10n.export_metadata} · ${format.label}',
@@ -827,7 +827,7 @@ class _Header extends StatelessWidget {
                 ),
               PopupMenuItem<int>(
                 value: 6,
-                enabled: !isExporting,
+                enabled: !isExporting && !isScanning,
                 child: _menuRow(
                   Broken.folder_open,
                   '${l10n.export_metadata} · ${l10n.home_tab_all}',
