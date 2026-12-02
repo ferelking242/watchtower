@@ -1473,6 +1473,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
                   ref.read(showNSFWStateProvider.notifier).set(true),
               onOpenSettings: _showMarketplaceSettings,
               onInstall: _install,
+              onUninstall: _uninstall,
               onSettings: _openSettings,
               onRefresh: () => _loadAll(bypassCache: true),
               languageSummary: _languageChipLabel,
@@ -5259,6 +5260,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
   final VoidCallback onEnableNsfw;
   final VoidCallback onOpenSettings;
   final Future<void> Function(_ExtEntry entry) onInstall;
+  final Future<void> Function(_ExtEntry entry) onUninstall;
   final ValueChanged<int> onSettings;
   final Future<void> Function() onRefresh;
 
@@ -5284,6 +5286,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
     required this.onEnableNsfw,
     required this.onOpenSettings,
     required this.onInstall,
+    required this.onUninstall,
     required this.onSettings,
     required this.onRefresh,
     required this.languageSummary,

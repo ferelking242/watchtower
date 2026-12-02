@@ -685,6 +685,29 @@ void _repairShortSourceTypes() {
   );
 }
 
+/// New installs used to be persisted without `isAdded`, so a freshly installed
+/// extension opened from the Marketplace but stayed invisible in Browse. Any
+/// row that already carries source code is an installed extension; repair the
+/// flag once so those installs do not need to be repeated.
+void _repairInstalledSourceFlags() {
+  final broken = <Source>[];
+  for (final source in isar.sources.where().findAllSync()) {
+    final code = source.sourceCode;
+    if (code == null || code.isEmpty) continue;
+    if (source.isAdded == true) continue;
+    source
+      ..isAdded = true
+      ..isActive = source.isActive ?? true;
+    broken.add(source);
+  }
+  if (broken.isEmpty) return;
+  isar.writeTxnSync(() => isar.sources.putAllSync(broken));
+  AppLogger.log(
+    'Repaired ${broken.length} installed source flag(s)',
+    tag: LogTag.extension_,
+  );
+}
+
 Future<void> _postLaunchInit(
   StorageProvider storage,
   String? previousPhase,
@@ -695,6 +718,7 @@ Future<void> _postLaunchInit(
     try {
       _ensureLocalSources();
       _repairShortSourceTypes();
+      _repairInstalledSourceFlags();
     } catch (e, st) {
       // Only reachable when initDB failed and the `isar` global is unset; it
       // must not stop the rest of the deferred init from running.
