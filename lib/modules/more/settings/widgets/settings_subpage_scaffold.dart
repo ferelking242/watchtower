@@ -31,6 +31,9 @@ class SettingsSubpageScaffold extends StatefulWidget {
     this.onSearchChanged,
     this.expandedHeight,
     this.scrollController,
+    this.headerActionIcon = Broken.search_normal,
+    this.pageAction,
+    this.onHeaderAction,
   }) : assert(
          slivers.length > 0 || body != null,
          'Provide either slivers or a body',
@@ -67,6 +70,16 @@ class SettingsSubpageScaffold extends StatefulWidget {
   /// Lets a page attach its own controller (pagination hooks listen on it).
   /// When omitted the scaffold owns one.
   final ScrollController? scrollController;
+
+  /// Glyph of the collapsed-header action. Pages that filter their own list
+  /// pass a filter icon so the affordance matches what it does.
+  final IconData headerActionIcon;
+
+  /// Sits at the right end of the on-page search bar (filter menus, sort).
+  final Widget? pageAction;
+
+  /// Overrides what the header action does; by default it opens the field.
+  final VoidCallback? onHeaderAction;
 
   @override
   State<SettingsSubpageScaffold> createState() =>
@@ -110,6 +123,7 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
   }
 
   void _openHeaderSearch() {
+    if (_usesLocalFilter) _headerSearch.text = _pageSearch.text;
     setState(() => _headerSearchActive = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _headerFocus.requestFocus();
@@ -119,6 +133,17 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
   void _closeHeaderSearch() {
     _headerSearch.clear();
     setState(() => _headerSearchActive = false);
+  }
+
+  /// On a page that filters itself the header field is the same filter as the
+  /// on-page one, so typing there narrows the list instead of running the
+  /// cross-page settings search.
+  void _onHeaderQuery(String value) {
+    if (_usesLocalFilter) {
+      _pageSearch.text = value;
+      widget.onSearchChanged?.call(value);
+    }
+    setState(() {});
   }
 
   bool get _usesLocalFilter => widget.onSearchChanged != null;
@@ -210,14 +235,24 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
           if (widget.showSearch) ...[
             const SizedBox(height: 14),
             BareSearchBarTransition(
-              child: _searchField(
-                controller: _pageSearch,
-                hint: widget.searchHint ?? context.l10n.settings_search_hint,
-                onChanged: _onPageQuery,
-                onClear: () {
-                  _pageSearch.clear();
-                  _onPageQuery('');
-                },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _searchField(
+                      controller: _pageSearch,
+                      hint: widget.searchHint ?? context.l10n.settings_search_hint,
+                      onChanged: _onPageQuery,
+                      onClear: () {
+                        _pageSearch.clear();
+                        _onPageQuery('');
+                      },
+                    ),
+                  ),
+                  if (widget.pageAction != null) ...[
+                    const SizedBox(width: 10),
+                    widget.pageAction!,
+                  ],
+                ],
               ),
             ),
           ],
@@ -243,7 +278,7 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
       decoration: InputDecoration(
         isDense: true,
         hintText: hint,
-        prefixIcon: const Icon(Broken.search_normal, size: 20),
+        prefixIcon: Icon(widget.headerActionIcon, size: 20),
         suffixIcon: controller.text.isEmpty
             ? null
             : IconButton(
@@ -299,11 +334,13 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
       title: _headerSearchActive
           ? _searchField(
               controller: _headerSearch,
-              hint: context.l10n.settings_search_in_settings,
-              onChanged: (_) => setState(() {}),
+              hint: _usesLocalFilter
+                  ? (widget.searchHint ?? widget.title)
+                  : context.l10n.settings_search_in_settings,
+              onChanged: _onHeaderQuery,
               onClear: () {
                 _headerSearch.clear();
-                setState(() {});
+                _onHeaderQuery('');
               },
               autofocus: true,
             )
@@ -328,9 +365,11 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
             child: IgnorePointer(
               ignoring: !_collapsed,
               child: IconButton(
-                icon: const Icon(Broken.search_normal),
-                tooltip: context.l10n.settings_search_tooltip,
-                onPressed: _openHeaderSearch,
+                icon: Icon(widget.headerActionIcon),
+                tooltip: _usesLocalFilter
+                    ? context.l10n.filter
+                    : context.l10n.settings_search_tooltip,
+                onPressed: widget.onHeaderAction ?? _openHeaderSearch,
               ),
             ),
           ),

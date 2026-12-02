@@ -1,28 +1,34 @@
-import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/music/collections/riverpod_compat.dart';
 import 'package:watchtower/modules/music/components/button/back_button.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
-import 'package:watchtower/modules/music/extensions/string.dart';
-import 'package:watchtower/modules/music/pages/search/tabs/albums.dart';
-import 'package:watchtower/modules/music/pages/search/tabs/all.dart';
-import 'package:watchtower/modules/music/pages/search/tabs/artists.dart';
-import 'package:watchtower/modules/music/pages/search/tabs/playlists.dart';
+import 'package:watchtower/modules/music/modules/search/sections/albums.dart';
+import 'package:watchtower/modules/music/modules/search/sections/artists.dart';
+import 'package:watchtower/modules/music/modules/search/sections/playlists.dart';
+import 'package:watchtower/modules/music/modules/search/sections/tracks.dart';
 import 'package:watchtower/modules/music/pages/search/search_landing.dart';
-import 'package:watchtower/modules/music/pages/search/tabs/tracks.dart';
+import 'package:watchtower/modules/music/pages/search/search_suggestions.dart';
 import 'package:watchtower/modules/music/provider/metadata_plugin/search/all.dart';
 import 'package:watchtower/modules/music/services/kv_store/kv_store.dart';
 import 'package:watchtower/modules/music/services/metadata/errors/exceptions.dart';
-import 'package:watchtower/modules/widgets/inline_filter_chips_mixin.dart';
 
 final searchTermStateProvider = StateProvider<String>((ref) {
   return "";
 });
 
+/// Music search, in the shape the rest of the app already uses for search:
+/// one field in the header, suggestions while typing, then a single scrolling
+/// list of results grouped by kind.
+///
+/// There is no type chip row any more: the results are all on one page, so a
+/// chip that only hid two thirds of them was a step for nothing. Every entry
+/// point (hub header, nav bar, discovery pills) lands here.
 class SearchPage extends HookConsumerWidget {
   static const name = "search";
   const SearchPage({super.key});
@@ -31,252 +37,194 @@ class SearchPage extends HookConsumerWidget {
   Widget build(BuildContext context, ref) {
     final controller = useTextEditingController();
     final focusNode = useFocusNode();
-    // The clear button and the landing page depend on the live text, so the
-    // field's controller has to drive rebuilds.
+    // The clear button, the landing and the suggestion list all depend on the
+    // live text, so the field's controller has to drive rebuilds.
     useListenable(controller);
 
     final searchTerm = ref.watch(searchTermStateProvider);
-    final searchChipSnapshot = ref.watch(metadataPluginSearchChipsProvider);
-    final selectedChip = useState<String?>(
-      searchChipSnapshot.asData?.value.first ?? "all",
-    );
-    // Tracks whether the inline filter chip row is visible
-    final showFilterChips = useState(true);
-
-    ref.listen(
-      metadataPluginSearchChipsProvider,
-      (previous, next) {
-        selectedChip.value = next.asData?.value.first ?? "all";
-      },
-    );
+    final chipsSnapshot = ref.watch(metadataPluginSearchChipsProvider);
 
     useEffect(() {
       controller.text = searchTerm;
       return null;
     }, []);
 
-    void onSubmitted(String value) {
-      ref.read(searchTermStateProvider.notifier).set(value);
+    void submit(String value) {
+      final trimmed = value.trim();
+      ref.read(searchTermStateProvider.notifier).set(trimmed);
       focusNode.unfocus();
-      if (value.trim().isEmpty) return;
+      if (trimmed.isEmpty) return;
+      final recent = KVStoreService.recentSearches.where((e) => e != trimmed);
       KVStoreService.setRecentSearches(
-        {value, ...KVStoreService.recentSearches}.toList(),
+        [trimmed, ...recent].take(12).toList(),
       );
     }
 
+    void clear() {
+      controller.clear();
+      ref.read(searchTermStateProvider.notifier).set('');
+      focusNode.requestFocus();
+    }
+
+    final cs = Theme.of(context).colorScheme;
+
     return SafeArea(
       bottom: false,
-      child: Builder(builder: (context) {
-        if (searchChipSnapshot.isLoading) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 12),
-                Text(
-                  context.l10n.loading,
-                  style: TextStyle(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withValues(alpha: 0.5),
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 12, 8),
+              child: Row(
+                children: [
+                  const MusicBackButton(),
+                  Expanded(
+                    child: _SearchField(
+                      controller: controller,
+                      focusNode: focusNode,
+                      onSubmitted: submit,
+                      onClear: clear,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          );
-        }
-        if (searchChipSnapshot.error
-            case MetadataPluginException(
-              errorCode: MetadataPluginErrorCode.noDefaultMetadataPlugin,
-            )) {
-          return const NoDefaultMetadataPlugin();
-        }
-        if (searchChipSnapshot.hasError) {
-          return ErrorBox(
-            error: searchChipSnapshot.error!,
-            onRetry: () {
-              ref.invalidate(metadataPluginSearchChipsProvider);
-            },
-          );
-        }
-
-        final theme = Theme.of(context);
-        final cs = theme.colorScheme;
-        final screenWidth = MediaQuery.of(context).size.width;
-        final isSmallScreen = screenWidth < 400;
-
-        final chips = searchChipSnapshot.asData?.value ?? <String>[];
-        // Active if a specific category is selected (not "all")
-        final isFiltered = selectedChip.value != null &&
-            selectedChip.value != "all" &&
-            selectedChip.value != chips.firstOrNull;
-        final activeCount = isFiltered ? 1 : 0;
-
-        return ColoredBox(
-          color: cs.surface,
-          child: Column(
-            children: [
-              // ── Search bar + filter icon ─────────────────────────────────
-              Material(
-                color: cs.surface,
-                elevation: 0,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        isSmallScreen ? 8 : 10,
-                        12,
-                        4,
-                      ),
-                      child: Row(
-                        children: [
-                          const MusicBackButton(),
-                          // ── Filter icon (même style que Watch Discovery) ──
-                          FilterIconBtn(
-                            activeCount: activeCount,
-                            onTap: () {
-                              showFilterChips.value =
-                                  !showFilterChips.value;
-                            },
+            Expanded(
+              child: chipsSnapshot.hasError &&
+                      chipsSnapshot.error
+                          is MetadataPluginException &&
+                      (chipsSnapshot.error as MetadataPluginException)
+                              .errorCode ==
+                          MetadataPluginErrorCode.noDefaultMetadataPlugin
+                  ? const NoDefaultMetadataPlugin()
+                  : chipsSnapshot.hasError
+                      ? ErrorBox(
+                          error: chipsSnapshot.error!,
+                          onRetry: () => ref.invalidate(
+                            metadataPluginSearchChipsProvider,
                           ),
-                          const SizedBox(width: 6),
-                          // ── Search field ─────────────────────────────────
-                          Expanded(
-                            child: Container(
-                              height: isSmallScreen ? 38 : 42,
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerHighest
-                                    .withValues(alpha: 0.6),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  const SizedBox(width: 10),
-                                  Icon(
-                                    Broken.search_normal_1,
-                                    size: isSmallScreen ? 18 : 20,
-                                    color:
-                                        cs.onSurface.withValues(alpha: 0.5),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: controller,
-                                      focusNode: focusNode,
-                                      onSubmitted: onSubmitted,
-                                      textInputAction:
-                                          TextInputAction.search,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                              fontSize:
-                                                  isSmallScreen ? 13 : 14),
-                                      decoration: InputDecoration(
-                                        hintText: context.l10n.search_tracks,
-                                        hintStyle: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                          color: cs.onSurface
-                                              .withValues(alpha: 0.4),
-                                          fontSize: isSmallScreen ? 13 : 14,
-                                        ),
-                                        border: InputBorder.none,
-                                        isDense: true,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                                vertical: 0),
-                                      ),
-                                    ),
-                                  ),
-                                  if (controller.text.isNotEmpty)
-                                    GestureDetector(
-                                      onTap: () {
-                                        controller.clear();
-                                        ref
-                                            .read(searchTermStateProvider
-                                                .notifier)
-                                            .set('');
-                                        focusNode.requestFocus();
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 8),
-                                        child: Icon(
-                                          Broken.close_circle,
-                                          size: 16,
-                                          color: cs.onSurface
-                                              .withValues(alpha: 0.5),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    // ── Inline category chips (Track / Album / Artist…) ──
-                    // Shown/hidden by the filter icon — même comportement
-                    // que les chips de filtre Watch Discovery.
-                    if (showFilterChips.value && chips.isNotEmpty)
-                      SizedBox(
-                        height: 38,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-                          children: [
-                            for (final chip in chips)
-                              FilterChipBtn(
-                                label: chip.capitalize(),
-                                isActive: selectedChip.value == chip,
-                                showCaret: false,
-                                onTap: () => selectedChip.value = chip,
-                              ),
-                          ],
+                        )
+                      : AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: searchTerm.trim().isEmpty
+                              ? SearchLanding(
+                                  key: const ValueKey('landing'),
+                                  onTermSelected: (term) {
+                                    controller.text = term;
+                                    submit(term);
+                                  },
+                                )
+                              : _Results(
+                                  key: ValueKey(searchTerm),
+                                  query: controller.text,
+                                  onSuggestionSelected: (term) {
+                                    controller.text = term;
+                                    submit(term);
+                                  },
+                                ),
                         ),
-                      ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: cs.outlineVariant.withValues(alpha: 0.3),
-                    ),
-                  ],
-                ),
-              ),
+class _SearchField extends StatelessWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onClear;
 
-              // ── Results ─────────────────────────────────────────────────
-              Expanded(
-                child: ColoredBox(
-                  color: cs.surface,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 250),
-                    child: searchTerm.trim().isEmpty
-                        ? SearchLanding(
-                            key: const ValueKey('search-landing'),
-                            onTermSelected: (term) {
-                              controller.text = term;
-                              onSubmitted(term);
-                            },
-                          )
-                        : switch (selectedChip.value) {
-                            "tracks" => const SearchPageTracksTab(),
-                            "albums" => const SearchPageAlbumsTab(),
-                            "artists" => const SearchPageArtistsTab(),
-                            "playlists" => const SearchPagePlaylistsTab(),
-                            _ => const SearchPageAllTab(),
-                          },
-                  ),
-                ),
-              ),
-            ],
+  const _SearchField({
+    required this.controller,
+    required this.focusNode,
+    required this.onSubmitted,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      height: 46,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          Icon(
+            Broken.search_normal_1,
+            size: 19,
+            color: cs.onSurface.withValues(alpha: 0.5),
           ),
-        );
-      }),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onSubmitted: onSubmitted,
+              textInputAction: TextInputAction.search,
+              style: const TextStyle(fontSize: 15),
+              decoration: InputDecoration(
+                hintText: context.l10n.search_tracks,
+                hintStyle: TextStyle(
+                  fontSize: 15,
+                  color: cs.onSurface.withValues(alpha: 0.45),
+                ),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Broken.close_circle,
+                size: 18,
+                color: cs.onSurface.withValues(alpha: 0.55),
+              ),
+              onPressed: onClear,
+            )
+          else
+            const SizedBox(width: 8),
+        ],
+      ),
+    );
+  }
+}
+
+class _Results extends StatelessWidget {
+  final String query;
+  final ValueChanged<String> onSuggestionSelected;
+
+  const _Results({
+    super.key,
+    required this.query,
+    required this.onSuggestionSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 140),
+      children: [
+        SearchSuggestionsPanel(
+          query: query,
+          onSelected: onSuggestionSelected,
+        ),
+        const SearchTracksSection(),
+        const SearchPlaylistsSection(),
+        const SearchArtistsSection(),
+        const SearchAlbumsSection(),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }

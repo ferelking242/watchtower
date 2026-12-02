@@ -7,6 +7,7 @@ import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:watchtower/modules/music/components/fallbacks/anonymous_fallback.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
+import 'package:watchtower/modules/music/components/button/filter_button.dart';
 import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/components/shimmers/music_shimmer.dart';
@@ -29,18 +30,25 @@ class UserArtistsPage extends HookConsumerWidget {
     final artistQueryNotifier =
         ref.watch(metadataPluginSavedArtistsProvider.notifier);
     final searchText = useState('');
+    final sortOrder = useState(MusicSortOrder.server);
     final controller = useScrollController();
 
     final filteredArtists = useMemoized(() {
       final artists = artistQuery.asData?.value.items ?? [];
-      if (searchText.value.isEmpty) return artists.toList();
-      return artists
-          .map((e) => (weightedRatio(e.name, searchText.value), e))
-          .sorted((a, b) => b.$1.compareTo(a.$1))
-          .where((e) => e.$1 > 50)
-          .map((e) => e.$2)
-          .toList();
-    }, [artistQuery.asData?.value.items, searchText.value]);
+      if (searchText.value.isEmpty) {
+        return sortMusicEntries(artists.toList(), sortOrder.value, (e) => e.name);
+      }
+      return sortMusicEntries(
+        artists
+            .map((e) => (weightedRatio(e.name, searchText.value), e))
+            .sorted((a, b) => b.$1.compareTo(a.$1))
+            .where((e) => e.$1 > 50)
+            .map((e) => e.$2)
+            .toList(),
+        sortOrder.value,
+        (e) => e.name,
+      );
+    }, [artistQuery.asData?.value.items, searchText.value, sortOrder.value]);
 
     if (artistQuery.error
         case MetadataPluginException(
@@ -70,6 +78,15 @@ class UserArtistsPage extends HookConsumerWidget {
       child: MusicPageScaffold(
         title: context.l10n.artists,
         scrollController: controller,
+        headerActionIcon: Broken.filter,
+        pageAction: MusicFilterButton(
+          active: sortOrder.value != MusicSortOrder.server,
+          onTap: () => showMusicSortSheet(
+            context,
+            current: sortOrder.value,
+            onSelected: (order) => sortOrder.value = order,
+          ),
+        ),
         showSearch: true,
         searchHint: context.l10n.filter_artist,
         onSearchChanged: (value) => searchText.value = value,

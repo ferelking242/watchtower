@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+
 import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
 import 'package:watchtower/modules/music/components/button/back_button.dart';
 
@@ -18,6 +20,9 @@ class MusicPageScaffold extends StatelessWidget {
   final PreferredSizeWidget? bottom;
   final Widget? floatingActionButton;
   final ScrollController? scrollController;
+  final IconData headerActionIcon;
+  final Widget? pageAction;
+  final VoidCallback? onHeaderAction;
   final bool showSearch;
   final String? searchHint;
   final ValueChanged<String>? onSearchChanged;
@@ -31,6 +36,9 @@ class MusicPageScaffold extends StatelessWidget {
     this.bottom,
     this.floatingActionButton,
     this.scrollController,
+    this.headerActionIcon = Broken.search_normal,
+    this.pageAction,
+    this.onHeaderAction,
     this.showSearch = false,
     this.searchHint,
     this.onSearchChanged,
@@ -48,6 +56,9 @@ class MusicPageScaffold extends StatelessWidget {
       bottom: bottom,
       floatingActionButton: floatingActionButton,
       scrollController: scrollController,
+      headerActionIcon: headerActionIcon,
+      pageAction: pageAction,
+      onHeaderAction: onHeaderAction,
       slivers: slivers,
       body: body,
     );

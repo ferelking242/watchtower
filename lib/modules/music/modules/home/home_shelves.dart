@@ -1,5 +1,4 @@
 import 'package:auto_route/auto_route.dart';
-import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -992,9 +991,9 @@ class HomeQuickAccessGrid extends StatelessWidget {
         id: 'downloads',
         icon: Broken.received,
         label: context.l10n.downloads,
-        // Downloads live in Watchtower's Download Manager, next to the media
-        // queue, instead of a hub-only page.
-        onTap: () => GoRouter.of(context).push('/downloadQueue'),
+        // Stays inside the music router so the hub's navigation bar and player
+        // keep showing while the queue is open.
+        onTap: () => context.navigateTo(const UserDownloadsRoute()),
       ),
       (
         id: 'local',

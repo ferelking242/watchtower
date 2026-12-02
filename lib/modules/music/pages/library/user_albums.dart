@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
+import 'package:watchtower/modules/music/components/button/filter_button.dart';
 import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/components/playbutton_view/playbutton_view.dart';
@@ -29,19 +30,24 @@ class UserAlbumsPage extends HookConsumerWidget {
 
     final controller = useScrollController();
     final searchText = useState('');
+    final sortOrder = useState(MusicSortOrder.server);
 
     final albums = useMemoized(() {
+      final source = albumsQuery.asData?.value.items ?? [];
       if (searchText.value.isEmpty) {
-        return albumsQuery.asData?.value.items ?? [];
+        return sortMusicEntries(source, sortOrder.value, (e) => e.name);
       }
-      return albumsQuery.asData?.value.items
-              .map((e) => (weightedRatio(e.name, searchText.value), e))
-              .sorted((a, b) => b.$1.compareTo(a.$1))
-              .where((e) => e.$1 > 50)
-              .map((e) => e.$2)
-              .toList() ??
-          [];
-    }, [albumsQuery.asData?.value, searchText.value]);
+      return sortMusicEntries(
+        source
+            .map((e) => (weightedRatio(e.name, searchText.value), e))
+            .sorted((a, b) => b.$1.compareTo(a.$1))
+            .where((e) => e.$1 > 50)
+            .map((e) => e.$2)
+            .toList(),
+        sortOrder.value,
+        (e) => e.name,
+      );
+    }, [albumsQuery.asData?.value, searchText.value, sortOrder.value]);
 
     if (albumsQuery.error
         case MetadataPluginException(
@@ -71,6 +77,15 @@ class UserAlbumsPage extends HookConsumerWidget {
       child: MusicPageScaffold(
         title: context.l10n.albums,
         scrollController: controller,
+        headerActionIcon: Broken.filter,
+        pageAction: MusicFilterButton(
+          active: sortOrder.value != MusicSortOrder.server,
+          onTap: () => showMusicSortSheet(
+            context,
+            current: sortOrder.value,
+            onSelected: (order) => sortOrder.value = order,
+          ),
+        ),
         showSearch: true,
         searchHint: context.l10n.filter_albums,
         onSearchChanged: (value) => searchText.value = value,

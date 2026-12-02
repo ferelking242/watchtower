@@ -3,11 +3,12 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:watchtower/modules/music/collections/music_icons.dart';
+
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/music/components/scaffold/music_page_scaffold.dart';
-import 'package:watchtower/modules/music/modules/library/local_folder/local_folder_item.dart';
 import 'package:watchtower/modules/music/extensions/constrains.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
+import 'package:watchtower/modules/music/modules/library/local_folder/local_folder_item.dart';
 import 'package:watchtower/modules/music/provider/local_tracks/local_tracks_provider.dart';
 import 'package:watchtower/modules/music/provider/user_preferences/user_preferences_provider.dart';
 import 'package:watchtower/modules/music/utils/platform.dart';
@@ -23,6 +24,12 @@ enum SortBy {
   album,
 }
 
+/// Local files tab: one card per folder the app can read.
+///
+/// Two of them are managed (the download folder and the music cache) and cannot
+/// be removed; the others were added by the user. Adding and refreshing live in
+/// the header menu instead of a full-width button, which used to eat the top of
+/// the page for a rarely used action.
 class UserLocalLibraryPage extends HookConsumerWidget {
   static const name = 'user_local_library';
   const UserLocalLibraryPage({super.key});
@@ -63,50 +70,73 @@ class UserLocalLibraryPage extends HookConsumerWidget {
 
     return MusicPageScaffold(
       title: context.l10n.local_library,
-      body: LayoutBuilder(
-        builder: (context, constrains) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12.0),
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonal(
-                  onPressed: addLocalLibraryLocation,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(MusicIcons.folderAdd),
-                      const SizedBox(width: 8),
-                      Text(context.l10n.add_library_location),
-                    ],
+      trailing: PopupMenuButton<void>(
+        tooltip: '',
+        icon: const Icon(Broken.more_2),
+        itemBuilder: (context) => [
+          PopupMenuItem<void>(
+            onTap: addLocalLibraryLocation,
+            child: Row(
+              children: [
+                const Icon(Broken.folder_add, size: 18),
+                const SizedBox(width: 10),
+                Text(context.l10n.add_library_location),
+              ],
+            ),
+          ),
+          PopupMenuItem<void>(
+            onTap: () => ref.invalidate(localTracksProvider),
+            child: Row(
+              children: [
+                const Icon(Broken.refresh, size: 18),
+                const SizedBox(width: 10),
+                Text(context.l10n.refresh),
+              ],
+            ),
+          ),
+        ],
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+            child: Text(
+              '${locations.length}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurfaceVariant
+                        .withValues(alpha: 0.8),
                   ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: GridView.builder(
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 120),
+          sliver: SliverLayoutBuilder(
+            builder: (context, constrains) {
+              return SliverGrid(
                 gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 200,
+                  maxCrossAxisExtent: 210,
                   mainAxisExtent: constrains.isXs
-                      ? 230
+                      ? 200
                       : constrains.mdAndDown
-                          ? 280
-                          : 250,
+                          ? 240
+                          : 220,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
-                  itemCount: locations.length,
-                  itemBuilder: (context, index) {
-                    return LocalFolderItem(
-                      folder: locations[index],
-                    );
-                  },
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) => LocalFolderItem(
+                    folder: locations[index],
+                  ),
+                  childCount: locations.length,
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ),
-      ),
+      ],
     );
   }
 }
