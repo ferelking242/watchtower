@@ -200,6 +200,15 @@ jobs:
       # The AOT snapshot keeps its symbols in profile mode. Without it a native
       # abort can only be reported, not symbolized, because the tombstone in
       # logcat has no load base for libapp.so.
+      - name: Upload tombstones
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: tombstones
+          path: screenshots/_tombstones-*
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload AOT snapshot
         if: always()
         uses: actions/upload-artifact@v5
@@ -222,7 +231,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd screenshots && zip -qr ../ui-screenshots.zip . && cd ..
+          cd screenshots && zip -qr ../ui-screenshots.zip . -x '_tombstones-*' && cd ..
           gh release view ui-screenshots-latest >/dev/null 2>&1 \
             || gh release create ui-screenshots-latest \
                  --title "UI screenshots (rolling)" \

@@ -53,6 +53,26 @@ grant_permissions() {
     >/dev/null 2>&1 || true
 }
 
+# collect_tombstones <tier> <attempt>
+#
+# A native abort (Scudo, SIGSEGV) leaves a tombstone with the memory map, and
+# that map is the only way to turn the absolute pcs of the logcat backtrace
+# into offsets inside libapp.so. Without it the crash can be reported but never
+# symbolized.
+collect_tombstones() {
+  dir="$shot_dir_root/_tombstones-$1-$2"
+  mkdir -p "$dir"
+  adb root >/dev/null 2>&1 || true
+  sleep 2
+  adb pull /data/tombstones "$dir/tombstones" >/dev/null 2>&1 || true
+  adb pull /data/anr "$dir/anr" >/dev/null 2>&1 || true
+  if [ -d "$dir/tombstones" ]; then
+    echo "collected $(ls "$dir/tombstones" | wc -l) tombstone(s) in $dir"
+  else
+    rmdir "$dir" 2>/dev/null || true
+  fi
+}
+
 # run_pass <tier> <wm-size|reset> <density|reset> <skip-onboarding> <onboarding-only>
 run_pass() {
   tier="$1"
@@ -91,8 +111,10 @@ run_pass() {
       fail=1
       # A launch failure only shows up in logcat; keep it next to the captures.
       adb logcat -d -t 3000 > "$shot_dir_root/$tier-logcat.txt" 2>/dev/null || true
+      collect_tombstones "$tier" "$attempt"
       break
     fi
+    collect_tombstones "$tier" "$attempt"
     attempt=$((attempt + 1))
     echo "retrying $tier pass (attempt $attempt)"
   done
