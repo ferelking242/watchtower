@@ -18,6 +18,7 @@ import 'package:watchtower/models/source.dart';
 import 'package:watchtower/models/sync_preference.dart';
 import 'package:watchtower/models/track.dart';
 import 'package:watchtower/models/track_preference.dart';
+import 'package:watchtower/local_indexer/models/legacy_local_indexed_item_schema.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_file_cache.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
@@ -30,6 +31,8 @@ import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/services/isar_open_guard.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/services/watchtower_storage_layout.dart';
+
+enum _DbSchemaState { current, legacy, unknown, absent }
 
 class StorageProvider {
   static final StorageProvider _instance = StorageProvider._internal();
@@ -527,6 +530,91 @@ class StorageProvider {
     }
   }
 
+  /// The LocalFileCache schema from before the index-only change, used only to
+  /// recognise an old fingerprint. Opening the database itself uses the current
+  /// schema because Isar migrates a unique -> non-unique index in place.
+  CollectionSchema<LocalFileCache> _uniqueFileCacheSchema() {
+    final schema = LocalFileCacheSchema;
+    return CollectionSchema<LocalFileCache>(
+      id: schema.id,
+      name: schema.name,
+      properties: schema.properties,
+      // ignore: invalid_use_of_protected_member
+      estimateSize: schema.estimateSize,
+      // ignore: invalid_use_of_protected_member
+      serialize: schema.serialize,
+      // ignore: invalid_use_of_protected_member
+      deserialize: schema.deserialize,
+      // ignore: invalid_use_of_protected_member
+      deserializeProp: schema.deserializeProp,
+      idName: schema.idName,
+      indexes: {
+        for (final entry in schema.indexes.entries)
+          entry.key: IndexSchema(
+            id: entry.value.id,
+            name: entry.value.name,
+            unique: true,
+            replace: entry.value.replace,
+            properties: entry.value.properties,
+          ),
+      },
+      links: schema.links,
+      embeddedSchemas: schema.embeddedSchemas,
+      getId: schema.getId,
+      getLinks: schema.getLinks,
+      attach: schema.attach,
+      version: schema.version,
+    );
+  }
+
+  /// Opens an old database with the pre-music `LocalIndexedItem` schema, wipes
+  /// the local-indexer collections (they are a rebuildable cache), and closes
+  /// it. The caller then reopens with the current schema; Isar can add the new
+  /// properties because no old row is left to deserialize.
+  Future<bool> _migrateLegacyLocalIndexer({
+    required Directory directory,
+    required List<CollectionSchema<dynamic>> schemas,
+    required int maxSizeMiB,
+    required IsarOpenGuard guard,
+  }) async {
+    await guard.markOpening();
+    try {
+      final existing = Isar.getInstance('watchtowerDb');
+      if (existing != null && existing.isOpen) {
+        await existing.close(deleteFromDisk: false);
+      }
+      final legacy = await Isar.open(
+        schemas,
+        directory: directory.path,
+        name: 'watchtowerDb',
+        maxSizeMiB: maxSizeMiB,
+      );
+      await legacy.writeTxn(() async {
+        await legacy.collection<LegacyLocalIndexedItem>().clear();
+        await legacy.localFileCaches.clear();
+      });
+      await legacy.close();
+      await guard.openSucceeded();
+      AppLogger.log(
+        'Local indexer collections cleared for the pre-music schema; '
+        'library data preserved',
+        logLevel: LogLevel.info,
+        tag: LogTag.maintenance,
+      );
+      return true;
+    } catch (error, stackTrace) {
+      await guard.openFailed();
+      AppLogger.log(
+        'Legacy local-indexer migration failed',
+        logLevel: LogLevel.error,
+        tag: LogTag.maintenance,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
   Future<Isar> initDB(String? path, {bool inspector = false}) async {
     Directory? dir;
     if (path == null) {
@@ -561,6 +649,38 @@ class StorageProvider {
       LocalFileCacheSchema,
     ];
 
+    // The local indexer gained four properties after v8.1.433 and its filePath
+    // index lost `unique` later. Isar cannot open a database whose
+    // LocalIndexedItem rows were written with the old layout: the native side
+    // reads them with the new offsets and aborts inside libisar. These two
+    // schema variants let the startup migration open the old database, clear
+    // the rebuildable local-indexer collections, and reopen with the current
+    // schema while the library itself is preserved.
+    final legacyOpenSchemas = [
+      for (final schema in schemas)
+        if (schema.name == LocalIndexedItemSchema.name)
+          legacyLocalIndexedItemSchema
+        else
+          schema,
+    ];
+    final uniqueFileCache = _uniqueFileCacheSchema();
+    final legacyFingerprintSchemas = [
+      for (final schema in schemas)
+        if (schema.name == LocalIndexedItemSchema.name)
+          legacyLocalIndexedItemSchema
+        else if (schema.name == LocalFileCacheSchema.name)
+          uniqueFileCache
+        else
+          schema,
+    ];
+    final preV2FingerprintSchemas = [
+      for (final schema in schemas)
+        if (schema.name == LocalFileCacheSchema.name)
+          uniqueFileCache
+        else
+          schema,
+    ];
+
     // Helper: purge any broken/partial Isar instance stuck in the global
     // registry.  When Isar.open() throws, isar_community may still have
     // registered an empty Isar object (with _collections uninitialised)
@@ -577,6 +697,17 @@ class StorageProvider {
       } catch (_) {}
     }
 
+    // On iPhone 7 and other RAM-constrained iOS devices, Isar's default
+    // 1 GB mmap window causes iOS to evict memory-mapped pages under
+    // pressure.  When Dart then calls isar_get_offsets on an evicted page
+    // the Rust code receives a KERN_PROTECTION_FAILURE → SIGBUS, which
+    // is uncatchable in Dart and kills the process (crash log frame 0:
+    // isar_get_offsets + 112, kernel triage: VM - Fault hit memory
+    // shortage × 5).  Limiting maxSizeMiB to 256 on iOS keeps the mmap
+    // footprint small enough that pages stay resident.  Desktop/Android
+    // keep the default 1024 MB (plenty of RAM, no mmap eviction issue).
+    final maxSizeMiB = Platform.isIOS ? 256 : 1024;
+
     // ── Guarded DB open ─────────────────────────────────────────────────
     // `isar_get_offsets` copies the native property offsets into a buffer
     // sized by the Dart schema, and an abort there kills the process before
@@ -588,27 +719,130 @@ class StorageProvider {
     const kCurrentDbVersion =
         '14'; // +LocalIndexer music kind/tags (schema enum change forces wipe)
     final guard = IsarOpenGuard(dir!, salt: kCurrentDbVersion);
-    final recovery = await guard.prepareOpen(schemas);
+    final currentV1 = IsarOpenGuard.fingerprintV1(
+      schemas,
+      salt: kCurrentDbVersion,
+    );
+    final currentV2 = IsarOpenGuard.fingerprint(
+      schemas,
+      salt: kCurrentDbVersion,
+    );
+    final currentV3 = IsarOpenGuard.fingerprintV3(
+      schemas,
+      salt: kCurrentDbVersion,
+    );
+    final legacyV1 = IsarOpenGuard.fingerprintV1(
+      legacyFingerprintSchemas,
+      salt: kCurrentDbVersion,
+    );
+    // v8.1.433 and earlier hashed the same old layout with salt '13'.
+    final legacyV1Salt13 = IsarOpenGuard.fingerprintV1(
+      legacyFingerprintSchemas,
+      salt: '13',
+    );
+    final legacyV2 = IsarOpenGuard.fingerprint(
+      legacyFingerprintSchemas,
+      salt: kCurrentDbVersion,
+    );
+    final legacyV3 = IsarOpenGuard.fingerprintV3(
+      legacyFingerprintSchemas,
+      salt: kCurrentDbVersion,
+    );
+    final preV2V1 = IsarOpenGuard.fingerprintV1(
+      preV2FingerprintSchemas,
+      salt: kCurrentDbVersion,
+    );
+
+    Future<_DbSchemaState> detectSchemaState() async {
+      final dbFile = File('${dir!.path}/watchtowerDb.isar');
+      if (!await dbFile.exists()) return _DbSchemaState.absent;
+
+      final v3 = await guard.readStoredFingerprint(3);
+      if (v3 != null) {
+        if (v3 == currentV3) return _DbSchemaState.current;
+        if (v3 == legacyV3) return _DbSchemaState.legacy;
+        return _DbSchemaState.unknown;
+      }
+
+      final v2 = await guard.readStoredFingerprint(2);
+      if (v2 != null) {
+        if (v2 == currentV2) return _DbSchemaState.current;
+        if (v2 == legacyV2) return _DbSchemaState.legacy;
+        return _DbSchemaState.unknown;
+      }
+
+      final v1 = await guard.readStoredFingerprint(1);
+      if (v1 != null) {
+        if (v1 == currentV1) return _DbSchemaState.current;
+        // Builds before v3 overwrote the v1 file with the v2 hash, and auto
+        // backups only copy the v1 file. Recognise both formats there.
+        if (v1 == currentV2) return _DbSchemaState.current;
+        if (v1 == legacyV2) return _DbSchemaState.legacy;
+        // Music build before the index-only change: same properties, unique
+        // filePath index. Isar migrates that index in place.
+        if (v1 == preV2V1) return _DbSchemaState.current;
+        if (v1 == legacyV1 || v1 == legacyV1Salt13) {
+          return _DbSchemaState.legacy;
+        }
+        return _DbSchemaState.unknown;
+      }
+
+      // No fingerprint at all: the database predates the guard. Try the
+      // permissive local-indexer migration rather than opening it blindly.
+      return _DbSchemaState.legacy;
+    }
+
+    final recovery = await guard.prepareOpen(
+      schemas,
+      handleSchemaChanges: false,
+    );
     if (recovery != IsarOpenRecovery.none) {
       debugPrint('[initDB] Isar open guard: ${recovery.name}');
       AppLogger.log(
-        'Isar open guard set the previous database aside (${recovery.name})',
+        'Isar open guard reported ${recovery.name}',
         logLevel: LogLevel.warning,
         tag: LogTag.maintenance,
       );
     }
-    // ─────────────────────────────────────────────────────────────────────
 
-    // On iPhone 7 and other RAM-constrained iOS devices, Isar's default
-    // 1 GB mmap window causes iOS to evict memory-mapped pages under
-    // pressure.  When Dart then calls isar_get_offsets on an evicted page
-    // the Rust code receives a KERN_PROTECTION_FAILURE → SIGBUS, which
-    // is uncatchable in Dart and kills the process (crash log frame 0:
-    // isar_get_offsets + 112, kernel triage: VM - Fault hit memory
-    // shortage × 5).  Limiting maxSizeMiB to 256 on iOS keeps the mmap
-    // footprint small enough that pages stay resident.  Desktop/Android
-    // keep the default 1024 MB (plenty of RAM, no mmap eviction issue).
-    final maxSizeMiB = Platform.isIOS ? 256 : 1024;
+    var schemaState = _DbSchemaState.absent;
+    if (recovery != IsarOpenRecovery.repeatedAbortedOpen) {
+      schemaState = await detectSchemaState();
+    }
+
+    if (schemaState == _DbSchemaState.legacy) {
+      final migrated = await _migrateLegacyLocalIndexer(
+        directory: dir!,
+        schemas: legacyOpenSchemas,
+        maxSizeMiB: maxSizeMiB,
+        guard: guard,
+      );
+      if (migrated) {
+        schemaState = _DbSchemaState.current;
+      } else {
+        await guard.quarantineCurrent('legacy-migration-failed');
+        schemaState = _DbSchemaState.absent;
+      }
+    } else if (schemaState == _DbSchemaState.unknown) {
+      final quarantined = await guard.quarantineCurrent('unknown-schema');
+      AppLogger.log(
+        quarantined == null
+            ? 'Unknown database schema; no database files to quarantine'
+            : 'Unknown database schema; database moved to $quarantined',
+        logLevel: LogLevel.error,
+        tag: LogTag.maintenance,
+      );
+      schemaState = _DbSchemaState.absent;
+    }
+
+    if (schemaState != _DbSchemaState.legacy) {
+      await guard.acceptCurrentSchema(
+        v1: currentV1,
+        v2: currentV2,
+        v3: currentV3,
+      );
+    }
+    // ─────────────────────────────────────────────────────────────────────
 
     Future<Isar> openGuarded() async {
       await guard.markOpening();

@@ -134,6 +134,26 @@ void main() {
       expect(retyped, isNot(base));
     });
 
+    test('v3 detects a property reorder, v2 does not', () {
+      final a = [
+        _collection(
+          'Manga',
+          properties: [_property('title', id: 0), _property('author', id: 1)],
+        ),
+      ];
+      final b = [
+        _collection(
+          'Manga',
+          properties: [_property('author', id: 0), _property('title', id: 1)],
+        ),
+      ];
+      expect(IsarOpenGuard.fingerprint(a), IsarOpenGuard.fingerprint(b));
+      expect(
+        IsarOpenGuard.fingerprintV3(a),
+        isNot(IsarOpenGuard.fingerprintV3(b)),
+      );
+    });
+
     test('changes with the salt so a manual bump still wipes', () {
       final schemas = [
         _collection('Manga', properties: [_property('title')]),
@@ -156,9 +176,7 @@ void main() {
       expect(await guard.prepareOpen(schemas), IsarOpenRecovery.none);
       expect(await dbFile(temp).exists(), isTrue);
       expect(
-        await File(
-          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
-        ).exists(),
+        await File('${temp.path}/watchtowerDb.schema_fingerprint_v2').exists(),
         isTrue,
       );
     });
@@ -236,7 +254,23 @@ void main() {
       );
     });
 
-    test('keeps the database when it aborts the open again', () async {
+    test('keeps the database on a first abort when asked to migrate', () async {
+      final guard = IsarOpenGuard(temp);
+      final schemas = [
+        _collection('Manga', properties: [_property('title')]),
+      ];
+      await guard.prepareOpen(schemas);
+      await writeDb(temp);
+      await guard.markOpening();
+
+      expect(
+        await guard.prepareOpen(schemas, handleSchemaChanges: false),
+        IsarOpenRecovery.abortedOpen,
+      );
+      expect(await dbFile(temp).exists(), isTrue);
+    });
+
+    test('sets the database aside when it aborts the open twice', () async {
       final guard = IsarOpenGuard(temp);
       final schemas = [
         _collection('Manga', properties: [_property('title')]),
@@ -253,7 +287,7 @@ void main() {
         await guard.prepareOpen(schemas),
         IsarOpenRecovery.repeatedAbortedOpen,
       );
-      expect(await dbFile(temp).exists(), isTrue);
+      expect(await dbFile(temp).exists(), isFalse);
     });
 
     test('does not treat a Dart-level open failure as a crash', () async {
@@ -292,25 +326,28 @@ void main() {
   });
 
   group('fingerprint v2 migration', () {
-    test('adopts a legacy fingerprint instead of wiping the database', () async {
-      await writeDb(temp);
-      await File(
-        '${temp.path}/watchtowerDb.schema_fingerprint',
-      ).writeAsString('legacy-v1');
-      final guard = IsarOpenGuard(temp);
-      final schemas = [
-        _collection('Manga', properties: [_property('title')]),
-      ];
-
-      expect(await guard.prepareOpen(schemas), IsarOpenRecovery.none);
-      expect(await dbFile(temp).exists(), isTrue);
-      expect(
+    test(
+      'adopts a legacy fingerprint instead of wiping the database',
+      () async {
+        await writeDb(temp);
         await File(
-          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
-        ).exists(),
-        isTrue,
-      );
-    });
+          '${temp.path}/watchtowerDb.schema_fingerprint',
+        ).writeAsString('legacy-v1');
+        final guard = IsarOpenGuard(temp);
+        final schemas = [
+          _collection('Manga', properties: [_property('title')]),
+        ];
+
+        expect(await guard.prepareOpen(schemas), IsarOpenRecovery.none);
+        expect(await dbFile(temp).exists(), isTrue);
+        expect(
+          await File(
+            '${temp.path}/watchtowerDb.schema_fingerprint_v2',
+          ).exists(),
+          isTrue,
+        );
+      },
+    );
 
     test('an index-only change keeps the database', () async {
       final guard = IsarOpenGuard(temp);
