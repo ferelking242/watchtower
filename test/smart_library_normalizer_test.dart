@@ -214,6 +214,60 @@ void main() {
       expect(result.kind, isNot(LocalMediaKind.social));
       expect(result.title, 'Threads');
     });
+
+    test('reads the app from a screen recording filename', () {
+      final tiktok = NameNormalizer.normalize(
+        '/storage/emulated/0/DCIM/ScreenRecorder/'
+        'Screen_Recording_20261129_063536_TikTok.mp4',
+      );
+      final youtube = NameNormalizer.normalize(
+        '/storage/emulated/0/DCIM/ScreenRecorder/'
+        'Screen_Recording_20261106_200315_YouTube.mp4',
+      );
+
+      expect(tiktok.kind, LocalMediaKind.social);
+      expect(tiktok.canonicalKey, 'social:tiktok');
+      expect(tiktok.title, 'TikTok 2026-11-29 06:35');
+      expect(tiktok.episode, isNull);
+      expect(youtube.kind, LocalMediaKind.social);
+      expect(youtube.canonicalKey, 'social:youtube');
+      expect(youtube.title, 'YouTube 2026-11-06 20:03');
+    });
+
+    test('recognizes a suffixed social folder such as TikTokYou', () {
+      final result = NameNormalizer.normalize(
+        '/storage/emulated/0/Download/TikTokYou/'
+        '0da43e2849844cd5021da087ea3cd1ff (1).mp4',
+      );
+
+      expect(result.kind, LocalMediaKind.social);
+      expect(result.canonicalKey, 'social:tiktok');
+      expect(result.episode, isNull);
+    });
+
+    test('treats a plain screen recording as a clip, not a series', () {
+      final result = NameNormalizer.normalize(
+        '/storage/emulated/0/DCIM/ScreenRecorder/'
+        'Screen_Recording_20261129_202133.mp4',
+      );
+
+      expect(result.kind, LocalMediaKind.movie);
+      expect(result.title, 'Screen Recording 2026-11-29 20:21');
+      expect(result.season, isNull);
+      expect(result.episode, isNull);
+    });
+
+    test('gives an opaque camera clip a readable date instead of a hash', () {
+      final result = NameNormalizer.normalize(
+        '/storage/emulated/0/DCIM/Camera/'
+        '01f1543393ce7e3e291a1fc53d243538_1763215919452.mp4',
+      );
+
+      expect(result.kind, LocalMediaKind.movie);
+      expect(result.title, startsWith('Clip '));
+      expect(result.episode, isNull);
+      expect(result.chapter, isNull);
+    });
   });
 
   group('Smart Library work grouping', () {

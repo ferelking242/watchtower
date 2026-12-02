@@ -83,6 +83,16 @@ class NameNormalizer {
     '.m2ts', '.mts', '.m4v', '.webm', '.3gp',
   };
 
+  static final _screenRecording = RegExp(
+    r'screen[ _-]?record(?:ing)?',
+    caseSensitive: false,
+  );
+
+  static final _opaqueClipName = RegExp(
+    r'^[a-f0-9]{20,}(?:[_\-]\d{10,13})?$',
+    caseSensitive: false,
+  );
+
   /// Analyse un nom de fichier complet (basename avec extension) et retourne
   /// les métadonnées structurées.
   ///
@@ -106,6 +116,28 @@ class NameNormalizer {
           canonicalKey: social.canonicalKey,
           kind: LocalMediaKind.social,
           confidence: 0.9,
+        );
+      }
+      // A screen recording without an app name is a clip, not a series. Its
+      // timestamp otherwise becomes an episode number in the thousands.
+      if (_screenRecording.hasMatch(_stem(filename).toLowerCase())) {
+        final title = _screenRecordingTitle(filename);
+        return NormalizeResult(
+          title: title,
+          canonicalKey: CanonicalKey.generate(title),
+          kind: LocalMediaKind.movie,
+          confidence: 0.4,
+        );
+      }
+      // Camera and messenger exports are often an opaque id plus an epoch:
+      // "01f1…_1763215919452.mp4". A readable date beats a hash on the card.
+      if (_isOpaqueClip(filename)) {
+        final title = _opaqueClipTitle(filename);
+        return NormalizeResult(
+          title: title,
+          canonicalKey: CanonicalKey.generate(title),
+          kind: LocalMediaKind.movie,
+          confidence: 0.3,
         );
       }
     }
@@ -323,6 +355,45 @@ class NameNormalizer {
     final dot = name.lastIndexOf('.');
     if (dot > 0) name = name.substring(0, dot);
     return name.replaceAll(RegExp(r'[_\-\.]'), ' ').trim();
+  }
+
+  static String _stemWithoutExtension(String filename) {
+    final base = _stem(filename);
+    final dot = base.lastIndexOf('.');
+    return dot > 0 ? base.substring(0, dot) : base;
+  }
+
+  static bool _isOpaqueClip(String filename) =>
+      _opaqueClipName.hasMatch(_stemWithoutExtension(filename));
+
+  static String _screenRecordingTitle(String filename) {
+    final stem = _stemWithoutExtension(filename);
+    final date = RegExp(
+      r'(20\d{2})(\d{2})(\d{2})[ _-]?(\d{2})(\d{2})\d{2}',
+    ).firstMatch(stem);
+    if (date != null) {
+      return 'Screen Recording ${date.group(1)}-${date.group(2)}-'
+          '${date.group(3)} ${date.group(4)}:${date.group(5)}';
+    }
+    final cleaned = _cleanTitle(_fallbackTitle(filename));
+    return cleaned.toLowerCase().startsWith('screen recording')
+        ? cleaned
+        : 'Screen Recording $cleaned';
+  }
+
+  static String _opaqueClipTitle(String filename) {
+    final stem = _stemWithoutExtension(filename);
+    final epoch = RegExp(r'[_\-](\d{10,13})$').firstMatch(stem);
+    final raw = int.tryParse(epoch?.group(1) ?? '');
+    if (raw != null) {
+      final date = DateTime.fromMillisecondsSinceEpoch(
+        raw < 100000000000 ? raw * 1000 : raw,
+      );
+      String two(int value) => value.toString().padLeft(2, '0');
+      return 'Clip ${date.year}-${two(date.month)}-${two(date.day)} '
+          '${two(date.hour)}:${two(date.minute)}';
+    }
+    return 'Clip ${stem.substring(0, stem.length < 6 ? stem.length : 6)}';
   }
 
   /// Extracts a music track's title, artist and album from its path.

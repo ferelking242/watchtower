@@ -22,6 +22,8 @@ import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/audio_player/audio_player_screen.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/video_player/video_player_screen.dart';
 import 'package:watchtower/modules/more/settings/downloads/local_work_detail_sheet.dart';
+import 'package:watchtower/modules/more/settings/downloads/social_folder_screen.dart';
+import 'package:watchtower/modules/more/settings/downloads/video_cover_thumb.dart';
 import 'package:watchtower/modules/widgets/animated_empty_state.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/providers/storage_provider.dart';
@@ -353,6 +355,51 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     setState(() => _searchQuery = '');
   }
 
+  /// One "Export" entry, with the formats as sub-options.
+  Future<void> _showExportOptions() async {
+    final formats = await showModalBottomSheet<Set<LocalExportFormat>>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final l10n = sheetContext.l10n;
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  l10n.export_metadata,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              for (final format in LocalExportFormat.values)
+                ListTile(
+                  leading: const Icon(Broken.document_text),
+                  title: Text(format.label),
+                  subtitle: Text('.${format.extension}'),
+                  onTap: () => Navigator.pop(sheetContext, {format}),
+                ),
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Broken.folder_open),
+                title: Text(l10n.home_tab_all),
+                onTap: () => Navigator.pop(
+                  sheetContext,
+                  LocalExportFormat.values.toSet(),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (formats != null && mounted) await _export(formats);
+  }
+
   /// Writes the current scanner's works to the app's backup folder.
   Future<void> _export(Set<LocalExportFormat> formats) async {
     if (_exporting) return;
@@ -464,7 +511,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
               onSearchClear: _clearSearch,
               onScan: () => _scan(fullRescan: false),
               onFullRescan: () => _scan(fullRescan: true),
-              onExport: _export,
+              onExport: _showExportOptions,
             ),
             if (widget.itemType == null)
               _TypeSelector(
@@ -524,6 +571,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
                           _WorkSliverGrid(
                             works: visible,
                             onOpen: _openWork,
+                            onDetails: _openWorkDetails,
                             onPlay: _playWork,
                           ),
                         const SliverToBoxAdapter(child: SizedBox(height: 120)),
@@ -540,6 +588,21 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   }
 
   void _openWork(LocalWork work) {
+    if (work.isSocial) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => SocialFolderScreen(
+            work: work,
+            onPlay: (work, item) => unawaited(_playWork(work, file: item)),
+          ),
+        ),
+      );
+      return;
+    }
+    _openWorkDetails(work);
+  }
+
+  void _openWorkDetails(LocalWork work) {
     LocalWorkDetailSheet.show(
       context,
       work,
@@ -602,7 +665,11 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     if (work.isSocial) return item.title;
     if (!work.isSeries) return base;
     final key = item.episodeKey;
-    return key.isEmpty ? base : '$base · $key';
+    // Rows written with an older Isar layout can carry a chapter/part made of
+    // shifted bytes. Do not put that in the player title while the repair
+    // scan is still running.
+    if (key.isEmpty || RegExp(r'\d{10,}').hasMatch(key)) return base;
+    return '$base · $key';
   }
 }
 
@@ -670,7 +737,7 @@ class _Header extends StatelessWidget {
   final VoidCallback onSearchClear;
   final VoidCallback onScan;
   final VoidCallback onFullRescan;
-  final ValueChanged<Set<LocalExportFormat>> onExport;
+  final VoidCallback onExport;
 
   const _Header({
     required this.title,
@@ -822,44 +889,22 @@ class _Header extends StatelessWidget {
                 ),
               ),
               const PopupMenuDivider(),
-              for (final (value, format) in [
-                (2, LocalExportFormat.json),
-                (3, LocalExportFormat.markdown),
-                (4, LocalExportFormat.csv),
-                (5, LocalExportFormat.text),
-              ])
-                PopupMenuItem<int>(
-                  value: value,
-                  enabled: !isExporting && !isScanning,
-                  child: _menuRow(
-                    Broken.document_text,
-                    '${l10n.export_metadata} · ${format.label}',
-                  ),
-                ),
               PopupMenuItem<int>(
-                value: 6,
+                value: 2,
                 enabled: !isExporting && !isScanning,
                 child: _menuRow(
-                  Broken.folder_open,
-                  '${l10n.export_metadata} · ${l10n.home_tab_all}',
+                  Broken.document_text,
+                  l10n.export_metadata,
                 ),
               ),
             ],
             onSelected: (value) {
-              final formats = switch (value) {
-                2 => {LocalExportFormat.json},
-                3 => {LocalExportFormat.markdown},
-                4 => {LocalExportFormat.csv},
-                5 => {LocalExportFormat.text},
-                6 => LocalExportFormat.values.toSet(),
-                _ => null,
-              };
               if (value == 0) {
                 onScan();
               } else if (value == 1) {
                 onFullRescan();
-              } else if (formats != null) {
-                onExport(formats);
+              } else if (value == 2) {
+                onExport();
               }
             },
           ),
@@ -1035,11 +1080,13 @@ class _FilterBar extends StatelessWidget {
 class _WorkSliverGrid extends StatelessWidget {
   final List<LocalWork> works;
   final void Function(LocalWork) onOpen;
+  final void Function(LocalWork) onDetails;
   final void Function(LocalWork) onPlay;
 
   const _WorkSliverGrid({
     required this.works,
     required this.onOpen,
+    required this.onDetails,
     required this.onPlay,
   });
 
@@ -1072,7 +1119,7 @@ class _WorkSliverGrid extends StatelessWidget {
             onTap: () => works[i].isSeries || works[i].isSocial
                 ? onOpen(works[i])
                 : onPlay(works[i]),
-            onLongPress: () => onOpen(works[i]),
+            onLongPress: () => onDetails(works[i]),
           ),
           childCount: works.length,
         ),
@@ -1127,14 +1174,14 @@ class _WorkCard extends StatelessWidget {
                     children: [
                       Container(
                         color: cs.surfaceContainerHighest,
-                        child: poster != null
-                            ? Image.network(
-                                poster,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => _fallback(cs),
-                              )
-                            : _fallback(cs),
+                        child: _cover(cs, poster),
                       ),
+                      if (work.isSocial)
+                        Positioned(
+                          right: 6,
+                          bottom: 6,
+                          child: _SocialBadge(work: work),
+                        ),
                       if (work.isSeries)
                         Positioned(
                           top: 6,
@@ -1215,6 +1262,34 @@ class _WorkCard extends StatelessWidget {
     return parts.join(' · ');
   }
 
+  Widget _cover(ColorScheme cs, String? poster) {
+    if (poster != null) {
+      return Image.network(
+        poster,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _videoOrFallback(cs),
+      );
+    }
+    return _videoOrFallback(cs);
+  }
+
+  /// No usable catalogue poster: a frame from the first file is still a real
+  /// cover. This is what keeps camera clips and social folders from showing a
+  /// wall of generic placeholders.
+  Widget _videoOrFallback(ColorScheme cs) {
+    if (work.files.isNotEmpty &&
+        (work.isSocial ||
+            work.isSeries ||
+            work.kind == LocalMediaKind.movie ||
+            work.kind == LocalMediaKind.anime)) {
+      return VideoCoverThumb(
+        videoPath: work.files.first.filePath,
+        fallback: _fallback(cs),
+      );
+    }
+    return _fallback(cs);
+  }
+
   Widget _fallback(ColorScheme cs) {
     if (work.isSocial) {
       final style = _SocialStyle.of(work.canonicalKey, cs);
@@ -1234,6 +1309,31 @@ class _WorkCard extends StatelessWidget {
         },
         size: 30,
         color: cs.onSurface.withValues(alpha: 0.35),
+      ),
+    );
+  }
+}
+
+/// Small app badge over the extracted video frame.
+class _SocialBadge extends StatelessWidget {
+  final LocalWork work;
+
+  const _SocialBadge({required this.work});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final style = _SocialStyle.of(work.canonicalKey, cs);
+    return Container(
+      padding: const EdgeInsets.all(5),
+      decoration: const BoxDecoration(
+        color: Colors.black54,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        style.icon,
+        size: 15,
+        color: style.color == cs.onSurface ? Colors.white : style.color,
       ),
     );
   }

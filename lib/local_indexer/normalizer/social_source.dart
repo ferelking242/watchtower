@@ -70,7 +70,7 @@ class SocialSource {
         .toList();
     for (var i = parts.length - 2; i >= 0; i--) {
       final folder = _fold(parts[i]);
-      final source = _folders[folder];
+      final source = _folders[folder] ?? _folderPrefix(folder);
       if (source == null) continue;
       // "Facebook/Reels" and "Instagram/Reels" belong to the parent app, not
       // to a generic Reels bucket.
@@ -85,6 +85,18 @@ class SocialSource {
     final stem = base
         .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
         .toLowerCase();
+    // Screen recordings put the app after the date:
+    // "Screen_Recording_20261129_063536_TikTok.mp4". Without this the clip is
+    // parsed as a series episode (the timestamp becomes a huge episode number).
+    if (_screenRecording.hasMatch(stem)) {
+      for (final entry in _screenRecordingApps.entries) {
+        if (RegExp(
+          '(?:^|[_\\-. ])${RegExp.escape(entry.key)}(?:$|[_\\-. ])',
+        ).hasMatch(stem)) {
+          return entry.value;
+        }
+      }
+    }
     // Only `tiktok_…` / `reel-…` style names: a movie such as
     // "Snap.2017.mkv" must not become a Snapchat clip just because its title
     // starts with an app name.
@@ -100,8 +112,15 @@ class SocialSource {
   /// the app name: only the work card is labelled with the source.
   static String clipTitle(SocialSource source, String path) {
     final base = path.split(RegExp(r'[/\\]')).last;
-    var stem = base
-        .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
+    final rawStem = base.replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '');
+    if (_screenRecording.hasMatch(rawStem.toLowerCase())) {
+      final date = _screenDate.firstMatch(rawStem);
+      if (date != null) {
+        return '${source.label} ${date.group(1)}-${date.group(2)}-'
+            '${date.group(3)} ${date.group(4)}:${date.group(5)}';
+      }
+    }
+    var stem = rawStem
         .replaceAll(RegExp(r'[_\.]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -127,9 +146,18 @@ class SocialSource {
     );
   }
 
+  /// Folders such as "TikTokYou" or "Instagram Reels" still name the app.
+  static SocialSource? _folderPrefix(String folder) {
+    for (final entry in _folderPrefixes.entries) {
+      if (folder.startsWith(entry.key)) return entry.value;
+    }
+    return null;
+  }
+
   static SocialSource? _nearestSource(List<String> parts, int from) {
     for (var i = from; i >= 0; i--) {
-      final source = _folders[_fold(parts[i])];
+      final source =
+          _folders[_fold(parts[i])] ?? _folderPrefix(_fold(parts[i]));
       if (source != null) return source;
     }
     return null;
@@ -144,6 +172,54 @@ class SocialSource {
 
   static String _fold(String value) =>
       value.toLowerCase().replaceAll(RegExp(r'[\s\-_]+'), '').trim();
+
+  static final _screenRecording = RegExp(
+    r'screen[ _-]?record(?:ing)?',
+    caseSensitive: false,
+  );
+
+  static final _screenDate = RegExp(
+    r'(20\d{2})(\d{2})(\d{2})[ _-]?(\d{2})(\d{2})\d{2}',
+  );
+
+  /// Full app names only: `fb`, `yt` or `snap` would match random screen titles.
+  static const _screenRecordingApps = <String, SocialSource>{
+    'tiktok': tiktok,
+    'instagram': instagram,
+    'facebook': facebook,
+    'snapchat': snapchat,
+    'youtube': youtube,
+    'twitter': twitter,
+    'threads': threads,
+    'pinterest': pinterest,
+    'reddit': reddit,
+    'likee': likee,
+    'kwai': kwai,
+    'vimeo': vimeo,
+    'dailymotion': dailymotion,
+    'whatsapp': whatsapp,
+    'telegram': telegram,
+    'reels': reels,
+  };
+
+  /// Long, distinctive prefixes used when a folder adds a suffix ("TikTokYou").
+  static const _folderPrefixes = <String, SocialSource>{
+    'tiktok': tiktok,
+    'instagram': instagram,
+    'facebook': facebook,
+    'snapchat': snapchat,
+    'youtube': youtube,
+    'twitter': twitter,
+    'threads': threads,
+    'pinterest': pinterest,
+    'reddit': reddit,
+    'likee': likee,
+    'kwai': kwai,
+    'vimeo': vimeo,
+    'dailymotion': dailymotion,
+    'whatsapp': whatsapp,
+    'telegram': telegram,
+  };
 
   static const _folders = <String, SocialSource>{
     'tiktok': tiktok,

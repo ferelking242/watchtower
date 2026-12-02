@@ -10,6 +10,7 @@ import 'package:watchtower/local_indexer/engine/pipeline/isar_writer_stage.dart'
 import 'package:watchtower/local_indexer/engine/watcher/android_media_store.dart';
 import 'package:watchtower/local_indexer/engine/watcher/ios_media_library.dart';
 import 'package:watchtower/local_indexer/engine/watcher/fs_watcher.dart';
+import 'package:watchtower/local_indexer/models/local_file_cache.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/search/search_engine.dart';
 
@@ -137,6 +138,7 @@ class IndexerEngine {
       // differ only by case. Isar's unique indexes reject the next upsert, so
       // clean those rows once before the first batch reaches the writer.
       await _cache.ensureLoaded();
+      await _repairCorruptIndexedItems();
       await _repairDuplicateIndexedItems();
 
       // ── 1. Découverte ──────────────────────────────────────────────────────
@@ -327,6 +329,54 @@ class IndexerEngine {
   IndexerStatus get currentStatus => _lastStatus;
 
   // ── Internals ───────────────────────────────────────────────────────────────
+
+  /// Removes rows whose native offsets came from an older layout.
+  ///
+  /// Isar does not throw when a property moved: it reads the neighbouring
+  /// bytes, so seasons become huge negatives and timestamps become pointers.
+  /// Those rows are unusable; deleting them (and the cache entries that made
+  /// the next scan skip the files) forces a clean re-analysis.
+  Future<void> _repairCorruptIndexedItems() async {
+    final items = await _isar.localIndexedItems.where().findAll();
+    final corruptIds = [
+      for (final item in items)
+        if (_isCorruptIndexedItem(item)) item.id,
+    ];
+    if (corruptIds.isEmpty) return;
+    await _isar.writeTxn(() async {
+      await _isar.localIndexedItems.deleteAll(corruptIds);
+      await _isar.localFileCaches.clear();
+    });
+    _cache.clear();
+    for (final id in corruptIds) {
+      searchEngine.remove(id);
+    }
+  }
+
+  static bool _isCorruptIndexedItem(LocalIndexedItem item) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    bool badTimestamp(int value) {
+      if (value == 0) return false; // unknown, not necessarily corrupt
+      final millis = value.abs() < 100000000000 ? value * 1000 : value;
+      return millis < 946684800000 || millis > now + 86400000;
+    }
+
+    bool badOptional(int? value, int max) =>
+        value != null && (value < 0 || value > max);
+
+    return item.fileSize < 0 ||
+        badTimestamp(item.modifiedAt) ||
+        badTimestamp(item.indexedAt) ||
+        (item.updatedAt != null && badTimestamp(item.updatedAt!)) ||
+        RegExp(r'\d{10,}').hasMatch(item.episodeKey) ||
+        badOptional(item.season, 1000) ||
+        badOptional(item.episode, 100000) ||
+        badOptional(item.chapter, 1000000) ||
+        badOptional(item.volume, 10000) ||
+        badOptional(item.part, 10000) ||
+        (item.durationSeconds != null &&
+            (item.durationSeconds! < 0 || item.durationSeconds! > 604800));
+  }
 
   Future<void> _repairDuplicateIndexedItems() async {
     final items = await _isar.localIndexedItems.where().findAll();

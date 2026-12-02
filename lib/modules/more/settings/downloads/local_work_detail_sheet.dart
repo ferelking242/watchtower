@@ -389,7 +389,9 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
                     ),
                     subtitle: Text(
                       [
-                        if (item.episodeKey.isNotEmpty) item.episodeKey,
+                        if (item.episodeKey.isNotEmpty &&
+                            !RegExp(r'\d{10,}').hasMatch(item.episodeKey))
+                          item.episodeKey,
                         p.basename(item.filePath),
                       ].join(' · '),
                       maxLines: 1,

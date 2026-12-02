@@ -138,6 +138,12 @@ class FileCache {
     }
   }
 
+  /// Empties the RAM tier after the persisted cache was cleared.
+  void clear() {
+    _ramCache.clear();
+    _accessOrder.clear();
+  }
+
   // ── API publique ───────────────────────────────────────────────────────────
 
   /// Returns the subset of [paths] whose persisted signature still matches
