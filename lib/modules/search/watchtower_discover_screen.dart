@@ -32,6 +32,7 @@ import 'package:watchtower/modules/search/widgets/watch_discover_drawer.dart';
 import 'package:watchtower/ui/widgets/namida_app_bar.dart';
 import 'package:watchtower/modules/widgets/offline_content_state.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
 
 // ── Display mode ───────────────────────────────────────────────────────────────
 
@@ -1084,15 +1085,7 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
               _DiscoveryHeader(
                 currentMode: _mode,
                 customSourceName: _customSource?.name,
-                cs: cs,
-                isDark: isDark,
                 searchCollapsed: _searchCollapsed && showSearch,
-                onDrawerTap: () {
-                  _drawerKey.currentState?.toggle();
-                  ref
-                      .read(sideDrawerOpenProvider.notifier)
-                      .set(_drawerKey.currentState?.isOpened ?? false);
-                },
                 moreButton: _buildMoreButton(context, cs, isDark),
                 onSearchTap: _expandSearch,
                 onModeChanged: (m) {
@@ -1952,10 +1945,7 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
 class _DiscoveryHeader extends StatelessWidget {
   final _DiscoverMode currentMode;
   final String? customSourceName;
-  final ColorScheme cs;
-  final bool isDark;
   final bool searchCollapsed;
-  final VoidCallback onDrawerTap;
   final Widget moreButton;
   final VoidCallback onSearchTap;
   final void Function(_DiscoverMode) onModeChanged;
@@ -1963,10 +1953,7 @@ class _DiscoveryHeader extends StatelessWidget {
   const _DiscoveryHeader({
     required this.currentMode,
     required this.customSourceName,
-    required this.cs,
-    required this.isDark,
     required this.searchCollapsed,
-    required this.onDrawerTap,
     required this.moreButton,
     required this.onSearchTap,
     required this.onModeChanged,
@@ -1977,57 +1964,43 @@ class _DiscoveryHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Row 1: hamburger + "Discovery" title + action buttons ────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 4),
+        const WatchtowerHeader(),
+        // Mode pills (Watch / Manga / Novel / Music / Custom) + actions.
+        SizedBox(
+          height: 48,
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // ── Hamburger — Namida Broken.menu_1 ────────────────────────
-              NamidaAppBarIcon(icon: Broken.menu_1, onPressed: onDrawerTap),
-              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  context.l10n.discover_title,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  padding: const EdgeInsets.fromLTRB(20, 2, 8, 6),
+                  child: Row(
+                    children: _DiscoverMode.values.map((m) {
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 9),
+                        child: _ModePill(
+                          icon: m.icon,
+                          label: m == _DiscoverMode.custom &&
+                                  customSourceName != null
+                              ? customSourceName!
+                              : m.label(context.l10n),
+                          selected: currentMode == m,
+                          onTap: () => onModeChanged(m),
+                        ),
+                      );
+                    }).toList(),
                   ),
                 ),
               ),
-              // Search icon (when bar is collapsed)
-              if (searchCollapsed) ...[
-                NamidaAppBarIcon(icon: Broken.search_normal_1, onPressed: onSearchTap),
-                const SizedBox(width: 2),
-              ],
-              // More button
+              if (searchCollapsed)
+                NamidaAppBarIcon(
+                  icon: Broken.search_normal_1,
+                  onPressed: onSearchTap,
+                ),
               moreButton,
+              const SizedBox(width: 12),
             ],
-          ),
-        ),
-        // ── Row 2: Mode pills (Watch / Manga / Novel / Music / Custom) ──────
-        SizedBox(
-          height: 48,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            padding: const EdgeInsets.fromLTRB(16, 2, 12, 6),
-            child: Row(
-              children: _DiscoverMode.values.map((m) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 9),
-                  child: _ModePill(
-                    icon: m.icon,
-                    label: m == _DiscoverMode.custom && customSourceName != null
-                        ? customSourceName!
-                        : m.label(context.l10n),
-                    selected: currentMode == m,
-                    onTap: () => onModeChanged(m),
-                  ),
-                );
-              }).toList(),
-            ),
           ),
         ),
       ],

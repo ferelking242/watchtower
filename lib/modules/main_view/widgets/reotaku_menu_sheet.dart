@@ -190,7 +190,7 @@ class _MenuSheetState extends State<_MenuSheet> {
                       Icon(
                         Broken.search_normal,
                         size: 20,
-                        color: cs.onSurface.withValues(alpha: 0.45),
+                        color: cs.primary.withValues(alpha: 0.8),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
@@ -223,7 +223,7 @@ class _MenuSheetState extends State<_MenuSheet> {
                           child: Icon(
                             Broken.close_circle,
                             size: 18,
-                            color: cs.onSurface.withValues(alpha: 0.45),
+                            color: cs.primary.withValues(alpha: 0.8),
                           ),
                         ),
                     ],
@@ -330,7 +330,7 @@ class _MenuTile extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(entry.icon, size: 20, color: cs.onSurface),
+            Icon(entry.icon, size: 20, color: cs.primary),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -388,7 +388,7 @@ class _HelpCard extends StatelessWidget {
                     Icon(
                       entries[i].icon,
                       size: 20,
-                      color: cs.onSurface.withValues(alpha: 0.7),
+                      color: cs.primary,
                     ),
                     const SizedBox(width: 14),
                     Expanded(

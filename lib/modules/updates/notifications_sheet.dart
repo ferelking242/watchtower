@@ -311,7 +311,7 @@ class _EmptyNotifications extends StatelessWidget {
             Icon(
               icon,
               size: 30,
-              color: cs.onSurface.withValues(alpha: 0.35),
+              color: cs.primary.withValues(alpha: 0.45),
             ),
             const SizedBox(height: 18),
             Text(
@@ -362,7 +362,7 @@ class _RoundButton extends StatelessWidget {
             color: cs.outlineVariant.withValues(alpha: 0.2),
           ),
         ),
-        child: Icon(icon, size: 20, color: cs.onSurface),
+        child: Icon(icon, size: 20, color: cs.primary),
       ),
     );
   }

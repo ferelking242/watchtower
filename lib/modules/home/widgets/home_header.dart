@@ -272,7 +272,7 @@ class _RoundSheetButton extends StatelessWidget {
             color: cs.outlineVariant.withValues(alpha: 0.2),
           ),
         ),
-        child: Icon(icon, size: 20, color: cs.onSurface),
+        child: Icon(icon, size: 20, color: cs.primary),
       ),
     );
   }
@@ -351,7 +351,7 @@ class _ProfileCard extends StatelessWidget {
             Icon(
               Broken.arrow_right_3,
               size: 18,
-              color: cs.onSurface.withValues(alpha: 0.35),
+              color: cs.primary.withValues(alpha: 0.6),
             ),
           ],
         ),
@@ -462,7 +462,7 @@ class _AccountActionCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 22, color: cs.onSurface),
+            Icon(icon, size: 22, color: cs.primary),
             const Spacer(),
             Text(
               label,
@@ -502,7 +502,7 @@ class _AccountRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 16),
         child: Row(
           children: [
-            Icon(icon, size: 22, color: cs.onSurface),
+            Icon(icon, size: 22, color: cs.primary),
             const SizedBox(width: 16),
             Text(
               label,

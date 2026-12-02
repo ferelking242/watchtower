@@ -4,14 +4,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:isar_community/isar.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/eval/model/m_bridge.dart' show botToast;
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/category.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/settings.dart';
-import 'package:watchtower/models/update.dart';
 import 'package:watchtower/modules/library/library_screen.dart';
 import 'package:watchtower/modules/library/local_source_reassignment_screen.dart';
 import 'package:watchtower/modules/library/providers/isar_providers.dart';
@@ -20,10 +18,7 @@ import 'package:watchtower/modules/library/services/library_maintenance.dart';
 import 'package:watchtower/modules/library/services/maintenance_notification_service.dart';
 import 'package:watchtower/modules/library/widgets/library_dialogs.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
-import 'package:watchtower/modules/home/widgets/home_header.dart'
-    show Account3DButton, showAccountSheet;
-import 'package:watchtower/modules/main_view/widgets/reotaku_menu_sheet.dart';
-import 'package:watchtower/modules/updates/notifications_sheet.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
 import 'package:watchtower/modules/more/categories/providers/isar_providers.dart';
@@ -58,9 +53,10 @@ class MainLibraryScreen extends ConsumerStatefulWidget {
 class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  final ScrollController _tabScrollController = ScrollController();
+  final PageController _tabPageController = PageController();
   final Map<int, GlobalKey> _tabKeys = {};
   int _selectedTab = 0;
+  int _tabPage = 0;
   Settings? _cachedSettings;
 
   @override
@@ -74,7 +70,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
 
   @override
   void dispose() {
-    _tabScrollController.dispose();
+    _tabPageController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -97,17 +93,24 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     setState(() => _selectedTab = index);
     ref.read(mangasListStateProvider.notifier).clear();
     ref.read(isLongPressedStateProvider.notifier).update(false);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final tabContext = _tabKeys[index]?.currentContext;
-      if (tabContext != null) {
-        Scrollable.ensureVisible(
-          tabContext,
-          alignment: 0.5,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-        );
-      }
+    final page = index ~/ 3;
+    if (page != _tabPage) {
+      _tabPageController.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  void _onTabPageChanged(int page) {
+    if (page == _tabPage) return;
+    setState(() {
+      _tabPage = page;
+      if (_selectedTab ~/ 3 != page) _selectedTab = page * 3;
     });
+    ref.read(mangasListStateProvider.notifier).clear();
+    ref.read(isLongPressedStateProvider.notifier).update(false);
   }
 
   void _enterSelection() {
@@ -129,80 +132,6 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
           const <Manga>[];
     }
     return result;
-  }
-
-  Widget _buildTopBar(BuildContext context, ColorScheme cs) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => context.go('/Library'),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset(
-                      'assets/app_icons/icon.png',
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.contain,
-                    ),
-                    const SizedBox(width: 8),
-                    Transform(
-                      alignment: Alignment.centerLeft,
-                      transform: Matrix4.skewX(-0.04),
-                      child: Text(
-                        'WATCH\nTOWER',
-                        style: TextStyle(
-                          fontFamily: 'Bangers',
-                          fontSize: 24,
-                          height: 0.84,
-                          letterSpacing: 0.6,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          _TopBarIcon(
-            icon: Broken.menu_1,
-            iconSize: 24,
-            onTap: () => showReOtakuMenuSheet(context),
-          ),
-          const SizedBox(width: 6),
-          _buildNotificationBell(context, cs),
-          const SizedBox(width: 6),
-          Account3DButton(
-            size: 42,
-            onTap: () => showAccountSheet(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNotificationBell(BuildContext context, ColorScheme cs) {
-    return StreamBuilder(
-      stream: isar.updates.where().watch(fireImmediately: true),
-      builder: (context, snapshot) {
-        final count = (snapshot.data as List?)?.length ?? 0;
-        return _TopBarIcon(
-          icon: Broken.notification_1,
-          iconSize: 24,
-          badgeCount: count,
-          onTap: () => showNotificationsSheet(context),
-        );
-      },
-    );
   }
 
   Widget _buildHeader(dynamic l10n, ColorScheme cs, List<Manga> mangaList) {
@@ -251,24 +180,22 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
           color: const Color.fromRGBO(120, 120, 128, 0.24),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final tabWidth = constraints.maxWidth / 3;
-            return SingleChildScrollView(
-              controller: _tabScrollController,
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              child: Row(
+        child: PageView(
+          controller: _tabPageController,
+          physics: const PageScrollPhysics(),
+          clipBehavior: Clip.none,
+          onPageChanged: _onTabPageChanged,
+          children: [
+            for (var page = 0; page < 2; page++)
+              Row(
                 children: [
-                  for (var i = 0; i < _kLibTypes.length; i++)
-                    SizedBox(
-                      width: tabWidth,
+                  for (var i = page * 3; i < page * 3 + 3; i++)
+                    Expanded(
                       child: _buildTabButton(i, l10n, cs, entries),
                     ),
                 ],
               ),
-            );
-          },
+          ],
         ),
       ),
     );
@@ -508,7 +435,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildTopBar(context, cs),
+            const WatchtowerHeader(),
             _buildHeader(l10n, cs, mangaList),
             _buildTabs(l10n, cs, entries),
             const SizedBox(height: 12),
@@ -1608,50 +1535,3 @@ class _ShortsPlaceholder extends StatelessWidget {
     );
   }
 }
-
-/// Icon button used by the re:otaku-style top bar. The optional badge shows
-/// the number of pending library updates without adding a second row.
-class _TopBarIcon extends StatelessWidget {
-  const _TopBarIcon({
-    required this.icon,
-    required this.onTap,
-    this.iconSize = 22,
-    this.badgeCount = 0,
-  });
-
-  final IconData icon;
-  final VoidCallback onTap;
-  final double iconSize;
-  final int badgeCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final iconWidget = Icon(icon, size: iconSize, color: cs.onSurface);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: 40,
-        height: 40,
-        child: Center(
-          child: badgeCount > 0
-              ? Badge(
-                  backgroundColor: cs.error,
-                  textColor: cs.onError,
-                  label: Text(
-                    badgeCount > 99 ? '99+' : '$badgeCount',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  child: iconWidget,
-                )
-              : iconWidget,
-        ),
-      ),
-    );
-  }
-}
-

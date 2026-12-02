@@ -83,24 +83,24 @@ class LibrarySkeleton extends StatelessWidget {
   }
 }
 
-/// Full-page skeleton for the boot gate: the library header, the category tabs
-/// and the grid, all in one shimmer.
+/// Boot gate placeholder. The real header and tabs are already on screen, so
+/// a full-page shimmer would flash a second copy of the UI; keep it to a
+/// small accent spinner in the content area.
 class LibraryBootSkeleton extends StatelessWidget {
   const LibraryBootSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(height: 10),
-        Padding(
-          padding: EdgeInsets.fromLTRB(14, 0, 14, 0),
-          child: SizedBox(height: 34, child: LibraryTabsSkeleton()),
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: CircularProgressIndicator(
+          strokeWidth: 2.4,
+          color: cs.primary,
         ),
-        SizedBox(height: 8),
-        Expanded(child: LibrarySkeleton()),
-      ],
+      ),
     );
   }
 }
