@@ -199,6 +199,7 @@ class NavigationOrderState extends _$NavigationOrderState {
   /// then the cross-type library, Explorer and the menu.
   final items = [
     '/AnimeLibrary',
+    '/discover',
     '/MoviesLibrary',
     '/SeriesLibrary',
     '/MangaLibrary',
@@ -254,6 +255,20 @@ class NavigationOrderState extends _$NavigationOrderState {
     '/discover',
   ];
 
+  /// Library-only order shipped just before Discovery moved next to the Hub.
+  static const _libraryOnlyDefault = [
+    '/AnimeLibrary',
+    '/MoviesLibrary',
+    '/SeriesLibrary',
+    '/MangaLibrary',
+    '/NovelLibrary',
+    '/MusicLibrary',
+    '/GameLibrary',
+    '/Library',
+    '/browse',
+    '/telegram',
+  ];
+
   /// Order briefly shipped with Movies first (before the hub was added back).
   static const _moviesFirstDefault = [
     '/MoviesLibrary',
@@ -305,6 +320,7 @@ class NavigationOrderState extends _$NavigationOrderState {
         stored.isEmpty ||
             _sameOrder(stored, _legacyDefault) ||
             _sameOrder(stored, _previousDefault) ||
+            _sameOrder(stored, _libraryOnlyDefault) ||
             _sameOrder(stored, _moviesFirstDefault) ||
             _sameOrder(stored, _homeFirstDefault)
         ? List<String>.from(items)

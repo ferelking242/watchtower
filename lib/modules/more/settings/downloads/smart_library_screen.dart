@@ -21,6 +21,8 @@ import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/audio_player/audio_player_screen.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/video_player/video_player_screen.dart';
+import 'package:watchtower/modules/more/settings/downloads/local_folder_screen.dart';
+import 'package:watchtower/modules/more/settings/downloads/local_series_detail_screen.dart';
 import 'package:watchtower/modules/more/settings/downloads/local_work_detail_sheet.dart';
 import 'package:watchtower/modules/more/settings/downloads/social_folder_screen.dart';
 import 'package:watchtower/modules/more/settings/downloads/video_cover_thumb.dart';
@@ -43,7 +45,26 @@ class SmartLibraryScreen extends ConsumerStatefulWidget {
 }
 
 /// Filter applied to the library grid.
-enum _SmartLibraryFilter { all, movies, series, social, review }
+enum _SmartLibraryFilter { all, movies, series, social, folders, review }
+
+/// One physical folder that contains indexed media.
+class _LocalFolder {
+  final String path;
+  final String name;
+  final List<LocalIndexedItem> files;
+
+  const _LocalFolder({
+    required this.path,
+    required this.name,
+    required this.files,
+  });
+}
+
+bool _isVideoKind(LocalMediaKind kind) =>
+    kind == LocalMediaKind.movie ||
+    kind == LocalMediaKind.series ||
+    kind == LocalMediaKind.anime ||
+    kind == LocalMediaKind.social;
 
 /// Well-known shared-storage folders that hold media. Used as a fallback when
 /// the storage root itself cannot be listed.
@@ -75,6 +96,7 @@ const _androidMusicDirectories = [
 /// the app's own documents folder.
 class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   _SmartLibraryFilter _filter = _SmartLibraryFilter.all;
+  bool _folderGrid = true;
   bool _starting = false;
 
   final _searchController = TextEditingController();
@@ -301,6 +323,9 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
           return !work.isSocial && work.isSeries;
         case _SmartLibraryFilter.social:
           return work.isSocial;
+        case _SmartLibraryFilter.folders:
+          // Folder mode renders [LocalFolder] entries, not works.
+          return false;
         case _SmartLibraryFilter.review:
           return !work.isSocial &&
               (work.kind == LocalMediaKind.unknown ||
@@ -332,6 +357,68 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       }
       return false;
     }).toList();
+  }
+
+  List<_LocalFolder> _foldersFor(List<LocalWork> works) {
+    final byPath = <String, List<LocalIndexedItem>>{};
+    for (final work in works) {
+      for (final file in work.files) {
+        if (!_kindAllowed(file.kind)) continue;
+        byPath.putIfAbsent(p.dirname(file.filePath), () => []).add(file);
+      }
+    }
+    final folders = [
+      for (final entry in byPath.entries)
+        _LocalFolder(
+          path: entry.key,
+          name: p.basename(entry.key).isEmpty
+              ? entry.key
+              : p.basename(entry.key),
+          files: entry.value
+            ..sort((a, b) => a.title.toLowerCase().compareTo(
+                  b.title.toLowerCase(),
+                )),
+        ),
+    ];
+    folders.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+    return folders;
+  }
+
+  List<_LocalFolder> _searchFolders(List<_LocalFolder> folders) {
+    final query = _searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return folders;
+    return folders.where((folder) {
+      if (folder.name.toLowerCase().contains(query) ||
+          folder.path.toLowerCase().contains(query)) {
+        return true;
+      }
+      return folder.files.any(
+        (file) =>
+            file.title.toLowerCase().contains(query) ||
+            file.rawFilename.toLowerCase().contains(query),
+      );
+    }).toList();
+  }
+
+  void _openFolder(_LocalFolder folder) {
+    if (folder.files.isEmpty) return;
+    final work = LocalWork(
+      canonicalKey: folder.path,
+      title: folder.name,
+      kind: folder.files.first.kind,
+      files: folder.files,
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LocalFolderScreen(
+          folder: folder.name,
+          files: folder.files,
+          onPlay: (item) => unawaited(_playWork(work, file: item)),
+        ),
+      ),
+    );
   }
 
   void _openSearch() {
@@ -543,7 +630,16 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
                     ],
                   ),
                   data: (allWorks) {
-                    final visible = _searchWorks(_filterWorks(allWorks));
+                    final isFolders = _filter == _SmartLibraryFilter.folders;
+                    final folders = isFolders
+                        ? _searchFolders(_foldersFor(allWorks))
+                        : const <_LocalFolder>[];
+                    final visible = isFolders
+                        ? const <LocalWork>[]
+                        : _searchWorks(_filterWorks(allWorks));
+                    final isEmpty = isFolders
+                        ? folders.isEmpty
+                        : visible.isEmpty;
                     return CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
@@ -555,7 +651,16 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
                             onChanged: (f) => setState(() => _filter = f),
                           ),
                         ),
-                        if (visible.isEmpty)
+                        if (isFolders)
+                          SliverToBoxAdapter(
+                            child: _FolderToolbar(
+                              count: folders.length,
+                              isGrid: _folderGrid,
+                              onChanged: (isGrid) =>
+                                  setState(() => _folderGrid = isGrid),
+                            ),
+                          ),
+                        if (isEmpty)
                           SliverFillRemaining(
                             hasScrollBody: false,
                             child: AnimatedEmptyState(
@@ -566,6 +671,16 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
                                   ? Broken.refresh_2
                                   : Broken.folder_open,
                             ),
+                          )
+                        else if (isFolders && _folderGrid)
+                          _FolderSliverGrid(
+                            folders: folders,
+                            onOpen: _openFolder,
+                          )
+                        else if (isFolders)
+                          _FolderSliverList(
+                            folders: folders,
+                            onOpen: _openFolder,
                           )
                         else
                           _WorkSliverGrid(
@@ -595,6 +710,16 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
             work: work,
             onPlay: (work, item) => unawaited(_playWork(work, file: item)),
           ),
+        ),
+      );
+      return;
+    }
+    if (work.isSeries) {
+      unawaited(
+        LocalSeriesDetailScreen.open(
+          context,
+          work,
+          onPlay: (work, item) => unawaited(_playWork(work, file: item)),
         ),
       );
       return;
@@ -1015,6 +1140,7 @@ class _FilterBar extends StatelessWidget {
           Broken.musicnote,
         ),
       ],
+      (_SmartLibraryFilter.folders, l10n.local_folder, Broken.folder_open),
       (_SmartLibraryFilter.review, l10n.smart_to_review, Broken.warning_2),
     ];
     final cs = Theme.of(context).colorScheme;
@@ -1072,9 +1198,317 @@ class _FilterBar extends StatelessWidget {
     );
   }
 }
+// ── Folder section ────────────────────────────────────────────────────────────
+
+class _FolderToolbar extends StatelessWidget {
+  final int count;
+  final bool isGrid;
+  final ValueChanged<bool> onChanged;
+
+  const _FolderToolbar({
+    required this.count,
+    required this.isGrid,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+      child: Row(
+        children: [
+          Icon(
+            Broken.folder_open,
+            size: 16,
+            color: cs.onSurface.withValues(alpha: .65),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            '$count ${context.l10n.local_folder}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurface.withValues(alpha: .7),
+            ),
+          ),
+          const Spacer(),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: context.l10n.grid_size,
+            onPressed: () => onChanged(true),
+            icon: Icon(
+              Broken.grid_2,
+              size: 18,
+              color: isGrid ? cs.primary : cs.onSurface.withValues(alpha: .55),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: context.l10n.library,
+            onPressed: () => onChanged(false),
+            icon: Icon(
+              Broken.menu_1,
+              size: 18,
+              color: !isGrid ? cs.primary : cs.onSurface.withValues(alpha: .55),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FolderSliverGrid extends StatelessWidget {
+  final List<_LocalFolder> folders;
+  final void Function(_LocalFolder) onOpen;
+
+  const _FolderSliverGrid({required this.folders, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.of(context).size.width;
+    final columns = width >= 1200
+        ? 6
+        : width >= 900
+        ? 5
+        : width >= 700
+        ? 4
+        : 3;
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      sliver: SliverGrid(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          childAspectRatio: 0.88,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, i) => _FolderCard(
+            folder: folders[i],
+            onTap: () => onOpen(folders[i]),
+          ),
+          childCount: folders.length,
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderSliverList extends StatelessWidget {
+  final List<_LocalFolder> folders;
+  final void Function(_LocalFolder) onOpen;
+
+  const _FolderSliverList({required this.folders, required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      sliver: SliverList(
+        delegate: SliverChildBuilderDelegate(
+          (context, i) => Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _FolderTile(
+              folder: folders[i],
+              onTap: () => onOpen(folders[i]),
+            ),
+          ),
+          childCount: folders.length,
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderCard extends StatelessWidget {
+  final _LocalFolder folder;
+  final VoidCallback onTap;
+
+  const _FolderCard({required this.folder, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final first = folder.files.first;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  VideoCoverThumb(
+                    videoPath: first.filePath,
+                    enabled: _isVideoKind(first.kind),
+                    fallback: ColoredBox(
+                      color: cs.surfaceContainerHighest,
+                      child: Center(
+                        child: Icon(
+                          Broken.folder_open,
+                          size: 34,
+                          color: cs.onSurface.withValues(alpha: .45),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Color(0xCC000000)],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 7,
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Broken.folder_open,
+                          size: 13,
+                          color: Colors.white70,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${folder.files.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            folder.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: cs.onSurface,
+            ),
+          ),
+          Text(
+            '${folder.files.length} ${context.l10n.media_unit_videos}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              color: cs.onSurface.withValues(alpha: .55),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FolderTile extends StatelessWidget {
+  final _LocalFolder folder;
+  final VoidCallback onTap;
+
+  const _FolderTile({required this.folder, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHighest.withValues(alpha: .55),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 78,
+                  height: 54,
+                  child: VideoCoverThumb(
+                    videoPath: folder.files.first.filePath,
+                    enabled: _isVideoKind(folder.files.first.kind),
+                    fallback: ColoredBox(
+                      color: cs.surface,
+                      child: Icon(
+                        Broken.folder_open,
+                        size: 24,
+                        color: cs.onSurface.withValues(alpha: .45),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      folder.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: cs.onSurface.withValues(alpha: .55),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${folder.files.length} ${context.l10n.media_unit_videos}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: cs.onSurface.withValues(alpha: .65),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Broken.arrow_right_3,
+                size: 17,
+                color: cs.onSurface.withValues(alpha: .45),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ── Work grid ─────────────────────────────────────────────────────────────────
 
-/// Grid of indexed works. Each card is one movie or one season of a series,
+/// Grid of indexed works. Each card is one movie or one series,
 /// with its poster (from the metadata sidecar when available), the episode
 /// count and, when the season is incomplete, the numbers that are missing.
 class _WorkSliverGrid extends StatelessWidget {
@@ -1119,7 +1553,9 @@ class _WorkSliverGrid extends StatelessWidget {
             onTap: () => works[i].isSeries || works[i].isSocial
                 ? onOpen(works[i])
                 : onPlay(works[i]),
-            onLongPress: () => onDetails(works[i]),
+            onLongPress: () => works[i].isSeries || works[i].isSocial
+                ? onOpen(works[i])
+                : onDetails(works[i]),
           ),
           childCount: works.length,
         ),
@@ -1249,10 +1685,13 @@ class _WorkCard extends StatelessWidget {
       return parts.join(' · ');
     }
     final parts = <String>[
-      if (work.isSeries && (work.season ?? 1) > 1)
+      if (work.isSeries && work.seasons.length > 1) work.seasonLabel,
+      if (work.isSeries && work.seasons.length == 1 && (work.season ?? 1) > 1)
         context.l10n.media_season_n(work.season!),
       if (metadata?.year != null) '${metadata!.year}',
-      if (work.isSeries && work.episodes.isNotEmpty)
+      if (work.isSeries &&
+          work.seasons.length == 1 &&
+          work.episodes.isNotEmpty)
         'S${work.season ?? 1}E${work.episodes.first}'
             '${work.episodes.length > 1 ? '-E${work.episodes.last}' : ''}',
       if (!work.isSeries && work.kind == LocalMediaKind.movie)

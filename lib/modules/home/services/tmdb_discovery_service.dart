@@ -47,12 +47,17 @@ class TmdbMedia {
 
   String get displayTitle => titleFr ?? titleEn ?? 'Sans titre';
 
-  String? get bestCover =>
-      posterPath != null ? 'https://image.tmdb.org/t/p/w500$posterPath' : null;
+  String? get bestCover => posterPath == null
+      ? null
+      : posterPath!.startsWith('http')
+      ? posterPath
+      : 'https://image.tmdb.org/t/p/w500$posterPath';
 
-  String? get bannerImage => backdropPath != null
-      ? 'https://image.tmdb.org/t/p/w1280$backdropPath'
-      : null;
+  String? get bannerImage => backdropPath == null
+      ? null
+      : backdropPath!.startsWith('http')
+      ? backdropPath
+      : 'https://image.tmdb.org/t/p/w1280$backdropPath';
 
   int? get averageScore =>
       voteAverage != null ? (voteAverage! * 10).round() : null;

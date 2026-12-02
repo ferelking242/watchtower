@@ -24,7 +24,7 @@ const _kRouteIcon = <String, IconData>{
   '/GameLibrary': Broken.game,
   '/ShortLibrary': Broken.video_vertical,
   '/Library': Broken.archive,
-  '/discover': Broken.search_normal_1,
+  '/discover': Broken.discover_1,
   '/browse': Broken.global,
   '/history': Broken.refresh,
   '/updates': Broken.notification_bing,

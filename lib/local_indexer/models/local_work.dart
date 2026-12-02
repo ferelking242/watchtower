@@ -1,10 +1,13 @@
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/normalizer/social_source.dart';
 
-/// A logical work assembled from the indexed files that share a canonical key
-/// and season. The Smart Library lists works, not raw files, so movies and
-/// series read like a real library: one poster, an episode count and the
-/// episode numbers that are missing between the ones on disk.
+/// A logical work assembled from the indexed files that share a canonical key.
+/// The Smart Library lists works, not raw files, so movies and series read like
+/// a real library: one poster, an episode count and the episode numbers that
+/// are missing between the ones on disk.
+///
+/// A series is one work across all its seasons; [seasons] exposes the season
+/// numbers and the detail page splits the episodes by season.
 class LocalWork {
   final String canonicalKey;
   final String title;
@@ -41,37 +44,67 @@ class LocalWork {
       files.map((f) => f.episode).whereType<int>().where((e) => e > 0).toList()
         ..sort();
 
-  /// Episode numbers present on disk, ascending.
+  /// Episode numbers present on disk, ascending. Season numbers are not part
+  /// of this list; [files] keeps the season beside each episode.
   List<int> get episodes => _episodeNumbers;
 
   int? get lastEpisode => _episodeNumbers.isEmpty ? null : _episodeNumbers.last;
 
-  /// Numbers absent between the first and the last indexed episode. An empty
-  /// list means the season is contiguous as far as the index can tell.
+  /// Season numbers present on disk, ascending.
+  List<int> get seasons {
+    final values = files.map((f) => f.season ?? 1).toSet().toList()..sort();
+    return values;
+  }
+
+  /// "S1" for a one-season show, "S1–S3" for a multi-season work.
+  String get seasonLabel {
+    final values = seasons;
+    if (values.isEmpty) return '';
+    if (values.length == 1) return 'S${values.first}';
+    return 'S${values.first}–S${values.last}';
+  }
+
+  /// Number of episode files, counting the same episode number once per
+  /// season. Using a global set made a ten-season show look like ten episodes.
+  int get episodeCount => files
+      .where((f) => f.episode != null && f.episode! > 0)
+      .length;
+
+  /// Numbers absent between the first and the last indexed episode, computed
+  /// per season. An empty list means every season is contiguous as far as the
+  /// index can tell.
   List<int> get missingEpisodes {
-    final present = _episodeNumbers.toSet();
-    if (present.length < 2) return const [];
-    final first = present.reduce((a, b) => a < b ? a : b);
-    final last = present.reduce((a, b) => a > b ? a : b);
-    // A single file named "E1200" must not invent 1199 holes.
-    if (last - first > 500) return const [];
-    return [
-      for (var e = first; e <= last; e++)
-        if (!present.contains(e)) e,
-    ];
+    final bySeason = <int, Set<int>>{};
+    for (final file in files) {
+      final episode = file.episode;
+      if (episode == null || episode <= 0) continue;
+      bySeason.putIfAbsent(file.season ?? 1, () => <int>{}).add(episode);
+    }
+    final missing = <int>[];
+    for (final present in bySeason.values) {
+      if (present.length < 2) continue;
+      final first = present.reduce((a, b) => a < b ? a : b);
+      final last = present.reduce((a, b) => a > b ? a : b);
+      // A single file named "E1200" must not invent 1199 holes.
+      if (last - first > 500) continue;
+      for (var e = first; e <= last; e++) {
+        if (!present.contains(e)) missing.add(e);
+      }
+    }
+    return missing;
   }
 
   /// Episode label for the card subtitle, e.g. "12 épisodes" or "Film".
   String get episodeLabel {
     if (!isSeries) return '';
-    final count = episodes.isEmpty ? fileCount : episodes.length;
+    final count = episodeCount > 0 ? episodeCount : fileCount;
     return '$count';
   }
 
   /// Groups indexed files into works.
   ///
-  /// Series are split per season so "S01" and "S02" become separate entries
-  /// with their own gap analysis; movies stay whole.
+  /// A series is one work across all seasons. The detail page groups its
+  /// [files] by season, so "S01" and "S02" no longer produce two cards.
   static List<LocalWork> group(List<LocalIndexedItem> items) {
     final buckets = <String, List<LocalIndexedItem>>{};
     for (final item in items) {
@@ -97,12 +130,7 @@ class LocalWork {
                   : 'single:${item.canonicalKey}');
         bucketKey = 'music:${(artist ?? '').toLowerCase()}:$albumKey';
       } else {
-        final seasonKey =
-            item.kind == LocalMediaKind.series ||
-                item.kind == LocalMediaKind.anime
-            ? 's${item.season ?? 1}'
-            : 'film';
-        bucketKey = '${item.kind.name}:${item.canonicalKey}:$seasonKey';
+        bucketKey = '${item.kind.name}:${item.canonicalKey}';
       }
       buckets.putIfAbsent(bucketKey, () => []).add(item);
     }

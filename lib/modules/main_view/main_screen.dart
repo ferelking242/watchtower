@@ -1112,8 +1112,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     // ── Routes absents du destMap → dock classique n'affichait que 2 éléments ─
     if (dest.contains('/discover')) {
       destMap['/discover'] = NavigationDestination(
-        selectedIcon: const Icon(Broken.global_search),
-        icon: const Icon(Broken.global_search),
+        selectedIcon: const Icon(Broken.discover),
+        icon: const Icon(Broken.discover_1),
         label: l10n.nav_discover,
       );
     }
@@ -1307,8 +1307,8 @@ class _TabletLayoutState extends State<_TabletLayout> {
     ),
     (
       route: '/discover',
-      icon: Broken.global_search,
-      activeIcon: Broken.global_search,
+      icon: Broken.discover_1,
+      activeIcon: Broken.discover,
       tooltip: context.l10n.nav_discover,
     ),
     (
@@ -2317,8 +2317,8 @@ class _FloatingDockState extends State<_FloatingDock> {
             _DockItemData(
               route: '/discover',
               label: l10n.nav_discover,
-              icon: Broken.global_search,
-              activeIcon: Broken.global_search,
+              icon: Broken.discover_1,
+              activeIcon: Broken.discover,
             ),
           );
         case '/marketplace':

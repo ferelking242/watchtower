@@ -52,6 +52,7 @@ class _ExportWork {
     'socialSource': socialSource?.label,
     'isSeries': work.isSeries,
     'season': work.season,
+    'seasons': work.seasons,
     'fileCount': work.fileCount,
     'totalSize': work.totalSize,
     'episodes': work.episodes,
@@ -188,7 +189,7 @@ class LocalLibraryExporter {
       final facts = <String>[
         work.kind.name,
         if (record.socialSource != null) record.socialSource!.label,
-        if (work.season != null && work.isSeries) 'season ${work.season}',
+        if (work.isSeries) work.seasonLabel,
         '${work.fileCount} files',
         if (work.missingEpisodes.isNotEmpty)
           'missing ${_episodeList(work.missingEpisodes)}',
@@ -273,7 +274,7 @@ class LocalLibraryExporter {
       buffer.writeln(
         '  ${work.kind.name}'
         '${record.socialSource != null ? ' (${record.socialSource!.label})' : ''}'
-        '${work.isSeries ? ' · season ${work.season ?? 1}' : ''}'
+        '${work.isSeries ? ' · ${work.seasonLabel}' : ''}'
         ' · ${work.fileCount} files'
         '${work.missingEpisodes.isNotEmpty ? ' · missing ${_episodeList(work.missingEpisodes)}' : ''}',
       );

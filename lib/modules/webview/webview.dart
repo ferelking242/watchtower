@@ -1404,6 +1404,47 @@ class _MangaWebViewState extends ConsumerState<MangaWebView>
 
   bool get _hasUserIntent => _userIntent.hasIntent;
 
+  DateTime? _lastSessionCapture;
+  String? _lastSessionUrl;
+  DateTime? _lastHistoryUpdate;
+
+  /// Login/SSO pages are SPA-heavy and do not host video. Injecting the video
+  /// interceptor there (and capturing the session on every history entry)
+  /// locked the UI on replit.com/login; leave those pages alone.
+  bool _skipVideoIntercept(String? url) {
+    final host = Uri.tryParse(url ?? '')?.host.toLowerCase() ?? '';
+    return host == 'replit.com' ||
+        host.endsWith('.replit.com') ||
+        host == 'accounts.google.com' ||
+        host == 'appleid.apple.com' ||
+        host == 'login.microsoftonline.com';
+  }
+
+  Future<void> _captureWebSession(
+    InAppWebViewController controller,
+    String? url,
+  ) async {
+    if (!widget.captureSession || url == null) return;
+    final key = url;
+    final now = DateTime.now();
+    if (key == _lastSessionUrl &&
+        _lastSessionCapture != null &&
+        now.difference(_lastSessionCapture!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastSessionUrl = key;
+    _lastSessionCapture = now;
+    final ua =
+        await controller.evaluateJavascript(source: 'navigator.userAgent') ??
+        '';
+    await MClient.captureExtensionWebViewSession(
+      url: key,
+      userAgent: ua,
+      sourceId: widget.sourceId,
+      controller: controller,
+    );
+  }
+
   Rect? _videoRectFromPayload(dynamic payload) {
     if (payload is! Map) return null;
     double read(String key) {
@@ -3116,11 +3157,13 @@ class _MangaWebViewState extends ConsumerState<MangaWebView>
                               _webViewController = c;
                               // Inject video intercept script early (fires before page JS
                               // on Android where onLoadStop can be too late for auto-play).
-                              c.addUserScript(userScript: UserScript(
-                                source: _kVideoInterceptJs,
-                                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
-                                forMainFrameOnly: false,
-                              ));
+                              if (!_skipVideoIntercept(widget.url)) {
+                                c.addUserScript(userScript: UserScript(
+                                  source: _kVideoInterceptJs,
+                                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
+                                  forMainFrameOnly: false,
+                                ));
+                              }
                               c.addJavaScriptHandler(
                                 handlerName: 'elementPicked',
                                 callback: (args) {
@@ -3224,7 +3267,17 @@ class _MangaWebViewState extends ConsumerState<MangaWebView>
                               );
                             },
                             onCreateWindow: (c, req) async {
-                              return true;
+                              // A login popup (Google, GitHub, Apple…) must
+                              // stay in this WebView. Returning true without
+                              // creating a window left the page waiting on a
+                              // window that never appeared.
+                              final target = req.request.url;
+                              if (target != null) {
+                                await c.loadUrl(
+                                  urlRequest: URLRequest(url: target),
+                                );
+                              }
+                              return false;
                             },
                             onLoadStart: (c, url) {
                               if (mounted) setState(() {
@@ -3241,22 +3294,13 @@ class _MangaWebViewState extends ConsumerState<MangaWebView>
                                   _progress = 1;
                                 });
                               }
-                              if (widget.captureSession && url != null) {
-                                final ua = await c.evaluateJavascript(
-                                      source: 'navigator.userAgent',
-                                    ) ??
-                                    '';
-                                await MClient.captureExtensionWebViewSession(
-                                  url: url.toString(),
-                                  userAgent: ua,
-                                  sourceId: widget.sourceId,
-                                  controller: c,
-                                );
-                              }
+                              await _captureWebSession(c, loadedUrl);
                               await _injectJs();
-                              try {
-                                await c.evaluateJavascript(source: _kVideoInterceptJs);
-                              } catch (error) { AppLogger.log('Ignored error (webview.dart)', logLevel: LogLevel.debug, tag: LogTag.ui, error: error); }
+                              if (!_skipVideoIntercept(loadedUrl)) {
+                                try {
+                                  await c.evaluateJavascript(source: _kVideoInterceptJs);
+                                } catch (error) { AppLogger.log('Ignored error (webview.dart)', logLevel: LogLevel.debug, tag: LogTag.ui, error: error); }
+                              }
                               if (widget.runWebViewMode &&
                                   !widget.waitForNavigation) {
                                 await _finishRunWebView();
@@ -3268,22 +3312,24 @@ class _MangaWebViewState extends ConsumerState<MangaWebView>
                               }
                             },
                             onUpdateVisitedHistory: (c, url, _) async {
-                              if (widget.captureSession) {
-                                final ua = await c.evaluateJavascript(
-                                      source: 'navigator.userAgent',
-                                    ) ??
-                                    '';
-                                await MClient.captureExtensionWebViewSession(
-                                  url: url.toString(),
-                                  userAgent: ua,
-                                  sourceId: widget.sourceId,
-                                  controller: c,
-                                );
+                              // SPA login pages push history entries much more
+                              // often than they navigate. Capturing (and
+                              // writing cookies to Isar) on every entry froze
+                              // the UI; only extension sessions need the
+                              // history-level snapshot.
+                              if (widget.captureSession &&
+                                  widget.sourceId != null) {
+                                await _captureWebSession(c, url?.toString());
                               }
                               final title = await c.getTitle();
-                              if (mounted) {
+                              final now = DateTime.now();
+                              if (mounted &&
+                                  (_lastHistoryUpdate == null ||
+                                      now.difference(_lastHistoryUpdate!) >
+                                          const Duration(milliseconds: 250))) {
+                                _lastHistoryUpdate = now;
                                 setState(() {
-                                  _url = url.toString();
+                                  _url = url?.toString() ?? _url;
                                   _title = title ?? _title;
                                 });
                               }

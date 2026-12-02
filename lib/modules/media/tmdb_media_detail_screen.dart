@@ -7,10 +7,13 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
+import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
 import 'package:watchtower/modules/home/widgets/tmdb_cards.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
+import 'package:watchtower/modules/more/settings/downloads/video_cover_thumb.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/search/tmdb_search_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
@@ -19,10 +22,18 @@ class TmdbMediaDetailScreen extends StatefulWidget {
   final TmdbMedia media;
   final String heroTag;
 
+  /// When set, the screen renders a local series instead of fetching TMDB
+  /// details: the season selector and episode list come from the indexed
+  /// files, and [onPlayLocal] starts the local player.
+  final LocalWork? localWork;
+  final void Function(LocalIndexedItem item)? onPlayLocal;
+
   const TmdbMediaDetailScreen({
     super.key,
     required this.media,
     this.heroTag = '',
+    this.localWork,
+    this.onPlayLocal,
   });
 
   @override
@@ -37,11 +48,35 @@ class _TmdbMediaDetailScreenState extends State<TmdbMediaDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _details = fetchTmdbMediaDetails(widget.media);
+    _details = widget.localWork != null
+        ? Future<TmdbMediaDetails>.value(_localDetails(widget.localWork!))
+        : fetchTmdbMediaDetails(widget.media);
   }
 
   void _retry() {
-    setState(() => _details = fetchTmdbMediaDetails(widget.media));
+    setState(() {
+      _details = widget.localWork != null
+          ? Future<TmdbMediaDetails>.value(_localDetails(widget.localWork!))
+          : fetchTmdbMediaDetails(widget.media);
+    });
+  }
+
+  static TmdbMediaDetails _localDetails(LocalWork work) {
+    final seasons = work.seasons;
+    return TmdbMediaDetails(
+      numberOfSeasons: seasons.length,
+      numberOfEpisodes: work.episodeCount,
+      seasons: [
+        for (final season in seasons)
+          TmdbSeason(
+            seasonNumber: season,
+            name: 'Saison $season',
+            episodeCount: work.files
+                .where((file) => (file.season ?? 1) == season)
+                .length,
+          ),
+      ],
+    );
   }
 
   String get _heroTag =>
@@ -79,6 +114,8 @@ class _TmdbMediaDetailScreenState extends State<TmdbMediaDetailScreen> {
             onTabChanged: (index) => setState(() => _tabIndex = index),
             onFavoriteChanged: () => setState(() => _isFavorite = !_isFavorite),
             onShare: _shareMedia,
+            localWork: widget.localWork,
+            onPlayLocal: widget.onPlayLocal,
             onDownload: () => context.push(
               '/flixSearch',
               extra: FlixSearchPayload(initialQuery: widget.media.displayTitle),
@@ -100,6 +137,8 @@ class _DetailContent extends StatefulWidget {
   final VoidCallback onFavoriteChanged;
   final VoidCallback onShare;
   final VoidCallback onDownload;
+  final LocalWork? localWork;
+  final void Function(LocalIndexedItem item)? onPlayLocal;
 
   const _DetailContent({
     required this.media,
@@ -111,6 +150,8 @@ class _DetailContent extends StatefulWidget {
     required this.onFavoriteChanged,
     required this.onShare,
     required this.onDownload,
+    this.localWork,
+    this.onPlayLocal,
   });
 
   @override
@@ -127,6 +168,8 @@ class _DetailContentState extends State<_DetailContent> {
   int get tabIndex => widget.tabIndex;
   ValueChanged<int> get onTabChanged => widget.onTabChanged;
   VoidCallback get onFavoriteChanged => widget.onFavoriteChanged;
+  LocalWork? get localWork => widget.localWork;
+  bool get isLocal => localWork != null;
 
   @override
   void initState() {
@@ -369,12 +412,19 @@ class _DetailContentState extends State<_DetailContent> {
                           width: 150,
                           height: 48,
                           child: FilledButton.icon(
-                            onPressed: () => context.push(
-                              '/flixSearch',
-                              extra: FlixSearchPayload(
-                                initialQuery: media.displayTitle,
-                              ),
-                            ),
+                            onPressed: isLocal
+                                ? () {
+                                    final files = localWork?.files ?? const [];
+                                    if (files.isNotEmpty) {
+                                      widget.onPlayLocal?.call(files.first);
+                                    }
+                                  }
+                                : () => context.push(
+                                    '/flixSearch',
+                                    extra: FlixSearchPayload(
+                                      initialQuery: media.displayTitle,
+                                    ),
+                                  ),
                             icon: const Icon(Broken.play, size: 19),
                             label: Text(context.l10n.tmdb_watch),
                             style: FilledButton.styleFrom(
@@ -389,12 +439,13 @@ class _DetailContentState extends State<_DetailContent> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 150,
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            onPressed: widget.onDownload,
+                        if (!isLocal) ...[
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 150,
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              onPressed: widget.onDownload,
                             icon: const Icon(
                               Broken.document_download,
                               size: 19,
@@ -438,14 +489,15 @@ class _DetailContentState extends State<_DetailContent> {
                                 borderRadius: BorderRadius.circular(14),
                               ),
                             ),
-                            icon: Icon(
-                              isFavorite
-                                  ? Broken.tick_circle
-                                  : Broken.add_circle,
-                              size: 22,
+                              icon: Icon(
+                                isFavorite
+                                    ? Broken.tick_circle
+                                    : Broken.add_circle,
+                                size: 22,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -486,6 +538,8 @@ class _DetailContentState extends State<_DetailContent> {
                       index: tabIndex,
                       media: media,
                       details: details,
+                      localWork: localWork,
+                      onPlayLocal: widget.onPlayLocal,
                     ),
                   ),
                 ),
@@ -516,11 +570,15 @@ class _TabBody extends StatelessWidget {
   final int index;
   final TmdbMedia media;
   final TmdbMediaDetails details;
+  final LocalWork? localWork;
+  final void Function(LocalIndexedItem item)? onPlayLocal;
 
   const _TabBody({
     required this.index,
     required this.media,
     required this.details,
+    this.localWork,
+    this.onPlayLocal,
   });
 
   @override
@@ -542,6 +600,12 @@ class _TabBody extends StatelessWidget {
           const SizedBox(height: 28),
           _ProvidersSection(providers: details.watchProviders),
         ],
+      );
+    }
+    if (localWork != null) {
+      return _LocalEpisodesSection(
+        work: localWork!,
+        onPlay: onPlayLocal,
       );
     }
     return media.mediaType == 'tv'
@@ -981,6 +1045,186 @@ class _CastSection extends StatelessWidget {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Episodes of a local series, split by the seasons found on disk. This is the
+/// same tab as the catalogue page, but every card starts the local player.
+class _LocalEpisodesSection extends StatefulWidget {
+  final LocalWork work;
+  final void Function(LocalIndexedItem item)? onPlay;
+
+  const _LocalEpisodesSection({required this.work, this.onPlay});
+
+  @override
+  State<_LocalEpisodesSection> createState() => _LocalEpisodesSectionState();
+}
+
+class _LocalEpisodesSectionState extends State<_LocalEpisodesSection> {
+  late int _selectedSeason;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedSeason = widget.work.seasons.isEmpty
+        ? 1
+        : widget.work.seasons.first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seasons = widget.work.seasons;
+    if (seasons.isEmpty) {
+      return _EmptySection(message: context.l10n.media_no_episode);
+    }
+    final episodes = widget.work.files
+        .where((file) => (file.season ?? 1) == _selectedSeason)
+        .toList()
+      ..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Section(
+          title: context.l10n.episodes,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final season in seasons) ...[
+                  ChoiceChip(
+                    selected: season == _selectedSeason,
+                    label: Text('Saison $season'),
+                    onSelected: (_) => setState(() => _selectedSeason = season),
+                    avatar: const Icon(Broken.video, size: 15),
+                    labelStyle: TextStyle(
+                      color: season == _selectedSeason
+                          ? Colors.white
+                          : Colors.white70,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    backgroundColor: Colors.white.withValues(alpha: .06),
+                    selectedColor: Colors.white.withValues(alpha: .18),
+                    side: BorderSide.none,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (episodes.isEmpty)
+          _EmptySection(message: context.l10n.media_no_episode)
+        else
+          Column(
+            children: episodes
+                .map(
+                  (episode) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _LocalEpisodeCard(
+                      episode: episode,
+                      onPlay: widget.onPlay == null
+                          ? null
+                          : () => widget.onPlay!(episode),
+                    ),
+                  ),
+                )
+                .toList(growable: false),
+          ),
+      ],
+    );
+  }
+}
+
+class _LocalEpisodeCard extends StatelessWidget {
+  final LocalIndexedItem episode;
+  final VoidCallback? onPlay;
+
+  const _LocalEpisodeCard({required this.episode, this.onPlay});
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = episode.durationSeconds;
+    final label = episode.episodeKey.isEmpty
+        ? episode.title
+        : '${episode.episodeKey} · ${episode.title}';
+    return Material(
+      color: Colors.white.withValues(alpha: .055),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onPlay,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 142,
+                  height: 84,
+                  child: VideoCoverThumb(
+                    videoPath: episode.filePath,
+                    fallback: const _PosterPlaceholder(icon: Broken.video),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      episode.rawFilename,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        height: 1.35,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Wrap(
+                      spacing: 9,
+                      runSpacing: 4,
+                      children: [
+                        if (duration != null && duration > 0)
+                          _EpisodeMeta(
+                            icon: Broken.clock,
+                            label: '${(duration / 60).ceil()} min',
+                          ),
+                        if (episode.badge.isNotEmpty)
+                          _EpisodeMeta(
+                            icon: Broken.tag,
+                            label: episode.badge,
+                          ),
+                        const _EpisodeMeta(
+                          icon: Broken.play,
+                          label: 'Lire',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

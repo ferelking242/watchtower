@@ -288,7 +288,7 @@ void main() {
       expect(works.single.missingEpisodes, isEmpty);
     });
 
-    test('keeps seasons apart and reports the missing episode', () {
+    test('groups every season under one work and reports per-season gaps', () {
       final items = [
         _item('/Shows/Breaking.Bad.S01E01.mkv'),
         _item('/Shows/Breaking.Bad.S01E03.mkv'),
@@ -297,11 +297,12 @@ void main() {
 
       final works = LocalWork.group(items);
 
-      expect(works, hasLength(2));
-      final seasonOne = works.firstWhere((work) => work.season == 1);
-      expect(seasonOne.missingEpisodes, [2]);
-      final seasonTwo = works.firstWhere((work) => work.season == 2);
-      expect(seasonTwo.episodes, [1]);
+      expect(works, hasLength(1));
+      final work = works.single;
+      expect(work.seasons, [1, 2]);
+      expect(work.seasonLabel, 'S1–S2');
+      expect(work.episodeCount, 3);
+      expect(work.missingEpisodes, [2]);
     });
 
     test('groups an episode named after its title with the rest of the season',
