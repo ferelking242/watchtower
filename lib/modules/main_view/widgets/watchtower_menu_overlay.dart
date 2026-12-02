@@ -52,6 +52,7 @@ const kWtRouteInfo = <String, (String, IconData)>{
   '/schedule': ('Schedule', Broken.calendar_2),
   '/marketplace': ('Market', Broken.shop),
   '/downloadQueue': ('Downloads', Broken.document_download),
+  '/telegram': ('Telegram', Broken.send_2),
   '/statistics': ('Statistics', Broken.presention_chart),
   '/settings': ('Settings', Broken.setting_2),
   '_enableLibSwitch': ('Hub', Broken.element_3),
@@ -88,6 +89,7 @@ const kWtStaticRoutes = [
   '/statistics',
   '/history',
   '/downloadQueue',
+  '/telegram',
   '/settings',
 ];
 

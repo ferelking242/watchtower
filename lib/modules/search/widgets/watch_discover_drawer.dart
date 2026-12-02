@@ -31,6 +31,7 @@ const _kRouteIcon = <String, IconData>{
   '/more': Broken.setting,
   '/schedule': Broken.calendar,
   '/marketplace': Broken.shop,
+  '/telegram': Broken.send_2,
 };
 
 // ── WatchDiscoverDrawer ────────────────────────────────────────────────────────

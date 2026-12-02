@@ -207,6 +207,7 @@ class NavigationOrderState extends _$NavigationOrderState {
     '/GameLibrary',
     '/Library',
     '/browse',
+    '/telegram',
   ];
 
   /// Order with the now-removed Accueil page first. Kept so untouched installs
