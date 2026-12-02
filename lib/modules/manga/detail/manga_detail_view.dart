@@ -2419,40 +2419,52 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                                                   .millisecondsSinceEpoch,
                                           );
                                         });
-                                        Navigator.pop(context);
+                                        if (mounted) setState(() {});
                                       } else if (value == 1) {
-                                        FilePickerResult? result =
-                                            await FilePicker.pickFiles(
-                                              type: FileType.custom,
-                                              allowedExtensions: [
-                                                'png',
-                                                'jpg',
-                                                'jpeg',
-                                              ],
-                                            );
+                                        final result = await FilePicker.pickFiles(
+                                          type: FileType.custom,
+                                          allowedExtensions: [
+                                            'png',
+                                            'jpg',
+                                            'jpeg',
+                                          ],
+                                          withData: true,
+                                        );
                                         if (result != null && context.mounted) {
-                                          if (result.files.first.size <
-                                              5000000) {
-                                            final customCoverImage = File(
-                                              result.files.first.path!,
-                                            ).readAsBytesSync();
+                                          final picked = result.files.first;
+                                          Uint8List? bytes = picked.bytes;
+                                          final path = picked.path;
+                                          if (bytes == null && path != null) {
+                                            try {
+                                              bytes = await File(
+                                                path,
+                                              ).readAsBytes();
+                                            } catch (_) {
+                                              bytes = null;
+                                            }
+                                          }
+                                          if (bytes != null &&
+                                              bytes.isNotEmpty &&
+                                              bytes.length < 5000000) {
                                             isar.writeTxnSync(() {
                                               isar.mangas.putSync(
                                                 manga
-                                                  ..customCoverImage =
-                                                      customCoverImage
+                                                  ..customCoverImage = bytes
                                                   ..updatedAt = DateTime.now()
                                                       .millisecondsSinceEpoch,
                                               );
                                             });
+                                            if (mounted) setState(() {});
                                             botToast(
                                               context.l10n.cover_updated,
                                               second: 3,
                                             );
+                                          } else {
+                                            botToast(
+                                              context.l10n.failed,
+                                              second: 3,
+                                            );
                                           }
-                                        }
-                                        if (context.mounted) {
-                                          Navigator.pop(context);
                                         }
                                       }
                                     },
