@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:watchtower/local_indexer/metadata/local_media_metadata.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';

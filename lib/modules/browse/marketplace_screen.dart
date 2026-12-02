@@ -1474,6 +1474,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
               onOpenSettings: _showMarketplaceSettings,
               onInstall: _install,
               onSettings: _openSettings,
+              onUninstall: _uninstall,
               onRefresh: () => _loadAll(bypassCache: true),
               languageSummary: _languageChipLabel,
               onOpenLanguages: _showLanguagePicker,
@@ -5260,6 +5261,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final Future<void> Function(_ExtEntry entry) onInstall;
   final ValueChanged<int> onSettings;
+  final Future<void> Function(_ExtEntry entry) onUninstall;
   final Future<void> Function() onRefresh;
 
   /// Short description of the active language filter ("Français", "Toutes les
@@ -5285,6 +5287,7 @@ class _PlayStoreMarketplaceView extends StatefulWidget {
     required this.onOpenSettings,
     required this.onInstall,
     required this.onSettings,
+    required this.onUninstall,
     required this.onRefresh,
     required this.languageSummary,
     required this.onOpenLanguages,
@@ -7053,7 +7056,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             onUninstall: widget.installed.contains(entry.id)
                 ? () {
                     Navigator.pop(pageContext);
-                    _uninstall(entry);
+                    widget.onUninstall(entry);
                   }
                 : null,
           ),
