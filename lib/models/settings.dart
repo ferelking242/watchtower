@@ -398,7 +398,7 @@ class Settings {
     this.chapterPageIndexList,
     this.userAgent = defaultUserAgent,
     this.cookiesList,
-    this.defaultReaderMode = ReaderMode.vertical,
+    this.defaultReaderMode = ReaderMode.verticalContinuous,
     this.personalReaderModeList,
     this.animatePageTransitions = true,
     this.doubleTapAnimationSpeed = 1,
@@ -524,7 +524,7 @@ class Settings {
     this.libraryFilterNovelTrackingType = 0,
     this.keepScreenOnReader = true,
     this.webtoonSidePadding = 0,
-    this.showPageGaps = true,
+    this.showPageGaps = false,
     this.volumeButtonNavigation = false,
     this.invertVolumeButtonNavigation = false,
     this.autoReadDuplicateChapters = false,
@@ -594,8 +594,8 @@ class Settings {
     }
     cropBorders = json['cropBorders'];
     dateFormat = json['dateFormat'];
-    defaultReaderMode = ReaderMode
-        .values[json['defaultReaderMode'] ?? ReaderMode.vertical.index];
+    defaultReaderMode = ReaderMode.values[json['defaultReaderMode'] ??
+        ReaderMode.verticalContinuous.index];
     displayType =
         DisplayType.values[json['displayType'] ?? DisplayType.compactGrid.index];
     doubleTapAnimationSpeed = json['doubleTapAnimationSpeed'];

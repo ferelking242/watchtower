@@ -1114,6 +1114,15 @@ must not leak into watch code paths or logs:
   of the saved manga double-page preference. The page-gap setting applies in
   Webtoon mode too, and long-strip images fit the viewport width instead of
   inheriting a paged reader's crop/fit preference.
+- Both vertical strip modes (`webtoon` and `verticalContinuous`) must fill the
+  viewport width (`readerFitsViewportWidth`). A page left at its intrinsic width
+  is centred on its own, so consecutive pages of different widths do not share
+  the same edges and the strip zigzags. Loading/failed placeholders reserve the
+  same width for the same reason. Paged and horizontal readers keep their
+  natural width.
+- A fresh install opens in `verticalContinuous` with page gaps hidden. Changing
+  either default must update both the `Settings` constructor and the
+  `Settings.fromJson` fallback.
 
 ## Library automatic updates
 - `LibraryAutoUpdater` (`lib/services/library_auto_updater.dart`) is started and

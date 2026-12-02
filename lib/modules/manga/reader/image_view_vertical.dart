@@ -101,9 +101,9 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
     // BoxFit only chooses how the image is painted inside its layout box; it
     // never sizes that box (ExtendedRenderImage always preserves the image's
     // aspect ratio). A page narrower than the viewport therefore keeps its
-    // intrinsic width and leaves gutters, so Webtoon pages must force the
-    // available width explicitly. The rotate path is exempt: the image is laid
-    // out inside a RotatedBox (unbounded width) and rotated to fit.
+    // intrinsic width and leaves gutters, so vertical strip pages must force
+    // the available width explicitly. The rotate path is exempt: the image is
+    // laid out inside a RotatedBox (unbounded width) and rotated to fit.
     final bool forceViewportWidth;
     if (rotateWide && _isWide) {
       imageFit = BoxFit.contain;
@@ -149,9 +149,16 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
           }
         }
         final placeholderHeight = data.loadedHeight ?? context.height(0.8);
-        final placeholderWidth = isHorizontal
-            ? (data.loadedWidth ?? context.width(0.8))
-            : null;
+        // A loading or failed page must occupy the same box as the image it
+        // replaces, otherwise the strip jumps sideways while pages resolve.
+        final double? placeholderWidth;
+        if (isHorizontal) {
+          placeholderWidth = data.loadedWidth ?? context.width(0.8);
+        } else if (forceViewportWidth) {
+          placeholderWidth = double.infinity;
+        } else {
+          placeholderWidth = null;
+        }
         if (state.extendedImageLoadState == LoadState.loading) {
           final ImageChunkEvent? loadingProgress = state.loadingProgress;
           final double progress = loadingProgress?.expectedTotalBytes != null

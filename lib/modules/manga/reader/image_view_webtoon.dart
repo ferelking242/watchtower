@@ -129,7 +129,10 @@ class ImageViewWebtoon extends StatelessWidget {
           failedToLoadImage: onFailedToLoadImage,
           onLongPressData: onLongPressData,
           isHorizontal: isHorizontalContinuous,
-          fitWidth: readerMode == ReaderMode.webtoon,
+          fitWidth: readerFitsViewportWidth(
+            readerMode: readerMode,
+            isHorizontalContinuous: isHorizontalContinuous,
+          ),
         ),
       ),
     );
@@ -180,6 +183,20 @@ class ImageViewWebtoon extends StatelessWidget {
       return Divider(color: seam, height: gap);
     }
   }
+}
+
+/// A vertical strip is one column of panels, so every page must share the same
+/// left and right edges. A page left at its natural width is centred on its
+/// own, which misaligns it against the next page (the strip visibly zigzags).
+/// Both vertical continuous modes therefore fill the viewport width.
+@visibleForTesting
+bool readerFitsViewportWidth({
+  required ReaderMode readerMode,
+  required bool isHorizontalContinuous,
+}) {
+  return !isHorizontalContinuous &&
+      (readerMode == ReaderMode.webtoon ||
+          readerMode == ReaderMode.verticalContinuous);
 }
 
 /// The page-gap preference applies to Webtoon pages as well as other

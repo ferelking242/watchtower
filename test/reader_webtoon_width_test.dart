@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:photo_view/photo_view.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/main.dart' as app;
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/modules/manga/reader/image_view_vertical.dart';
+import 'package:watchtower/modules/manga/reader/image_view_webtoon.dart';
 import 'package:watchtower/modules/manga/reader/u_chap_data_preload.dart';
 import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/mock_isar.dart';
@@ -115,5 +118,105 @@ void main() {
     );
 
     expect(size.width, 50, reason: 'the width fix is scoped to webtoon pages');
+  });
+
+  /// Renders the real continuous list the reader builds, so the mode-to-layout
+  /// wiring is covered too, not just [ImageViewVertical] in isolation.
+  Future<List<Rect>> renderStrip(
+    WidgetTester tester, {
+    required List<Uint8List> pages,
+    required double viewportWidth,
+    required ReaderMode readerMode,
+  }) async {
+    final datas = pages.map(page).toList();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SizedBox(
+              width: viewportWidth,
+              child: ImageViewWebtoon(
+                pages: datas,
+                itemScrollController: ItemScrollController(),
+                scrollOffsetController: ScrollOffsetController(),
+                itemPositionsListener: ItemPositionsListener.create(),
+                scrollDirection: Axis.vertical,
+                minCacheExtent: 800,
+                initialScrollIndex: 0,
+                physics: const ClampingScrollPhysics(),
+                onLongPressData: (_) {},
+                onFailedToLoadImage: (_) {},
+                backgroundColor: BackgroundColor.black,
+                isDoublePageMode: false,
+                isHorizontalContinuous: false,
+                readerMode: readerMode,
+                photoViewController: PhotoViewController(),
+                photoViewScaleStateController: PhotoViewScaleStateController(),
+                scalePosition: Alignment.center,
+                onScaleEnd: (_) {},
+                onDoubleTapDown: (_) {},
+                onDoubleTap: () {},
+                showPageGaps: false,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      final ctx = tester.element(find.byType(MaterialApp));
+      for (final bytes in pages) {
+        await precacheImage(ExtendedMemoryImageProvider(bytes), ctx);
+      }
+    });
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    final images = find.byType(ExtendedImage);
+    return [
+      for (var i = 0; i < images.evaluate().length; i++)
+        tester.getRect(images.at(i)),
+    ];
+  }
+
+  testWidgets('vertical continuous strip fills the viewport width', (
+    tester,
+  ) async {
+    final rects = await renderStrip(
+      tester,
+      pages: [_png(50, 200)],
+      viewportWidth: 400,
+      readerMode: ReaderMode.verticalContinuous,
+    );
+
+    expect(rects, hasLength(1));
+    expect(
+      rects.single.width,
+      400,
+      reason: 'every page in a vertical strip must share the same edges',
+    );
+    expect(rects.single.left, 0);
+    expect(rects.single.height, 1600);
+  });
+
+  testWidgets('strip pages of different widths stay aligned', (tester) async {
+    final narrow = await renderStrip(
+      tester,
+      pages: [_png(50, 200)],
+      viewportWidth: 400,
+      readerMode: ReaderMode.verticalContinuous,
+    );
+    final wide = await renderStrip(
+      tester,
+      pages: [_png(120, 200)],
+      viewportWidth: 400,
+      readerMode: ReaderMode.verticalContinuous,
+    );
+
+    expect(narrow.single.width, wide.single.width);
+    expect(narrow.single.left, wide.single.left);
+    expect(narrow.single.right, wide.single.right);
   });
 }
