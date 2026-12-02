@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/modules/telegram/widgets/tg_shimmer.dart';
 
 /// Page title of a login/setup step, with the step counter under it.
 ///
@@ -193,10 +194,17 @@ class TgPrimaryButton extends StatelessWidget {
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         child: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+            ? TgShimmer(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, size: 20),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(label),
+                  ],
+                ),
               )
             : Row(
                 mainAxisAlignment: MainAxisAlignment.center,

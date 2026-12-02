@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// Raised when the local Telegram bridge refuses or fails a request.
@@ -220,21 +221,63 @@ class TelegramClient {
     return uri.replace(queryParameters: query);
   }
 
+  /// Every bridge call is traced: on a TV there is no debugger, so the log
+  /// sheet in the Telegram screen is the only way to see what happened.
+  static final List<String> _recent = <String>[];
+
+  /// The last app-side lines, oldest first, shown next to the bridge log.
+  static List<String> get recentLogs => List<String>.unmodifiable(_recent);
+
+  static void log(String message) {
+    final now = DateTime.now();
+    final stamp =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}:'
+        '${now.second.toString().padLeft(2, '0')}';
+    _recent.add('$stamp $message');
+    if (_recent.length > 200) _recent.removeAt(0);
+    debugPrint('[telegram] $message');
+  }
+
+  /// Secrets must never reach the log: the password is replaced, the login code
+  /// is kept because a rejected code is exactly what needs diagnosing.
+  static String _describeBody(Map<String, dynamic> body) {
+    final parts = <String>[];
+    body.forEach((key, value) {
+      if (key == 'password') {
+        parts.add('password=*** (${value.toString().length} chars)');
+      } else if (key == 'token') {
+        parts.add('token=***');
+      } else {
+        parts.add('$key=$value');
+      }
+    });
+    return parts.join(' ');
+  }
+
   Future<dynamic> _get(String path, [Map<String, String>? query]) async {
+    final uri = _uri(path, query);
+    final watch = Stopwatch()..start();
+    log('GET $path${query == null || query.isEmpty ? '' : ' $query'}');
     final http.Response response;
     try {
-      response = await _http.get(_uri(path, query)).timeout(_controlTimeout);
+      response = await _http.get(uri).timeout(_controlTimeout);
     } on TimeoutException {
+      log('GET $path -> timeout after ${watch.elapsedMilliseconds} ms');
       throw const TelegramException(
         'Telegram is not answering (timeout). Check the connection.',
       );
     } catch (e) {
+      log('GET $path -> failed after ${watch.elapsedMilliseconds} ms: $e');
       throw TelegramException('$e');
     }
+    log('GET $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms');
     return _decode(response);
   }
 
   Future<dynamic> _post(String path, Map<String, dynamic> body) async {
+    final watch = Stopwatch()..start();
+    log('POST $path ${_describeBody(body)}');
     final http.Response response;
     try {
       response = await _http
@@ -245,12 +288,15 @@ class TelegramClient {
           )
           .timeout(_controlTimeout);
     } on TimeoutException {
+      log('POST $path -> timeout after ${watch.elapsedMilliseconds} ms');
       throw const TelegramException(
         'Telegram is not answering (timeout). Check the connection.',
       );
     } catch (e) {
+      log('POST $path -> failed after ${watch.elapsedMilliseconds} ms: $e');
       throw TelegramException('$e');
     }
+    log('POST $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms');
     return _decode(response);
   }
 
@@ -265,6 +311,7 @@ class TelegramClient {
     }
     if (response.statusCode >= 400) {
       final message = body is Map ? body['error']?.toString() : null;
+      log('  error: ${message ?? 'HTTP ${response.statusCode}'}');
       throw TelegramException(
         message ?? 'HTTP ${response.statusCode}',
         statusCode: response.statusCode,
@@ -326,11 +373,25 @@ class TelegramClient {
   /// Every dialog that carries files, most recent activity first.
   Future<List<TelegramChannel>> channels({int limit = 200}) async {
     final json = await _get('/tg/channels', {'limit': '$limit'});
-    if (json is! List) return const [];
-    return json
+    if (json is! List) {
+      log('  channels: unexpected payload ${json.runtimeType}');
+      return const [];
+    }
+    final channels = json
         .whereType<Map<String, dynamic>>()
         .map(TelegramChannel.fromJson)
         .toList(growable: false);
+    log('  channels: ${channels.length} dialogs');
+    return channels;
+  }
+
+  /// The bridge's own trace (`/tg/logs`), newest last.
+  Future<List<String>> logs() async {
+    final json = await _get('/tg/logs');
+    if (json is! Map) return const [];
+    final lines = json['lines'];
+    if (lines is! List) return const [];
+    return lines.map((e) => '$e').toList(growable: false);
   }
 
   /// Files of [channel], newest first. [offsetId] paginates (0 = start).

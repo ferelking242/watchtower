@@ -63,6 +63,12 @@ func TestDescribeError(t *testing.T) {
 			want: "This number has no Telegram account yet. Create it in the Telegram app first.",
 		},
 		{
+			// gotd converts SESSION_PASSWORD_NEEDED into this sentinel.
+			name: "two-step sentinel",
+			err:  auth.ErrPasswordAuthNeeded,
+			want: "This account has two-step verification: enter its password.",
+		},
+		{
 			name: "plain error",
 			err:  errors.New("telegram: empty phone number"),
 			want: "telegram: empty phone number",
@@ -74,6 +80,26 @@ func TestDescribeError(t *testing.T) {
 				t.Fatalf("describeError(%v) = %q, want %q", tc.err, got, tc.want)
 			}
 		})
+	}
+}
+
+// gotd hands back its own sentinel instead of SESSION_PASSWORD_NEEDED; missing
+// it is what kept 2FA accounts on the code step.
+func TestIsPasswordNeeded(t *testing.T) {
+	if !isPasswordNeeded(auth.ErrPasswordAuthNeeded) {
+		t.Fatal("gotd sentinel not recognised")
+	}
+	if !isPasswordNeeded(fmt.Errorf("sign in: %w", auth.ErrPasswordAuthNeeded)) {
+		t.Fatal("wrapped sentinel not recognised")
+	}
+	if !isPasswordNeeded(tgerr.New(400, "SESSION_PASSWORD_NEEDED")) {
+		t.Fatal("raw RPC error not recognised")
+	}
+	if isPasswordNeeded(tgerr.New(400, "PHONE_CODE_INVALID")) {
+		t.Fatal("wrong code reported as two-step")
+	}
+	if isPasswordNeeded(nil) {
+		t.Fatal("nil reported as two-step")
 	}
 }
 
@@ -109,10 +135,36 @@ func TestHumanWait(t *testing.T) {
 // The login screen shows these sentences verbatim: a raw gotd constant would
 // leak a debug string into the UI.
 func TestDescribeErrorNeverReturnsRPCConstant(t *testing.T) {
-	for _, code := range []string{"PHONE_CODE_INVALID", "FLOOD_WAIT_5", "SESSION_PASSWORD_NEEDED"} {
+	for _, code := range []string{"PHONE_CODE_INVALID", "FLOOD_WAIT_5"} {
 		got := describeError(tgerr.New(400, code))
 		if strings.Contains(got, code) {
 			t.Errorf("describeError(%s) leaked the RPC constant: %q", code, got)
 		}
+	}
+}
+
+func TestLogRingKeepsLastLines(t *testing.T) {
+	logMu.Lock()
+	saved := logRing
+	logRing = nil
+	logMu.Unlock()
+	t.Cleanup(func() {
+		logMu.Lock()
+		logRing = saved
+		logMu.Unlock()
+	})
+
+	for i := 0; i < logRingSize+25; i++ {
+		logf("line %d", i)
+	}
+	lines := logLines()
+	if len(lines) != logRingSize {
+		t.Fatalf("kept %d lines, want %d", len(lines), logRingSize)
+	}
+	if !strings.Contains(lines[len(lines)-1], fmt.Sprintf("line %d", logRingSize+24)) {
+		t.Fatalf("last line is %q", lines[len(lines)-1])
+	}
+	if !strings.Contains(lines[0], "line 25") {
+		t.Fatalf("first kept line is %q", lines[0])
 	}
 }

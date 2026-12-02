@@ -14,7 +14,6 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/tg"
-	"github.com/gotd/td/tgerr"
 )
 
 // ErrNotConfigured is returned until an api_id/api_hash pair has been saved.
@@ -161,11 +160,15 @@ func (m *Manager) run(ctx context.Context, c *telegram.Client, ready, done chan 
 	closeReady := func() { once.Do(func() { close(ready) }) }
 
 	err := c.Run(ctx, func(ctx context.Context) error {
+		logf("connect: ready")
 		closeReady()
 		<-ctx.Done()
 		return ctx.Err()
 	})
 	closeReady()
+	if err != nil && !errors.Is(err, context.Canceled) {
+		logf("connect: stopped: %v", err)
+	}
 
 	m.mu.Lock()
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -201,6 +204,7 @@ func (m *Manager) ensure(ctx context.Context) (*telegram.Client, error) {
 		done := make(chan struct{})
 		m.client, m.cancel, m.ready, m.done = c, cancel, ready, done
 		m.lastErr = nil
+		logf("connect: creating client api_id=%d", m.creds.APIID)
 		go m.run(runCtx, c, ready, done)
 	}
 	c, ready := m.client, m.ready
@@ -306,12 +310,15 @@ func (m *Manager) LoginBot(ctx context.Context, token string) error {
 	if token == "" {
 		return errors.New("telegram: empty bot token")
 	}
+	logf("bot: signing in")
 	_, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (*tg.AuthAuthorization, error) {
 		return c.Auth().Bot(ctx, token)
 	})
 	if err != nil {
+		logf("bot: failed: %v", err)
 		return err
 	}
+	logf("bot: signed in")
 	m.setMode("bot", "")
 	return nil
 }
@@ -364,9 +371,10 @@ func (m *Manager) SendCode(ctx context.Context, phone string) (CodeRequest, erro
 // SignIn completes the phone login. passwordNeeded is true when the account has
 // two-step verification enabled and SignInPassword must be called next.
 func (m *Manager) SignIn(ctx context.Context, phone, code, codeHash string) (passwordNeeded bool, err error) {
+	logf("signIn: phone=%s code=%d digits", phone, len(code))
 	res, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (bool, error) {
 		if _, err := c.Auth().SignIn(ctx, phone, code, codeHash); err != nil {
-			if tgerr.Is(err, "SESSION_PASSWORD_NEEDED") {
+			if isPasswordNeeded(err) {
 				return true, nil
 			}
 			return false, err
@@ -374,22 +382,29 @@ func (m *Manager) SignIn(ctx context.Context, phone, code, codeHash string) (pas
 		return false, nil
 	})
 	if err != nil {
+		logf("signIn: failed: %v", err)
 		return false, err
 	}
-	if !res {
-		m.setMode("user", phone)
+	if res {
+		logf("signIn: two-step password required")
+		return true, nil
 	}
-	return res, nil
+	logf("signIn: signed in")
+	m.setMode("user", phone)
+	return false, nil
 }
 
 // SignInPassword finishes a login protected by two-step verification.
 func (m *Manager) SignInPassword(ctx context.Context, password string) error {
+	logf("password: submitting %d characters", len(password))
 	_, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (*tg.AuthAuthorization, error) {
 		return c.Auth().Password(ctx, password)
 	})
 	if err != nil {
+		logf("password: failed: %v", err)
 		return err
 	}
+	logf("password: accepted, session authorized")
 	m.setMode("user", "")
 	return nil
 }

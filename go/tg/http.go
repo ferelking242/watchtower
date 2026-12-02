@@ -43,6 +43,7 @@ func Register(mux *http.ServeMux, m *Manager) {
 	// "/tg/stream/<file name>" exists so the player shows a readable title and
 	// mpv sees the real extension instead of an opaque endpoint.
 	mux.HandleFunc("/tg/stream/", h.guard(h.stream))
+	mux.HandleFunc("/tg/logs", h.guard(h.logs))
 }
 
 type handler struct {
@@ -55,11 +56,34 @@ type handler struct {
 func (h *handler) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !isLoopback(r.RemoteAddr) {
+			logf("%s %s: refused, not loopback (%s)", r.Method, r.URL.Path, r.RemoteAddr)
 			writeError(w, http.StatusForbidden, "telegram endpoints are loopback-only")
 			return
 		}
-		next(w, r)
+		start := time.Now()
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next(recorder, r)
+		logf("%s %s -> %d in %s", r.Method, r.URL.RequestURI(), recorder.status,
+			time.Since(start).Round(time.Millisecond))
 	}
+}
+
+// statusRecorder remembers the status code so guard can log it; the handlers
+// write straight to the wrapped ResponseWriter.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+// logs returns the bridge's own trace. On Android nothing reaches logcat, so
+// this is how a failed login on a TV is diagnosed.
+func (h *handler) logs(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"lines": logLines()})
 }
 
 func isLoopback(addr string) bool {

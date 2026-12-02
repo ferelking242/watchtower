@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:watchtower/modules/telegram/telegram_login_view.dart';
 import 'package:watchtower/modules/telegram/telegram_setup_view.dart';
+import 'package:watchtower/modules/telegram/widgets/tg_shimmer.dart';
 import 'package:watchtower/services/telegram/telegram_client.dart';
 
 /// Both views only touch the bridge when the user submits something that needs
@@ -90,6 +93,82 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Enter the number'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a 4-digit code is accepted and leads to the two-step password',
+    (tester) async {
+      _useTallScreen(tester);
+      final requests = <String>[];
+      final httpClient = MockClient((request) async {
+        requests.add('${request.method} ${request.url.path}');
+        switch (request.url.path) {
+          case '/tg/login/phone':
+            // Telegram announces five digits, the account is served four.
+            return http.Response(
+              '{"codeHash":"hash","delivery":"app","length":5}',
+              200,
+            );
+          case '/tg/login/code':
+            return http.Response('{"done":false,"passwordNeeded":true}', 200);
+          case '/tg/login/password':
+            return http.Response('{"done":true}', 200);
+        }
+        return http.Response('{"error":"unexpected"}', 404);
+      });
+      var signedIn = false;
+
+      await tester.pumpWidget(
+        _host(
+          TelegramLoginView(
+            client: TelegramClient(
+              baseUrl: 'http://127.0.0.1:9',
+              httpClient: httpClient,
+            ),
+            onSignedIn: () async => signedIn = true,
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('My account'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Phone number'),
+        '5551234567',
+      );
+      await tester.tap(find.text('Send the code'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter the code'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).last, '1234');
+      await tester.tap(find.text('Verify'));
+      await tester.pumpAndSettle();
+
+      expect(requests, contains('POST /tg/login/code'));
+      expect(find.text('Two-step verification'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Password'),
+        'hunter2',
+      );
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+
+      expect(requests, contains('POST /tg/login/password'));
+      expect(signedIn, isTrue);
+    },
+  );
+
+  testWidgets('the loading state is a shimmer skeleton, not a spinner', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(const TgChannelSkeleton()));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byType(TgShimmer), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(TgBar), findsWidgets);
   });
 
   testWidgets(

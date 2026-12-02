@@ -4,6 +4,8 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/telegram/telegram_channel_screen.dart';
 import 'package:watchtower/modules/telegram/telegram_login_view.dart';
 import 'package:watchtower/modules/telegram/telegram_setup_view.dart';
+import 'package:watchtower/modules/telegram/widgets/tg_logs_sheet.dart';
+import 'package:watchtower/modules/telegram/widgets/tg_shimmer.dart';
 import 'package:watchtower/modules/telegram/widgets/telegram_widgets.dart';
 import 'package:watchtower/services/telegram/telegram_client.dart';
 import 'package:watchtower/services/torrent_server.dart';
@@ -111,6 +113,12 @@ class _TelegramScreenState extends State<TelegramScreen> {
     await _bootstrap();
   }
 
+  Future<void> _showLogs() async {
+    final client = _client;
+    if (client == null) return;
+    await showTgLogsSheet(context, client);
+  }
+
   void _openChannel(TelegramChannel channel) {
     final client = _client;
     if (client == null) return;
@@ -136,6 +144,11 @@ class _TelegramScreenState extends State<TelegramScreen> {
             : null,
         title: const Text('Telegram'),
         actions: [
+          IconButton(
+            tooltip: 'Logs',
+            onPressed: _client == null ? null : _showLogs,
+            icon: const Icon(Broken.note_text),
+          ),
           if (status?.authorized ?? false)
             IconButton(
               tooltip: 'Refresh',
@@ -156,7 +169,7 @@ class _TelegramScreenState extends State<TelegramScreen> {
 
   Widget _buildBody(TelegramStatus? status) {
     if (_busy) {
-      return const Center(child: CircularProgressIndicator());
+      return const TgChannelSkeleton();
     }
     final error = _error;
     if (error != null) {

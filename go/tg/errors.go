@@ -22,6 +22,14 @@ const migrateTimeout = 90 * time.Second
 // new connection instead of migrating again.
 const loginAttempts = 3
 
+// isPasswordNeeded reports whether a sign-in stopped at the two-step password.
+// gotd replaces SESSION_PASSWORD_NEEDED with its own sentinel before the RPC
+// error reaches us, so checking the RPC type alone missed every 2FA account and
+// left the login stuck on the code step with "password auth needed".
+func isPasswordNeeded(err error) bool {
+	return errors.Is(err, auth.ErrPasswordAuthNeeded) || tgerr.Is(err, "SESSION_PASSWORD_NEEDED")
+}
+
 // isMigrateFailure reports the wrapped error gotd returns when the redirect to
 // another data center did not settle in time.
 func isMigrateFailure(err error) bool {
@@ -73,6 +81,10 @@ func describeError(err error) string {
 		return "Telegram did not answer in time. Check the connection, then try again."
 	case errors.Is(err, context.Canceled):
 		return "The request was cancelled."
+	}
+
+	if errors.Is(err, auth.ErrPasswordAuthNeeded) {
+		return "This account has two-step verification: enter its password."
 	}
 
 	var signUp *auth.SignUpRequired

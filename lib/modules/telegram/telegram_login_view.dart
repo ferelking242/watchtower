@@ -132,7 +132,11 @@ class _TelegramLoginViewState extends State<TelegramLoginView> {
 
   Future<void> _verifyCode() => _run(() async {
     final code = _code.text.trim();
-    if (code.isEmpty) throw const TelegramException('Enter the code.');
+    if (code.length < 4) {
+      throw const TelegramException(
+        'Enter the code Telegram sent (4 to 6 digits).',
+      );
+    }
     final done = await widget.client.submitCode(
       phone: _fullPhone,
       code: code,
@@ -360,7 +364,10 @@ class _TelegramLoginViewState extends State<TelegramLoginView> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final request = _codeRequest;
-    final length = ((request?.length ?? 5)).clamp(4, 8);
+    // Telegram announces a length, but accounts are served 4 or 5 digit codes
+    // (the announced value is not always the real one), so the field accepts
+    // 4 to 6 digits and only the hint follows the announcement.
+    final hint = ((request?.length ?? 5)).clamp(4, 6);
     final delivery = switch (request?.delivery) {
       'sms' => 'Sent by SMS to $_displayPhone.',
       'call' => 'Telegram is calling $_displayPhone.',
@@ -390,12 +397,12 @@ class _TelegramLoginViewState extends State<TelegramLoginView> {
         ),
         inputFormatters: [
           FilteringTextInputFormatter.digitsOnly,
-          LengthLimitingTextInputFormatter(length),
+          LengthLimitingTextInputFormatter(6),
         ],
         onSubmitted: (_) => _verifyCode(),
         decoration: InputDecoration(
           counterText: '',
-          hintText: '•' * length,
+          hintText: '•' * hint,
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           suffixIcon: IconButton(
             tooltip: 'Paste',

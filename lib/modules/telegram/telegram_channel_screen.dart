@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/audio_player/audio_player_screen.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/video_player/video_player_screen.dart';
+import 'package:watchtower/modules/telegram/widgets/tg_shimmer.dart';
 import 'package:watchtower/services/download_manager/link_download_service.dart';
 import 'package:watchtower/services/telegram/telegram_client.dart';
 import 'package:watchtower/services/watchtower_folder_service.dart';
@@ -160,7 +161,7 @@ class _TelegramChannelScreenState extends State<TelegramChannelScreen> {
 
   Widget _buildBody() {
     if (_busy) {
-      return const Center(child: CircularProgressIndicator());
+      return const TgMediaSkeleton();
     }
     final error = _error;
     if (error != null) {
@@ -227,7 +228,12 @@ class _TelegramChannelScreenState extends State<TelegramChannelScreen> {
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Center(
         child: _loadingMore
-            ? const CircularProgressIndicator()
+            ? const TgShimmer(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 48, vertical: 10),
+                  child: TgBar(height: 12),
+                ),
+              )
             : OutlinedButton(
                 onPressed: _loadMore,
                 child: const Text('Load more'),
@@ -335,7 +341,14 @@ class _PhotoView extends StatelessWidget {
             ),
             loadingBuilder: (context, child, progress) => progress == null
                 ? child
-                : const CircularProgressIndicator(),
+                : const Center(
+                    child: TgShimmer(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 80),
+                        child: TgBar(height: 10),
+                      ),
+                    ),
+                  ),
           ),
         ),
       ),
