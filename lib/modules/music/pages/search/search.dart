@@ -8,12 +8,8 @@ import 'package:watchtower/modules/music/components/button/back_button.dart';
 import 'package:watchtower/modules/music/components/fallbacks/error_box.dart';
 import 'package:watchtower/modules/music/components/fallbacks/no_default_metadata_plugin.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
-import 'package:watchtower/modules/music/modules/search/sections/albums.dart';
-import 'package:watchtower/modules/music/modules/search/sections/artists.dart';
-import 'package:watchtower/modules/music/modules/search/sections/playlists.dart';
-import 'package:watchtower/modules/music/modules/search/sections/tracks.dart';
 import 'package:watchtower/modules/music/pages/search/search_landing.dart';
-import 'package:watchtower/modules/music/pages/search/search_suggestions.dart';
+import 'package:watchtower/modules/music/pages/search/search_results.dart';
 import 'package:watchtower/modules/music/provider/metadata_plugin/search/all.dart';
 import 'package:watchtower/modules/music/services/kv_store/kv_store.dart';
 import 'package:watchtower/modules/music/services/metadata/errors/exceptions.dart';
@@ -37,9 +33,10 @@ class SearchPage extends HookConsumerWidget {
   Widget build(BuildContext context, ref) {
     final controller = useTextEditingController();
     final focusNode = useFocusNode();
-    // The clear button, the landing and the suggestion list all depend on the
-    // live text, so the field's controller has to drive rebuilds.
+    // The clear button, the landing, the header title and the suggestion list
+    // all depend on the live text/focus, so both have to drive rebuilds.
     useListenable(controller);
+    useListenable(focusNode);
 
     final searchTerm = ref.watch(searchTermStateProvider);
     final chipsSnapshot = ref.watch(metadataPluginSearchChipsProvider);
@@ -68,17 +65,34 @@ class SearchPage extends HookConsumerWidget {
 
     final cs = Theme.of(context).colorScheme;
 
+    final editing = focusNode.hasFocus || controller.text.isNotEmpty;
+
     return SafeArea(
       bottom: false,
       child: Scaffold(
         backgroundColor: cs.surface,
         body: Column(
           children: [
+            if (!editing)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    context.l10n.search,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                    ),
+                  ),
+                ),
+              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 12, 8),
+              padding: EdgeInsets.fromLTRB(editing ? 4 : 16, 6, 12, 8),
               child: Row(
                 children: [
-                  const MusicBackButton(),
+                  if (editing) const MusicBackButton(),
                   Expanded(
                     child: _SearchField(
                       controller: controller,
@@ -115,7 +129,7 @@ class SearchPage extends HookConsumerWidget {
                                     submit(term);
                                   },
                                 )
-                              : _Results(
+                              : SearchResultsList(
                                   key: ValueKey(searchTerm),
                                   query: controller.text,
                                   onSuggestionSelected: (term) {
@@ -148,10 +162,13 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final fill = isDark ? Colors.white : cs.surfaceContainerHighest;
+    final foreground = isDark ? Colors.black87 : cs.onSurface;
     return Container(
-      height: 46,
+      height: 48,
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.65),
+        color: fill,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -159,8 +176,8 @@ class _SearchField extends StatelessWidget {
           const SizedBox(width: 12),
           Icon(
             Broken.search_normal_1,
-            size: 19,
-            color: cs.onSurface.withValues(alpha: 0.5),
+            size: 20,
+            color: foreground.withValues(alpha: 0.65),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -169,12 +186,13 @@ class _SearchField extends StatelessWidget {
               focusNode: focusNode,
               onSubmitted: onSubmitted,
               textInputAction: TextInputAction.search,
-              style: const TextStyle(fontSize: 15),
+              style: TextStyle(fontSize: 15.5, color: foreground),
+              cursorColor: foreground,
               decoration: InputDecoration(
                 hintText: context.l10n.search_tracks,
                 hintStyle: TextStyle(
-                  fontSize: 15,
-                  color: cs.onSurface.withValues(alpha: 0.45),
+                  fontSize: 15.5,
+                  color: foreground.withValues(alpha: 0.5),
                 ),
                 border: InputBorder.none,
                 isDense: true,
@@ -188,7 +206,7 @@ class _SearchField extends StatelessWidget {
               icon: Icon(
                 Broken.close_circle,
                 size: 18,
-                color: cs.onSurface.withValues(alpha: 0.55),
+                color: foreground.withValues(alpha: 0.55),
               ),
               onPressed: onClear,
             )
@@ -196,35 +214,6 @@ class _SearchField extends StatelessWidget {
             const SizedBox(width: 8),
         ],
       ),
-    );
-  }
-}
-
-class _Results extends StatelessWidget {
-  final String query;
-  final ValueChanged<String> onSuggestionSelected;
-
-  const _Results({
-    super.key,
-    required this.query,
-    required this.onSuggestionSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 140),
-      children: [
-        SearchSuggestionsPanel(
-          query: query,
-          onSelected: onSuggestionSelected,
-        ),
-        const SearchTracksSection(),
-        const SearchPlaylistsSection(),
-        const SearchArtistsSection(),
-        const SearchAlbumsSection(),
-        const SizedBox(height: 24),
-      ],
     );
   }
 }

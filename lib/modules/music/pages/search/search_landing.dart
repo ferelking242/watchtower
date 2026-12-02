@@ -1,11 +1,9 @@
-import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
-import 'package:watchtower/modules/music/collections/routes.gr.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
-import 'package:watchtower/modules/music/models/metadata/metadata.dart';
+import 'package:watchtower/modules/music/modules/home/home_shelves.dart';
 import 'package:watchtower/modules/music/provider/metadata_plugin/browse/sections.dart';
 import 'package:watchtower/modules/music/services/kv_store/kv_store.dart';
 
@@ -97,135 +95,36 @@ class _SearchLandingState extends State<SearchLanding> {
             ),
           ),
         ],
-        const _BrowseSections(),
+        const _DiscoverRails(),
       ],
     );
   }
 }
 
-/// Browse sections of the metadata plugin, as the "explore" grid of the page.
-class _BrowseSections extends HookConsumerWidget {
-  const _BrowseSections();
-
-  static const _gradients = <List<Color>>[
-    [Color(0xFF8E2DE2), Color(0xFF4A00E0)],
-    [Color(0xFF11998E), Color(0xFF38EF7D)],
-    [Color(0xFFE94057), Color(0xFFF27121)],
-    [Color(0xFF1F4037), Color(0xFF99F2C8)],
-    [Color(0xFF2B5876), Color(0xFF4E4376)],
-    [Color(0xFFC33764), Color(0xFF1D2671)],
-  ];
+/// The plugin's browse sections as the page's "discover" area.
+class _DiscoverRails extends HookConsumerWidget {
+  const _DiscoverRails();
 
   @override
-  Widget build(BuildContext context, ref) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final sections = ref.watch(metadataPluginBrowseSectionsProvider);
-    final items = sections.asData?.value.items ?? const [];
+    final hasItems =
+        sections.asData?.value.items.any((e) => e.items.isNotEmpty) ?? false;
 
-    if (items.isEmpty) return const SizedBox.shrink();
+    if (!hasItems) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Text(
-            context.l10n.browse,
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
+            context.l10n.discover_new_horizons,
+            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.75,
-            ),
-            itemCount: items.length,
-            itemBuilder: (context, index) {
-              final section = items[index];
-              final colors = _gradients[index % _gradients.length];
-              return _SectionCard(
-                section: section,
-                colors: colors,
-              );
-            },
-          ),
-        ),
+        const HomePluginBrowseRails(),
       ],
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  final SpotubeBrowseSectionObject<Object> section;
-  final List<Color> colors;
-
-  const _SectionCard({required this.section, required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: Ink(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: colors,
-          ),
-        ),
-        child: InkWell(
-          onTap: () => context.navigateTo(
-            HomeBrowseSectionItemsRoute(
-              sectionId: section.id,
-              section: section,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  section.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    height: 1.15,
-                  ),
-                ),
-                Row(
-                  children: [
-                    Text(
-                      '${section.items.length}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                    ),
-                    const Spacer(),
-                    Icon(
-                      Broken.arrow_right_2,
-                      size: 16,
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
