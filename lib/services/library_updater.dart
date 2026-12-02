@@ -3,12 +3,14 @@ import 'dart:math' show min;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/manga/detail/providers/update_manga_detail_providers.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/utils/utils.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Library updater — source-parallel, per-source sequential
@@ -120,6 +122,8 @@ Future<void> runLibraryUpdate({
   var done = 0;
   var failed = 0;
   final failedNames = <String>[];
+  final missingSources = <String>{};
+  final sourceAvailability = <String, bool>{};
 
   // ── Run source groups in parallel, capped at _maxParallelSources ────────────
   await _runWithPool<List<Manga>>(sourceGroups, _maxParallelSources, (
@@ -128,6 +132,21 @@ Future<void> runLibraryUpdate({
     // Each source is processed sequentially (1 entry at a time).
     for (final manga in sourceMangas) {
       if (context != null && !context.mounted) break;
+      final sourceKey =
+          '${manga.source ?? ''}|${manga.lang ?? ''}|${manga.sourceId ?? ''}';
+      final hasSource = sourceAvailability.putIfAbsent(
+        sourceKey,
+        () => _hasInstalledSource(manga),
+      );
+      if (!hasSource && !(manga.isLocalArchive ?? false)) {
+        final sourceName = (manga.source ?? '').trim();
+        if (sourceName.isNotEmpty) missingSources.add(sourceName);
+        failed++;
+        failedNames.add(manga.name ?? 'Unknown $typeLabel');
+        done++;
+        await showProgress(done, failed);
+        continue;
+      }
       try {
         await ref(
           updateMangaDetailProvider(
@@ -155,13 +174,50 @@ Future<void> runLibraryUpdate({
   final failedSuffix = failedNames.isEmpty
       ? ''
       : '\n${failedNames.take(8).map((name) => '• $name').join('\n')}';
+  final missingSuffix = missingSources.isEmpty
+      ? ''
+      : '\n${l10n.source_not_added} ${missingSources.join(', ')}';
   await notifications.showLibraryUpdateProgress(
     title: l10n.update_library,
-    body: '${l10n.updating_library(total, failed, total)}$failedSuffix',
+    body:
+        '${l10n.updating_library(total, failed, total)}$missingSuffix$failedSuffix',
     done: total,
     total: total,
     finished: true,
   );
+
+  if (missingSources.isNotEmpty && context != null && context.mounted) {
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.source_not_added),
+        content: Text(missingSources.join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.nav_marketplace),
+          ),
+        ],
+      ),
+    );
+    if (open == true && context.mounted) {
+      context.push('/marketplace/search');
+    }
+  }
+}
+
+bool _hasInstalledSource(Manga manga) {
+  final source = getSource(
+    manga.lang ?? '',
+    manga.source ?? '',
+    manga.sourceId,
+    installedOnly: true,
+  );
+  return source != null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
