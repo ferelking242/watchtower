@@ -200,18 +200,16 @@ class MediaBannerRailSkeleton extends StatelessWidget {
   }
 }
 
-/// Mirrors `MediaHeroCarousel`'s height so the first section never shifts.
+/// Mirrors `MediaHeroCarousel`'s height and content blocks so the first
+/// section never shifts and the short-drama spotlight previews its title,
+/// subtitle and play action while loading.
 class MediaHeroSkeleton extends StatelessWidget {
   const MediaHeroSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
     final height = (MediaQuery.sizeOf(context).height * .56).clamp(480.0, 590.0);
-    return SizedBox(
-      width: double.infinity,
-      height: height,
-      child: const AppShimmerBlock(radius: 0),
-    );
+    return AppHeroShimmer(height: height);
   }
 }
 
