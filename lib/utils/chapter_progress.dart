@@ -14,7 +14,7 @@ sealed class ChapterProgress {
     final value = double.tryParse(raw?.trim() ?? '');
     if (value == null) return null;
     return switch (itemType) {
-      ItemType.anime => value <= 0
+      ItemType.anime || ItemType.short => value <= 0
           ? null
           : ChapterPositionProgress(
               Duration(milliseconds: value.toInt()),

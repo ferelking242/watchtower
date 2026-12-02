@@ -53,6 +53,8 @@ import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.
           return 'Game';
         case ItemType.plugin:
           return 'Plugin';
+        case ItemType.short:
+          return 'Short';
       }
     }
 

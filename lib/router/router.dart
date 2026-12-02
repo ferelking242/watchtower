@@ -73,6 +73,8 @@ import 'package:watchtower/modules/novel/novel_discovery_screen.dart';
 import 'package:watchtower/modules/music/music_discovery_screen.dart';
 import 'package:watchtower/modules/music/pages/search/music_search_screen.dart';
 import 'package:watchtower/modules/game/game_discovery_screen.dart';
+import 'package:watchtower/modules/short/short_home_screen.dart';
+import 'package:watchtower/modules/short/short_library_screen.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/home_screen.dart'
     as nfile_home;
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
@@ -277,6 +279,7 @@ class RouterNotifier extends ChangeNotifier {
           child: const MusicDiscoveryScreen(initialRoute: 'settings'),
         ),
         _genericRoute(name: "GameLibrary", child: const GameDiscoveryScreen()),
+        _genericRoute(name: "ShortLibrary", child: const ShortLibraryScreen()),
         // Page plugin dédiée supprimée : les extensions vivent dans le
         // Marketplace (onglet Music pour metadata/audio-source, onglet
         // Outils pour les outils natifs File Manager / Local Indexer).
@@ -360,6 +363,10 @@ class RouterNotifier extends ChangeNotifier {
             ? WatchExtensionHomeScreen(source: source)
             : MangaHomeScreen(source: source, isLatest: id.$2);
       },
+    ),
+    _genericRoute<Source>(
+      name: "shortHome",
+      builder: (source) => ShortHomeScreen(source: source),
     ),
     _genericRoute<Source>(
       name: "watchExtensionHome",
@@ -739,6 +746,8 @@ class RouterNotifier extends ChangeNotifier {
       'MusicLibraryPage',
       'MusicHubSettings',
       'GameLibrary',
+      'ShortLibrary',
+      'shortHome',
     };
     // Crash-safe builder: state.extra can be null if a route is opened via
     // context.go('/routeName') without passing extra. The unchecked cast

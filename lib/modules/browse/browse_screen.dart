@@ -52,6 +52,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
           if (!hideItems.contains("/NovelLibrary")) ItemType.novel,
           if (!hideItems.contains("/MusicLibrary")) ItemType.music,
           if (!hideItems.contains("/GameLibrary")) ItemType.game,
+          if (!hideItems.contains("/ShortLibrary")) ItemType.short,
           // L'onglet Plugins dédié a été supprimé : toutes les extensions
           // (manga/anime/novel/music) se gèrent depuis le Marketplace.
         ];
@@ -493,6 +494,8 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
         return l10n.catalog_tab_music;
       case ItemType.game:
         return l10n.catalog_tab_games;
+      case ItemType.short:
+        return 'Short';
       case ItemType.plugin:
         return l10n.browse_plugins;
     }

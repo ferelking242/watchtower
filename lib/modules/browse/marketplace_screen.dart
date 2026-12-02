@@ -498,6 +498,8 @@ const _kTabAnime = 2;
 const _kTabNovel = 3;
 const _kTabGames = 4;
 const _kTabMusic = 5;
+const _kTabShort = 8;
+const _kTabLive = 9;
 const _kTabBinary = 6;
 const _kTabTools = 7;
 
@@ -1229,6 +1231,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         return _all.where((e) => e.contentType == ItemType.game).toList();
       case _kTabMusic:
         return _all.where((e) => e.contentType == ItemType.music).toList();
+      case _kTabShort:
+        return _all.where((e) => e.contentType == ItemType.short).toList();
       case _kTabBinary:
         return [];
       case _kTabTools:
@@ -1247,8 +1251,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       _kTabNovel, // 3 Novel
       _kTabGames, // 4 Game
       _kTabMusic, // 5 Music
-      _kTabTools, // 6 Outils natifs
-      _kTabBinary, // 7 Binaires
+      _kTabShort, // 6 Short
+      _kTabLive, // 7 Live
     ];
     return visual < m.length ? m[visual] : _kTabHome;
   }
@@ -1262,8 +1266,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       _kTabNovel: 3,
       _kTabGames: 4,
       _kTabMusic: 5,
-      _kTabTools: 6,
-      _kTabBinary: 7,
+      _kTabShort: 6,
+      _kTabLive: 7,
     };
     return m[tabConst] ?? 0;
   }
@@ -2351,6 +2355,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         Icons.sports_esports_rounded,
         l10n.catalog_tab_games,
         const Color(0xFF607D8B),
+      ),
+      (
+        _kTabShort,
+        Icons.video_collection_rounded,
+        'Short',
+        const Color(0xFFE53935),
       ),
     ];
 
@@ -5508,6 +5518,8 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         return entry.itemType == 4;
       case 5:
         return entry.itemType == 2;
+      case 6:
+        return entry.itemType == 6;
     }
     return true;
   }
@@ -5589,6 +5601,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
       3 => CatalogShelves.music,
       4 => CatalogShelves.game,
       5 => CatalogShelves.novel,
+      6 => CatalogShelves.watch,
       _ => const <CatalogShelfSpec>[],
     };
     if (!widget.showNsfw) return base;
@@ -6335,6 +6348,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
       2 || 5 => l10n.catalog_shelf_for_you_read,
       3 => l10n.catalog_shelf_music,
       4 => l10n.catalog_shelf_games,
+      6 => 'Short dramas',
       _ => l10n.catalog_shelf_recommended,
     };
   }
@@ -7073,6 +7087,7 @@ String _playTypeLabel(AppLocalizations l10n, _ExtEntry entry) =>
       0 => l10n.catalog_tab_manga,
       2 => l10n.catalog_tab_novels,
       3 => l10n.catalog_tab_music,
+      6 => 'Short',
       7 => l10n.marketplace_type_subtitles,
       _ => l10n.catalog_tab_games,
     };

@@ -72,6 +72,9 @@ class _UpdatesScreenState extends BaseLibraryTabScreenState<UpdatesScreen> {
       case ItemType.plugin:
         icon = Broken.element_plus;
         break;
+      case ItemType.short:
+        icon = Broken.video_vertical;
+        break;
     }
     return Tab(icon: _tabIconWithBadge(ref, type, icon), text: label);
   }

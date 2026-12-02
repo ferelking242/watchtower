@@ -58,6 +58,7 @@ Future<void> pushMangaReaderView({
         await context.push('/mangaReaderView', extra: chapter.id!);
         break;
       case ItemType.anime:
+      case ItemType.short:
         if (!context.mounted) return;
         await context.push('/animePlayerView', extra: chapter.id!);
         break;
@@ -84,6 +85,7 @@ void pushReplacementMangaReaderView({
       context.pushReplacement('/mangaReaderView', extra: chapter.id!);
       break;
     case ItemType.anime:
+    case ItemType.short:
       context.pushReplacement('/animePlayerView', extra: chapter.id!);
       break;
     case ItemType.novel:

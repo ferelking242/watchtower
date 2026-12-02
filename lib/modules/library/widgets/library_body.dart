@@ -341,6 +341,7 @@ class _UnifiedLibraryEmptyState extends StatelessWidget {
     ItemType.novel => '/NovelLibrary',
     ItemType.music => '/MusicLibrary',
     ItemType.game => '/GameLibrary',
+    ItemType.short => '/ShortLibrary',
     ItemType.plugin => '/browse',
   };
 

@@ -1603,6 +1603,7 @@ String _gererTypeLabel(AppLocalizations l10n, ItemType type) => switch (type) {
   ItemType.novel => l10n.novel,
   ItemType.music => l10n.catalog_tag_music,
   ItemType.game => l10n.catalog_tag_game,
+  ItemType.short => 'Short',
   ItemType.plugin => l10n.browse_extension_word,
 };
 
@@ -4883,7 +4884,7 @@ class _DownloadCard extends ConsumerWidget {
             ? '$succeeded pages'
             : '';
         return withSpeed(label);
-      case ItemType.anime:
+      case ItemType.anime || ItemType.short:
         final downloaded = trustedDownloadByteCount(
           liveProgress?.downloadedBytes ?? download.downloadedBytes,
         );

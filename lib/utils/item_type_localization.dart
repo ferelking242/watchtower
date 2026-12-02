@@ -14,6 +14,8 @@ extension ItemTypeLocalization on ItemType {
         return 'Music';
       case ItemType.game:
         return 'Games';
+      case ItemType.short:
+        return 'Short';
       case ItemType.plugin:
         return 'Plugins';
     }
@@ -31,6 +33,8 @@ extension ItemTypeLocalization on ItemType {
         return 'Music sources';
       case ItemType.game:
         return 'Game sources';
+      case ItemType.short:
+        return 'Short sources';
       case ItemType.plugin:
         return 'Plugin sources';
     }
@@ -48,6 +52,8 @@ extension ItemTypeLocalization on ItemType {
         return 'Music extensions';
       case ItemType.game:
         return 'Game extensions';
+      case ItemType.short:
+        return 'Short extensions';
       case ItemType.plugin:
         return 'Plugin extensions';
     }

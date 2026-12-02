@@ -22,6 +22,8 @@ IconData itemTypeIcon(ItemType type) {
       return Broken.music_play;
     case ItemType.game:
       return Broken.gameboy;
+    case ItemType.short:
+      return Broken.video_vertical;
     case ItemType.plugin:
       return Broken.element_plus;
   }

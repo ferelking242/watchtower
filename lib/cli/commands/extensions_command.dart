@@ -261,6 +261,7 @@ class ExtensionsCommand extends CliCommand {
     final repos = switch (itemType) {
       ItemType.manga => settings.mangaExtensionsRepo,
       ItemType.anime => settings.animeExtensionsRepo,
+      ItemType.short => settings.shortExtensionsRepo,
       ItemType.novel => settings.novelExtensionsRepo,
       ItemType.game => settings.gameExtensionsRepo,
       ItemType.music => settings.musicExtensionsRepo,

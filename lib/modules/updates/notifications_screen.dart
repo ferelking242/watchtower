@@ -379,6 +379,7 @@ String _publicationTypeLabel(AppLocalizations l10n, ItemType type) =>
       ItemType.music => l10n.catalog_tab_music,
       ItemType.game => l10n.catalog_tab_games,
       ItemType.plugin => l10n.browse_plugins,
+      ItemType.short => 'Short',
     };
 
 /// A grouped message: a headline, an optional subtitle, then an expandable list

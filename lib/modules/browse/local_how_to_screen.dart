@@ -16,6 +16,7 @@ class LocalHowToScreen extends StatelessWidget {
     return switch (itemType) {
       ItemType.manga => l10n.manga,
       ItemType.anime => l10n.watch,
+      ItemType.short => 'Short',
       ItemType.novel => l10n.novel,
       ItemType.music => l10n.browse_local_type_music,
       ItemType.game => l10n.browse_local_type_game,
@@ -34,7 +35,7 @@ class LocalHowToScreen extends StatelessWidget {
 
   List<String> get _supportedFormats => switch (itemType) {
         ItemType.manga => ['CBZ', 'ZIP'],
-        ItemType.anime => ['MP4', 'MKV', 'AVI', 'MOV', 'FLV', 'MPEG', 'WMV'],
+        ItemType.anime || ItemType.short => ['MP4', 'MKV', 'AVI', 'MOV', 'FLV', 'MPEG', 'WMV'],
         ItemType.novel => ['EPUB'],
         ItemType.music => ['MP3', 'FLAC', 'AAC', 'OGG', 'WAV', 'M4A', 'OPUS'],
         ItemType.game => ['APK', 'ZIP', 'RAR', '7Z'],
@@ -50,7 +51,7 @@ class LocalHowToScreen extends StatelessWidget {
           '  │   └── cover.jpg (optionnel)\n'
           '  └── Another Manga/\n'
           '      └── Vol.1 Ch.1.zip',
-        ItemType.anime =>
+        ItemType.anime || ItemType.short =>
           'Watch/\n'
           '  ├── My Series/\n'
           '  │   ├── Episode 01.mp4\n'
@@ -87,7 +88,7 @@ class LocalHowToScreen extends StatelessWidget {
 
   IconData get _typeIcon => switch (itemType) {
         ItemType.manga => Icons.auto_stories_outlined,
-        ItemType.anime => Icons.live_tv_outlined,
+        ItemType.anime || ItemType.short => Icons.live_tv_outlined,
         ItemType.novel => Icons.menu_book_outlined,
         ItemType.music => Icons.music_note_outlined,
         ItemType.game => Icons.sports_esports_outlined,

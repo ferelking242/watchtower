@@ -405,6 +405,7 @@ String cliExtensionSourceType(Source source) {
     ItemType.music => 'music',
     ItemType.game => 'game',
     ItemType.plugin => 'plugin',
+    ItemType.short => 'short',
   };
 }
 
@@ -548,6 +549,7 @@ ItemType _itemTypeFor(String type) => switch (type) {
   'novel' => ItemType.novel,
   'music' => ItemType.music,
   'game' => ItemType.game,
+  'short' => ItemType.short,
   _ => throw ArgumentError('Unsupported local extension type: $type'),
 };
 

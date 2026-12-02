@@ -211,6 +211,8 @@ class Settings {
 
   List<Repo>? animeExtensionsRepo;
 
+  List<Repo>? shortExtensionsRepo;
+
   List<Repo>? novelExtensionsRepo;
 
   List<Repo>? gameExtensionsRepo;
@@ -491,6 +493,7 @@ class Settings {
     this.clearChapterCacheOnAppLaunch = false,
     this.mangaExtensionsRepo,
     this.animeExtensionsRepo,
+    this.shortExtensionsRepo,
     this.novelExtensionsRepo,
     this.gameExtensionsRepo,
     this.musicExtensionsRepo,
@@ -770,6 +773,13 @@ class Settings {
                 .map((e) => Repo.fromJson(e))
                 .toList();
     }
+    if (json['shortExtensionsRepo'] != null) {
+      shortExtensionsRepo = json['shortExtensionsRepo'] is String
+          ? [Repo(jsonUrl: json['shortExtensionsRepo'])]
+          : (json['shortExtensionsRepo'] as List)
+                .map((e) => Repo.fromJson(e))
+                .toList();
+    }
     if (json['novelExtensionsRepo'] != null) {
       novelExtensionsRepo = json['novelExtensionsRepo'] is String
           ? [Repo(jsonUrl: json['novelExtensionsRepo'])]
@@ -985,6 +995,7 @@ class Settings {
     'clearChapterCacheOnAppLaunch': clearChapterCacheOnAppLaunch,
     'mangaExtensionsRepo': mangaExtensionsRepo?.map((e) => e.toJson()).toList(),
     'animeExtensionsRepo': animeExtensionsRepo?.map((e) => e.toJson()).toList(),
+    'shortExtensionsRepo': shortExtensionsRepo?.map((e) => e.toJson()).toList(),
     'novelExtensionsRepo': novelExtensionsRepo?.map((e) => e.toJson()).toList(),
     'gameExtensionsRepo': gameExtensionsRepo?.map((e) => e.toJson()).toList(),
     'musicExtensionsRepo': musicExtensionsRepo?.map((e) => e.toJson()).toList(),

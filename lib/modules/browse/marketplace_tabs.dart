@@ -23,6 +23,9 @@ enum MarketplaceTab {
   games(Broken.game),
   novels(Broken.book_1),
 
+  /// Vertical short dramas (ReelShort-style sources).
+  short(Broken.video_vertical),
+
   /// Live TV providers. They are published in their own index and are not
   /// catalogue entries, so this tab renders its own section.
   live(Broken.radio);
@@ -38,6 +41,7 @@ enum MarketplaceTab {
     music => l10n.catalog_tab_music,
     games => l10n.catalog_tab_games,
     novels => l10n.catalog_tab_novels,
+    short => 'Short',
     live => l10n.catalog_tab_live,
   };
 }

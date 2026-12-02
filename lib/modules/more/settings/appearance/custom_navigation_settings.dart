@@ -84,7 +84,7 @@ class CustomNavigationSettings extends ConsumerWidget {
                   secondary: const Icon(Broken.book_saved),
                   onChanged: (value) {
                     ref.read(mergeLibraryOnDockProvider.notifier).set(value);
-                    const libs = ['/MangaLibrary', '/AnimeLibrary', '/NovelLibrary', '/MusicLibrary', '/GameLibrary'];
+                    const libs = ['/MangaLibrary', '/AnimeLibrary', '/NovelLibrary', '/MusicLibrary', '/GameLibrary', '/ShortLibrary'];
                     final hidden = ref.read(hideItemsStateProvider);
                     if (value) {
                       final updated = hidden.toList();

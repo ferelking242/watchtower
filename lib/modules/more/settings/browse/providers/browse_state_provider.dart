@@ -69,6 +69,14 @@ List<Repo> _defaultAnimeRepos() => [
   ),
 ];
 
+List<Repo> _defaultShortRepos() => [
+  Repo(
+    name: 'Watchtower Officiel – Short',
+    jsonUrl: '$_kWtExtBase/index/short.json',
+    website: 'https://github.com/ferelking242/watchtower-extensions',
+  ),
+];
+
 List<Repo> _defaultNovelRepos() => [
   Repo(
     name: 'Watchtower Officiel – Novel',
@@ -101,6 +109,7 @@ class ExtensionsRepoState extends _$ExtensionsRepoState {
     final existing = switch (itemType) {
       ItemType.manga => settings.mangaExtensionsRepo,
       ItemType.anime => settings.animeExtensionsRepo,
+      ItemType.short => settings.shortExtensionsRepo,
       ItemType.novel => settings.novelExtensionsRepo,
       ItemType.game  => settings.gameExtensionsRepo,
       ItemType.music => settings.musicExtensionsRepo,
@@ -110,6 +119,7 @@ class ExtensionsRepoState extends _$ExtensionsRepoState {
     final defaults = switch (itemType) {
       ItemType.manga => _defaultMangaRepos(),
       ItemType.anime => _defaultAnimeRepos(),
+      ItemType.short => _defaultShortRepos(),
       ItemType.novel => _defaultNovelRepos(),
       ItemType.game  => _defaultGameRepos(),
       ItemType.music => _defaultMusicRepos(),
@@ -142,6 +152,11 @@ class ExtensionsRepoState extends _$ExtensionsRepoState {
         ItemType.anime => isar.settings.putSync(
           settings
             ..animeExtensionsRepo = value
+            ..updatedAt = DateTime.now().millisecondsSinceEpoch,
+        ),
+        ItemType.short => isar.settings.putSync(
+          settings
+            ..shortExtensionsRepo = value
             ..updatedAt = DateTime.now().millisecondsSinceEpoch,
         ),
         ItemType.novel => isar.settings.putSync(

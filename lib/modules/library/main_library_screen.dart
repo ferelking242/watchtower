@@ -32,15 +32,14 @@ import 'package:watchtower/services/library_updater.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 
 // ─── Type tabs ───────────────────────────────────────────────────────────────
-// Two pages of three tabs. `null` is the Shorts placeholder the user asked for
-// until a third real media type exists.
+// Two pages of three tabs, including vertical short dramas.
 const _kLibTypes = <ItemType?>[
   ItemType.anime,
   ItemType.manga,
   ItemType.novel,
   ItemType.music,
   ItemType.game,
-  null,
+  ItemType.short,
 ];
 
 // ─── App-bar action button size ──────────────────────────────────────────────

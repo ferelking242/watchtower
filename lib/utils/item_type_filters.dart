@@ -7,5 +7,6 @@ List<ItemType> hiddenItemTypes(List<String> hideItems) {
     if (!hideItems.contains("/NovelLibrary")) ItemType.novel,
     if (!hideItems.contains("/MusicLibrary")) ItemType.music,
     if (!hideItems.contains("/GameLibrary")) ItemType.game,
+    if (!hideItems.contains("/ShortLibrary")) ItemType.short,
   ];
 }

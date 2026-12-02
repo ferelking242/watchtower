@@ -37,6 +37,7 @@ class DesktopShortcuts extends ConsumerWidget {
     '/NovelLibrary',
     '/MusicLibrary',
     '/GameLibrary',
+    '/ShortLibrary',
     '/MoviesLibrary',
     '/SeriesLibrary',
     '/Library',

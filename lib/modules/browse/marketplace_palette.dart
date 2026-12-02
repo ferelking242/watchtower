@@ -211,6 +211,7 @@ class MarketplacePalette {
     ItemType.novel => typeAccents[4],
     ItemType.music => typeAccents[2],
     ItemType.game => typeAccents[3],
+    ItemType.short => typeAccents[0],
     _ => typeAccents[0],
   };
 

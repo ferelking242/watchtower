@@ -160,4 +160,4 @@ enum Status {
   publishingFinished,
 }
 
-enum ItemType { manga, anime, novel, music, game, plugin }
+enum ItemType { manga, anime, novel, music, game, plugin, short }

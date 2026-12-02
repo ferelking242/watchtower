@@ -8,12 +8,17 @@ class GalleryHomePreset {
     required this.component,
     required this.title,
     this.params = const {},
+    this.seeAll = false,
   });
 
   final String id;
   final String component;
   final String title;
   final Map<String, dynamic> params;
+
+  /// Opens the generic "see all" page for the section. The short-drama home
+  /// opts in so every shelf exposes the same `Tout >` affordance as Watch.
+  final bool seeAll;
 }
 
 /// The kind of value a [GalleryComponentParameter] accepts.
@@ -594,6 +599,46 @@ class GalleryComponentPalette {
     ),
   ];
 
+  /// Vertical short-drama home. The hero is the same `spotlight` component as
+  /// the Watch home, so the header, paging dots and scroll behaviour match.
+  static const List<GalleryHomePreset> shortHomeStack = [
+    GalleryHomePreset(
+      id: 'spotlight',
+      component: 'spotlight',
+      title: 'À la une',
+      seeAll: true,
+      params: {'dataSource': 'popular', 'subtitle': 'Les short dramas du moment'},
+    ),
+    GalleryHomePreset(
+      id: 'popular',
+      component: 'ranked',
+      title: 'Tendances',
+      seeAll: true,
+      params: {'dataSource': 'popular', 'subtitle': 'Les plus regardés'},
+    ),
+    GalleryHomePreset(
+      id: 'selection',
+      component: 'landscapeStacked',
+      title: 'Sélection',
+      seeAll: true,
+      params: {'dataSource': 'latest', 'subtitle': 'À découvrir aujourd’hui'},
+    ),
+    GalleryHomePreset(
+      id: 'latest',
+      component: 'compactRow',
+      title: 'Nouveautés',
+      seeAll: true,
+      params: {'dataSource': 'latest', 'subtitle': 'Derniers épisodes ajoutés'},
+    ),
+    GalleryHomePreset(
+      id: 'catalogue',
+      component: 'grid',
+      title: 'Catalogue',
+      seeAll: true,
+      params: {'dataSource': 'latest', 'columns': 3, 'rows': 2},
+    ),
+  ];
+
   /// A gallery component preselected for a home stack.
   static List<UiSection> buildSections(List<GalleryHomePreset> presets) => [
     for (final preset in presets)
@@ -602,6 +647,7 @@ class GalleryComponentPalette {
         component: preset.component,
         title: preset.title,
         params: preset.params,
+        seeAll: preset.seeAll,
       ),
   ];
 

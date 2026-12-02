@@ -80,6 +80,8 @@ class SourceListTile extends StatelessWidget {
             );
           } else if (source.itemType == ItemType.anime) {
             context.push('/watchExtensionHome', extra: source);
+          } else if (source.itemType == ItemType.short) {
+            context.push('/shortHome', extra: source);
           } else if (source.itemType == ItemType.novel) {
             context.push('/novelHome', extra: (source, false));
           } else {

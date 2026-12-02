@@ -744,6 +744,7 @@ String _typeLabel(ItemType itemType) => switch (itemType) {
       ItemType.anime => 'Watch / Anime',
       ItemType.manga => 'Manga',
       ItemType.novel => 'Novel',
+      ItemType.short => 'Short',
       _ => itemType.name,
     };
 

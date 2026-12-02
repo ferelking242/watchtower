@@ -25,7 +25,7 @@ Future importArchivesFromFile(
       type: FileType.custom,
       allowedExtensions: switch (itemType) {
         ItemType.manga => ['cbz', 'zip'],
-        ItemType.anime => ['mp4', 'mov', 'avi', 'flv', 'wmv', 'mpeg', 'mkv'],
+        ItemType.anime || ItemType.short => ['mp4', 'mov', 'avi', 'flv', 'wmv', 'mpeg', 'mkv'],
         ItemType.novel => ['epub'],
         ItemType.music => [],
         ItemType.game => [],

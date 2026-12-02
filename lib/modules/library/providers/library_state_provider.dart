@@ -19,6 +19,7 @@ class LibraryDisplayTypeState extends _$LibraryDisplayTypeState {
       case ItemType.manga:
         return settings.displayType;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeDisplayType;
       default:
         return settings.novelDisplayType;
@@ -48,6 +49,7 @@ class LibraryDisplayTypeState extends _$LibraryDisplayTypeState {
         appSettings = settings..displayType = displayType;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeDisplayType = displayType;
         break;
       default:
@@ -70,6 +72,7 @@ class LibraryGridSizeState extends _$LibraryGridSizeState {
       case ItemType.manga:
         return settings.mangaGridSize;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeGridSize;
       default:
         return settings.novelGridSize;
@@ -90,6 +93,7 @@ class LibraryGridSizeState extends _$LibraryGridSizeState {
           appSettings = settings..mangaGridSize = value;
           break;
         case ItemType.anime:
+        case ItemType.short:
           appSettings = settings..animeGridSize = value;
           break;
         default:
@@ -122,6 +126,7 @@ class MangaFilterDownloadedState extends _$MangaFilterDownloadedState {
       case ItemType.manga:
         return settings.libraryFilterMangasDownloadType!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeDownloadType!;
       default:
         return settings.libraryFilterNovelDownloadType ?? 0;
@@ -135,6 +140,7 @@ class MangaFilterDownloadedState extends _$MangaFilterDownloadedState {
         appSettings = settings..libraryFilterMangasDownloadType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeDownloadType = type;
         break;
       default:
@@ -176,6 +182,7 @@ class MangaFilterUnreadState extends _$MangaFilterUnreadState {
       case ItemType.manga:
         return settings.libraryFilterMangasUnreadType!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeUnreadType!;
       default:
         return settings.libraryFilterNovelUnreadType ?? 0;
@@ -189,6 +196,7 @@ class MangaFilterUnreadState extends _$MangaFilterUnreadState {
         appSettings = settings..libraryFilterMangasUnreadType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeUnreadType = type;
         break;
       default:
@@ -251,6 +259,7 @@ class MangaFilterStartedState extends _$MangaFilterStartedState {
       case ItemType.manga:
         return settings.libraryFilterMangasStartedType!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeStartedType!;
       default:
         return settings.libraryFilterNovelStartedType ?? 0;
@@ -264,6 +273,7 @@ class MangaFilterStartedState extends _$MangaFilterStartedState {
         appSettings = settings..libraryFilterMangasStartedType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeStartedType = type;
         break;
       default:
@@ -326,6 +336,7 @@ class MangaFilterBookmarkedState extends _$MangaFilterBookmarkedState {
       case ItemType.manga:
         return settings.libraryFilterMangasBookMarkedType!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeBookMarkedType!;
       default:
         return settings.libraryFilterNovelBookMarkedType ?? 0;
@@ -339,6 +350,7 @@ class MangaFilterBookmarkedState extends _$MangaFilterBookmarkedState {
         appSettings = settings..libraryFilterMangasBookMarkedType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeBookMarkedType = type;
         break;
       default:
@@ -403,6 +415,7 @@ class MangaFilterCompletedState extends _$MangaFilterCompletedState {
       case ItemType.manga:
         return settings.libraryFilterMangasCompletedType ?? 0;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeCompletedType ?? 0;
       default:
         return settings.libraryFilterNovelCompletedType ?? 0;
@@ -416,6 +429,7 @@ class MangaFilterCompletedState extends _$MangaFilterCompletedState {
         appSettings = settings..libraryFilterMangasCompletedType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeCompletedType = type;
         break;
       default:
@@ -459,6 +473,7 @@ class MangaFilterTrackingState extends _$MangaFilterTrackingState {
       case ItemType.manga:
         return settings.libraryFilterMangasTrackingType ?? 0;
       case ItemType.anime:
+      case ItemType.short:
         return settings.libraryFilterAnimeTrackingType ?? 0;
       default:
         return settings.libraryFilterNovelTrackingType ?? 0;
@@ -472,6 +487,7 @@ class MangaFilterTrackingState extends _$MangaFilterTrackingState {
         appSettings = settings..libraryFilterMangasTrackingType = type;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..libraryFilterAnimeTrackingType = type;
         break;
       default:
@@ -563,6 +579,7 @@ class LibraryShowCategoryTabsState extends _$LibraryShowCategoryTabsState {
       case ItemType.manga:
         return settings.libraryShowCategoryTabs ?? true;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryShowCategoryTabs ?? true;
       default:
         return settings.novelLibraryShowCategoryTabs ?? true;
@@ -576,6 +593,7 @@ class LibraryShowCategoryTabsState extends _$LibraryShowCategoryTabsState {
         appSettings = settings..libraryShowCategoryTabs = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryShowCategoryTabs = value;
         break;
       default:
@@ -598,6 +616,7 @@ class LibraryDownloadedChaptersState extends _$LibraryDownloadedChaptersState {
       case ItemType.manga:
         return settings.libraryDownloadedChapters!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryDownloadedChapters!;
       default:
         return settings.novelLibraryDownloadedChapters ?? false;
@@ -611,6 +630,7 @@ class LibraryDownloadedChaptersState extends _$LibraryDownloadedChaptersState {
         appSettings = settings..libraryDownloadedChapters = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryDownloadedChapters = value;
         break;
       default:
@@ -633,6 +653,7 @@ class LibraryLanguageState extends _$LibraryLanguageState {
       case ItemType.manga:
         return settings.libraryShowLanguage!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryShowLanguage!;
       default:
         return settings.novelLibraryShowLanguage ?? false;
@@ -646,6 +667,7 @@ class LibraryLanguageState extends _$LibraryLanguageState {
         appSettings = settings..libraryShowLanguage = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryShowLanguage = value;
         break;
       default:
@@ -668,6 +690,7 @@ class LibraryLocalSourceState extends _$LibraryLocalSourceState {
       case ItemType.manga:
         return settings.libraryLocalSource ?? false;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryLocalSource ?? false;
       default:
         return settings.novelLibraryLocalSource ?? false;
@@ -681,6 +704,7 @@ class LibraryLocalSourceState extends _$LibraryLocalSourceState {
         appSettings = settings..libraryLocalSource = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryLocalSource = value;
         break;
       default:
@@ -703,6 +727,7 @@ class LibraryShowNumbersOfItemsState extends _$LibraryShowNumbersOfItemsState {
       case ItemType.manga:
         return settings.libraryShowNumbersOfItems ?? true;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryShowNumbersOfItems ?? true;
       default:
         return settings.novelLibraryShowNumbersOfItems ?? true;
@@ -716,6 +741,7 @@ class LibraryShowNumbersOfItemsState extends _$LibraryShowNumbersOfItemsState {
         appSettings = settings..libraryShowNumbersOfItems = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryShowNumbersOfItems = value;
         break;
       default:
@@ -739,6 +765,7 @@ class LibraryShowContinueReadingButtonState
       case ItemType.manga:
         return settings.libraryShowContinueReadingButton!;
       case ItemType.anime:
+      case ItemType.short:
         return settings.animeLibraryShowContinueReadingButton!;
       default:
         return settings.novelLibraryShowContinueReadingButton ?? false;
@@ -752,6 +779,7 @@ class LibraryShowContinueReadingButtonState
         appSettings = settings..libraryShowContinueReadingButton = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..animeLibraryShowContinueReadingButton = value;
         break;
       default:
@@ -777,6 +805,7 @@ class SortLibraryMangaState extends _$SortLibraryMangaState {
       case ItemType.manga:
         return settings.sortLibraryManga ?? SortLibraryManga();
       case ItemType.anime:
+      case ItemType.short:
         return settings.sortLibraryAnime ?? SortLibraryManga();
       default:
         return settings.sortLibraryNovel ?? SortLibraryManga();
@@ -794,6 +823,7 @@ class SortLibraryMangaState extends _$SortLibraryMangaState {
         appSettings = settings..sortLibraryManga = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..sortLibraryAnime = value;
         break;
       default:
@@ -834,6 +864,7 @@ class SortLibraryMangaState extends _$SortLibraryMangaState {
         appSettings = settings..sortLibraryManga = value;
         break;
       case ItemType.anime:
+      case ItemType.short:
         appSettings = settings..sortLibraryAnime = value;
         break;
       default:

@@ -118,6 +118,9 @@ class _HistoryScreenState extends BaseLibraryTabScreenState<HistoryScreen> {
       case ItemType.game:
         icon = Broken.gameboy;
         break;
+      case ItemType.short:
+        icon = Broken.video_vertical;
+        break;
       case ItemType.plugin:
         icon = Broken.element_plus;
         break;
@@ -586,6 +589,10 @@ class _HistoryListItem extends ConsumerWidget {
         typeIcon = Broken.gameboy;
         typeColor = Colors.red;
         break;
+      case ItemType.short:
+        typeIcon = Broken.video_vertical;
+        typeColor = Colors.redAccent;
+        break;
       case ItemType.plugin:
         typeIcon = Broken.element_plus;
         typeColor = Colors.teal;
@@ -784,6 +791,10 @@ class _HistoryGrid extends ConsumerWidget {
           case ItemType.game:
             typeIcon = Broken.gameboy;
             typeColor = Colors.red;
+            break;
+          case ItemType.short:
+            typeIcon = Broken.video_vertical;
+            typeColor = Colors.redAccent;
             break;
           case ItemType.plugin:
             typeIcon = Broken.element_plus;
