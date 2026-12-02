@@ -533,10 +533,7 @@ class IndexerEngine {
       // Each future resolves to "this row must be removed": a stale platform
       // row always goes, a real file only when the stat says it is gone.
       final results = await Future.wait([
-        for (final item in slice)
-          item.filePath.startsWith('content://')
-              ? Future<bool>.value(true)
-              : File(item.filePath).exists().then((exists) => !exists),
+        for (final item in slice) isMissingPath(item.filePath),
       ]);
       for (var i = 0; i < slice.length; i++) {
         if (results[i]) missing.add(slice[i]);
@@ -551,6 +548,16 @@ class IndexerEngine {
       searchEngine.remove(item.id);
     }
     return missing.length;
+  }
+
+  /// Whether [path] no longer points to an indexed file.
+  ///
+  /// A `content://` row comes from a MediaStore query that no longer contains
+  /// it, so it is stale by definition; a real path is missing only when the
+  /// stat fails.
+  static Future<bool> isMissingPath(String path) async {
+    if (path.startsWith('content://')) return true;
+    return !await File(path).exists();
   }
 
   String _normalizeRoot(String value) =>
