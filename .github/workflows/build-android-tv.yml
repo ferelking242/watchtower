@@ -1,15 +1,7 @@
 name: Build Android TV APK
 
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - 'android/**'
-      - 'go/**'
-      - 'lib/**'
-      - 'pubspec.yaml'
-      - '.github/actions/**'
-      - '.github/workflows/build-android-tv.yml'
+  # Manual only: a push to main no longer starts four TV Gradle builds.
   workflow_dispatch:
 
 permissions:

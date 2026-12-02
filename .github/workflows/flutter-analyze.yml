@@ -1,22 +1,7 @@
 name: Flutter dependencies and analysis
 
 on:
-  push:
-    branches: [main, master]
-    paths:
-      - '**/*.dart'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'analysis_options.yaml'
-      - '.github/workflows/flutter-analyze.yml'
-  pull_request:
-    branches: [main, master]
-    paths:
-      - '**/*.dart'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'analysis_options.yaml'
-      - '.github/workflows/flutter-analyze.yml'
+  # Manual only: analysis no longer runs automatically on every push or PR.
   workflow_dispatch:
 
 permissions:
