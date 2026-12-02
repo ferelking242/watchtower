@@ -224,6 +224,9 @@ jobs:
               'class Media {',
               'abstract class Playable {}\n\nclass Media implements Playable {')
           media_text = media_text.replace(
+              'class Playlist {',
+              'class Playlist implements Playable {')
+          media_text = media_text.replace(
               'Future<void> open(dynamic playable, {bool play = true}) async {',
               'Future<void> open(Playable playable, {bool play = true}) async {')
           media_kit.write_text(media_text, encoding='utf-8')
