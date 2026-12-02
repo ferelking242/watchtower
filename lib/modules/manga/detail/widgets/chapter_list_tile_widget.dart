@@ -8,6 +8,7 @@ import 'package:watchtower/modules/widgets/progress_center.dart';
 import 'package:watchtower/utils/constant.dart';
 import 'package:marquee/marquee.dart';
 import 'package:watchtower/models/chapter.dart';
+import 'package:watchtower/models/download.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/chapter_progress.dart';
@@ -122,7 +123,15 @@ class ChapterListTileWidget extends ConsumerWidget {
                 ? Colors.white.withValues(alpha: 0.3)
                 : Colors.white,
             onTap: () async {
-              if (!sourceExist && !(manga.isLocalArchive ?? false)) {
+              final downloaded =
+                  chapter.id != null &&
+                  (isar.downloads.getSync(chapter.id!)?.isDownload ?? false);
+              final hasLocalPages =
+                  (chapter.archivePath ?? '').trim().isNotEmpty;
+              if (!sourceExist &&
+                  !(manga.isLocalArchive ?? false) &&
+                  !downloaded &&
+                  !hasLocalPages) {
                 await promptMissingExtension(
                   context: context,
                   ref: ref,
