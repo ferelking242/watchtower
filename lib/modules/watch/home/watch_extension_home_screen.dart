@@ -2368,7 +2368,8 @@ class _ExtensionLayoutSectionLoading extends StatelessWidget {
   Widget _layoutSkeleton(BuildContext context, LayoutComponentDefinition? definition) {
       return switch (definition?.renderer) {
         null => MediaPosterRailSkeleton(title: title),
-        LayoutComponentRenderer.spotlight => const MediaHeroSkeleton(),
+        LayoutComponentRenderer.spotlight =>
+          const MediaHeroCarouselSkeleton(),
         LayoutComponentRenderer.banner => MediaBannerRailSkeleton(title: title),
         LayoutComponentRenderer.ranked => MediaRankedRailSkeleton(title: title),
         LayoutComponentRenderer.landscape =>

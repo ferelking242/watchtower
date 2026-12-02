@@ -213,6 +213,119 @@ class MediaHeroSkeleton extends StatelessWidget {
   }
 }
 
+/// Spotlight placeholder that keeps the swipeable three-card carousel shape
+/// instead of collapsing into a single hero block while the shelf loads.
+class MediaHeroCarouselSkeleton extends StatefulWidget {
+  const MediaHeroCarouselSkeleton({super.key});
+
+  @override
+  State<MediaHeroCarouselSkeleton> createState() =>
+      _MediaHeroCarouselSkeletonState();
+}
+
+class _MediaHeroCarouselSkeletonState extends State<MediaHeroCarouselSkeleton> {
+  final PageController _controller = PageController(viewportFraction: .92);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final height = (MediaQuery.sizeOf(context).height * .56).clamp(480.0, 590.0);
+    final padding = AppUI.pagePadding(context);
+    final colors = AppLoadingColors.of(context);
+    return SizedBox(
+      height: height,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          PageView.builder(
+            controller: _controller,
+            itemCount: 3,
+            itemBuilder: (context, index) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(0),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const AppShimmerBlock(radius: 0),
+                    Positioned(
+                      left: padding,
+                      right: padding,
+                      bottom: 40,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 76,
+                            height: 24,
+                            child: const AppShimmerBlock(radius: 12),
+                          ),
+                          const SizedBox(height: 9),
+                          SizedBox(
+                            width: 210,
+                            height: 30,
+                            child: const AppShimmerBlock(),
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: 150,
+                            height: 14,
+                            child: const AppShimmerBlock(),
+                          ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              SizedBox(
+                                width: 112,
+                                height: 44,
+                                child: const AppShimmerBlock(radius: 22),
+                              ),
+                              const SizedBox(width: 12),
+                              SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: const AppShimmerBlock(radius: 22),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 10,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(3, (i) {
+                return Container(
+                  width: i == 0 ? 20 : 6,
+                  height: 6,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: colors.shimmerBase,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Mirrors `MediaGridSection`, including its adaptive column count, so the
 /// placeholder cells line up with the real poster cells.
 class MediaGridSectionSkeleton extends StatelessWidget {
