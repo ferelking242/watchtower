@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_grouping.dart';
 
 void main() {
@@ -107,6 +108,100 @@ void main() {
       expect(compareChapterLabels('Bonus', 'Bonus'), 0);
       expect(compareChapterLabels(null, 'Chapitre 1'), greaterThan(0));
       expect(compareChapterLabels('Chapitre 1', null), lessThan(0));
+    });
+  });
+
+  group('chapterDisplayName', () {
+    test('keeps the stored name when there is one', () {
+      expect(
+        chapterDisplayName(
+          Chapter(id: 1, mangaId: 1, name: 'Chapter 25', url: 'https://x/c-9'),
+        ),
+        'Chapter 25',
+      );
+    });
+
+    test('derives the number from a Harimanga chapter URL', () {
+      // Legacy rows were stored with a blank name; without the URL fallback the
+      // queue showed a generic "Chapitre" and the number was lost.
+      expect(
+        chapterDisplayName(
+          Chapter(
+            id: 1,
+            mangaId: 1,
+            name: '',
+            url: 'https://www.harimanga.co.uk/manga/i-married/chapter-23',
+          ),
+        ),
+        'Chapter 23',
+      );
+      expect(
+        chapterDisplayName(
+          Chapter(
+            id: 2,
+            mangaId: 1,
+            name: null,
+            url: 'https://example.com/manga/x/chapitre-7.5/',
+          ),
+        ),
+        'Chapter 7.5',
+      );
+    });
+
+    test('derives a number from a bare numeric URL segment', () {
+      expect(
+        chapterDisplayName(
+          Chapter(id: 4, mangaId: 1, name: '', url: 'https://x/manga/y/25'),
+        ),
+        'Chapter 25',
+      );
+    });
+
+    test('does not guess a number from an opaque id', () {
+      expect(
+        chapterDisplayName(
+          Chapter(
+            id: 5,
+            mangaId: 1,
+            name: '',
+            url: 'https://x/read/abc123',
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('returns null when neither name nor URL carries a number', () {
+      expect(chapterDisplayName(null), isNull);
+      expect(
+        chapterDisplayName(
+          Chapter(id: 3, mangaId: 1, name: ' ', url: 'https://x/bonus'),
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('sortedByChapterOrder', () {
+    test('starts at chapter 1 and walks up, stable for ties', () {
+      final chapters = [
+        Chapter(id: 23, mangaId: 1, name: 'Chapter 23'),
+        Chapter(id: 2, mangaId: 1, name: 'Chapter 2'),
+        Chapter(id: 1, mangaId: 1, name: 'Chapter 1'),
+        Chapter(id: 10, mangaId: 1, name: 'Chapter 10'),
+        Chapter(id: 99, mangaId: 1, name: 'Bonus'),
+      ];
+      final sorted = sortedByChapterOrder(
+        chapters,
+        (chapter) => chapterDisplayName(chapter),
+      );
+      expect(sorted.map((c) => c.name), [
+        'Chapter 1',
+        'Chapter 2',
+        'Chapter 10',
+        'Chapter 23',
+        'Bonus',
+      ]);
     });
   });
 }

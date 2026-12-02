@@ -1360,6 +1360,9 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
     // Do not persist a chapter without its Manga relation: Isar can otherwise
     // clear an unloaded link during put and the scheduler will skip the orphan.
     ensureChapterLinksLoaded(chapter);
+    // Legacy rows can have a blank name; recover the number from the URL so the
+    // queued row (and its folder label) keeps it.
+    final derivedName = chapterDisplayName(chapter);
     if (id == null) {
       throw StateError('Impossible de mettre en file un chapitre sans identifiant.');
     }
@@ -1405,20 +1408,26 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
       ..downloadedBytes = null
       ..totalBytes = null
       ..filePath = null
-      ..title = chapter.name
+      ..title = chapterDisplayName(chapter) ?? chapter.name
       ..posterUrl = chapter.thumbnailUrl ?? chapter.manga.value?.imageUrl
       ..quality = chapterPreferredQuality[id] ?? download.quality
       ..status = 'queued';
 
     final storedChapter = isar.chapters.getSync(id);
     final linkedChapter = storedChapter ?? chapter;
+    final chapterNameMissing = (linkedChapter.name ?? '').trim().isEmpty;
+    if (chapterNameMissing && derivedName != null) {
+      linkedChapter.name = derivedName;
+    }
+    final chapterNeedsPut = storedChapter == null ||
+        (chapterNameMissing && derivedName != null);
     isar.writeTxnSync(() {
       // A Download link only stores a relation to an Isar object. Some
       // extension-provided chapters reach this path before their Chapter row
       // has been persisted, which otherwise leaves the scheduler with an
       // unresolvable Download.chapter link.
-      if (storedChapter == null) {
-        isar.chapters.putSync(chapter);
+      if (chapterNeedsPut) {
+        isar.chapters.putSync(linkedChapter);
       }
       if (corruptRecord) isar.downloads.deleteSync(id);
       _putDownloadForChapter(download, linkedChapter);
@@ -4028,13 +4037,16 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
         // labels naturally instead (Chapitre 2 before Chapitre 10, and chapter 1
         // first), which is what makes a bulk manga download start at the
         // beginning rather than at chapter 23.
+        //
+        // The queue renders its children with this exact comparator, so the
+        // scheduler always starts at the row shown at the top and walks down.
         final prioMap = ref.read(downloadQueueStateProvider).priorities;
         final ordered = orderByPriorityDescending(
           toStart,
           priorityOf: (d) => prioMap[d.chapter.value?.id ?? -1] ?? 0,
           compare: (a, b) => compareChapterLabels(
-            a.chapter.value?.name,
-            b.chapter.value?.name,
+            chapterDisplayName(a.chapter.value),
+            chapterDisplayName(b.chapter.value),
           ),
         );
         toStart

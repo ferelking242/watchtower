@@ -80,16 +80,50 @@ extension QueueRowFilterMatch on QueueRowFilter {
             .toList(growable: false);
 }
 
+/// Stable key of the series a download belongs to.
+///
+/// [mangaId] is denormalized on the chapter and survives a link that was not
+/// persisted, so every chapter of a series keeps the same key even when its
+/// IsarLink could not be resolved.
+String? downloadSeriesKey(Download download) {
+  final chapter = download.chapter.value;
+  final manga = chapter?.manga.value;
+  final mangaId = manga?.id ?? chapter?.mangaId;
+  return mangaId == null ? null : 'manga:$mangaId';
+}
+
 /// The source an entry belongs to (extension name, or `autre` when unknown).
 String downloadSourceOf(Download download) =>
     download.chapter.value?.manga.value?.source ?? 'autre';
 
 /// Groups [entries] by extension, dropping extensions whose entries are all
 /// finished — a completed download must not keep an empty section visible.
+///
+/// A series is assigned the source of whichever sibling resolved its manga, so
+/// one chapter with a missing/unloaded link cannot split the series across two
+/// sections ("mother under Harimanga, children under Autre"). Chapters whose
+/// manga is genuinely unknown fall back to `autre` only when no sibling of the
+/// same series knows it either.
 Map<String, List<Download>> groupDownloadsBySource(Iterable<Download> entries) {
+  final downloads = entries.toList(growable: false);
+  final seriesSource = <String, String>{};
+  for (final download in downloads) {
+    final key = downloadSeriesKey(download);
+    if (key == null) continue;
+    final source = (download.chapter.value?.manga.value?.source ?? '').trim();
+    if (source.isNotEmpty) seriesSource[key] = source;
+  }
+
   final groups = <String, List<Download>>{};
-  for (final download in entries) {
-    groups.putIfAbsent(downloadSourceOf(download), () => []).add(download);
+  for (final download in downloads) {
+    var source = (download.chapter.value?.manga.value?.source ?? '').trim();
+    if (source.isEmpty) {
+      final key = downloadSeriesKey(download);
+      if (key != null) source = seriesSource[key] ?? '';
+    }
+    groups.putIfAbsent(source.isEmpty ? 'autre' : source, () => []).add(
+      download,
+    );
   }
   groups.removeWhere(
     (_, downloads) =>
@@ -173,9 +207,12 @@ List<DownloadQueueRow> flattenDownloadGroups({
     rows.add(DownloadSourceHeaderRow(source, items));
     if (collapsedSources.contains(source)) continue;
     for (final group in groupDownloadsBySeries(items).entries) {
-      final unfinished = group.value
-          .where((download) => download.isDownload != true)
-          .toList(growable: false);
+      final unfinished = sortedByChapterOrder(
+        group.value
+            .where((download) => download.isDownload != true)
+            .toList(growable: false),
+        (download) => chapterDisplayName(download.chapter.value),
+      );
       if (!shouldShowDownloadGroupHeader(unfinished)) {
         if (unfinished.isNotEmpty) {
           rows.add(DownloadEntryRow(unfinished.single));

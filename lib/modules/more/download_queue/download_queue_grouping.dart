@@ -1,3 +1,5 @@
+import 'package:watchtower/models/chapter.dart';
+
 /// Groups unfinished downloads by a caller-provided key.
 ///
 /// Completed records stay in storage for the library, but should not keep
@@ -81,4 +83,53 @@ int compareChapterLabels(String? a, String? b) {
     return 1;
   }
   return left.toLowerCase().compareTo(right.toLowerCase());
+}
+
+/// Extracts a chapter number from a URL such as `/manga/slug/chapter-25`.
+final _chapterNumberInUrl = RegExp(
+  r'(?:^|[/_-])(?:chapter|chapitre|chap|episode|ep)[-_ ]?(\d+(?:[.,]\d+)?)',
+  caseSensitive: false,
+);
+final _bareNumberSegment = RegExp(r'^(\d+(?:[.,]\d+)?)(?:\.[a-z]{2,5})?$');
+
+/// Human label for a chapter row.
+///
+/// Legacy rows can carry a blank name (Harimanga chapters stored before its
+/// 2026 migration), which left the queue showing a generic "Chapitre" with no
+/// number. The chapter URL still ends in `chapter-25`, so derive the number
+/// from it instead of dropping the label.
+String? chapterDisplayName(Chapter? chapter) {
+  final name = chapter?.name?.trim();
+  if (name != null && name.isNotEmpty) return name;
+  final url = chapter?.url?.trim();
+  if (url != null && url.isNotEmpty) {
+    final match = _chapterNumberInUrl.firstMatch(url);
+    // Only a bare numeric last segment (`/manga/slug/25`) is safe as a
+    // fallback: an opaque id that merely ends in digits is not a chapter
+    // number, and guessing one would label the row with a wrong value.
+    final segments = Uri.tryParse(url)?.pathSegments ?? const <String>[];
+    final segment = segments.isEmpty ? '' : segments.last;
+    final number =
+        match?.group(1) ?? _bareNumberSegment.firstMatch(segment)?.group(1);
+    if (number != null && number.isNotEmpty) {
+      return 'Chapter ${number.replaceAll(',', '.')}';
+    }
+  }
+  return null;
+}
+
+/// Ascending chapter order, stable for equal labels.
+///
+/// The queue renders its children in this order and the scheduler dispatches
+/// them in the same order, so a batch always starts at the row the user sees at
+/// the top instead of an arbitrary storage position.
+List<T> sortedByChapterOrder<T>(List<T> items, String? Function(T) labelOf) {
+  final indexed = <(int, T)>[
+    for (var i = 0; i < items.length; i++) (i, items[i]),
+  ];
+  indexed.sort((a, b) {
+    final byLabel = compareChapterLabels(labelOf(a.$2), labelOf(b.$2));
+    return byLabel != 0 ? byLabel : a.$1.compareTo(b.$1);
+  });
+  return [for (final entry in indexed) entry.$2];
 }

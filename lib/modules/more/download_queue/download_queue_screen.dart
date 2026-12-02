@@ -14,6 +14,7 @@ import 'package:watchtower/models/download.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_rows.dart';
+import 'package:watchtower/modules/more/download_queue/download_queue_grouping.dart';
 import 'package:watchtower/modules/music/modules/library/user_downloads/music_downloads_panel.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_progress.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -33,6 +34,7 @@ import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/utils/log/log.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/cover_url.dart';
+import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
 import 'package:watchtower/utils/utils.dart';
@@ -192,6 +194,7 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
     // le gestionnaire se vidait donc tout seul au moindre lien effacé.
     final orphanIds = <int>[];
     final repaired = <Chapter>[];
+    final repairedDownloads = <Download>[];
     List<Download> all;
     try {
       all = await isar.downloads.where().findAll();
@@ -225,10 +228,43 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
           repaired.add(chapter);
         }
       }
+      // Legacy rows were stored with a blank chapter name, which is what left
+      // the queue showing a generic "Chapitre" with no number. Recover the
+      // number from the URL once, then keep it.
+      final displayName = chapterDisplayName(chapter);
+      if ((chapter.name ?? '').trim().isEmpty && displayName != null) {
+        chapter.name = displayName;
+        if (!repaired.contains(chapter)) repaired.add(chapter);
+      }
+      final manga = chapter.manga.value;
+      var downloadChanged = false;
+      if ((download.title ?? '').trim().isEmpty && displayName != null) {
+        download.title = displayName;
+        downloadChanged = true;
+      }
+      final cover = manga?.imageUrl?.trim();
+      if ((download.posterUrl ?? '').trim().isEmpty &&
+          cover != null &&
+          cover.isNotEmpty) {
+        download.posterUrl = cover;
+        downloadChanged = true;
+      }
+      // Do not rewrite a row a live worker may be updating: the display
+      // fallback already covers active rows.
+      final isLive =
+          download.status == 'downloading' ||
+          download.status == 'initializing' ||
+          download.status == 'fetching_metadata';
+      if (downloadChanged && !isLive) repairedDownloads.add(download);
     }
     if (repaired.isNotEmpty) {
       try {
         await isar.writeTxn(() async => isar.chapters.putAll(repaired));
+      } catch (_) {}
+    }
+    if (repairedDownloads.isNotEmpty) {
+      try {
+        await isar.writeTxn(() async => isar.downloads.putAll(repairedDownloads));
       } catch (_) {}
     }
     if (orphanIds.isEmpty) return;
@@ -2727,122 +2763,12 @@ class _GroupedDownloadTabListState
     return s[0].toUpperCase() + s.substring(1);
   }
 
-  /// Asks which state to keep visible; the choice applies to every section of
-  /// this tab, so switching tabs resets it (each tab keeps its own instance).
-  Future<void> _pickFilter(BuildContext context) async {
-    final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final chosen = await showModalBottomSheet<QueueRowFilter>(
-      context: context,
-      backgroundColor: scheme.surfaceContainerHigh,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.filter_alt_outlined,
-                    size: 18,
-                    color: scheme.primary,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    l10n.filter,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            for (final option in QueueRowFilter.values)
-              ListTile(
-                dense: true,
-                leading: Icon(
-                  option.icon,
-                  size: 20,
-                  color: option == _filter
-                      ? scheme.primary
-                      : scheme.onSurfaceVariant,
-                ),
-                title: Text(option.label(l10n)),
-                trailing: option == _filter
-                    ? Icon(Icons.check_rounded, size: 18, color: scheme.primary)
-                    : null,
-                onTap: () => Navigator.pop(ctx, option),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (chosen == null || !mounted || chosen == _filter) return;
-    setState(() => _filter = chosen);
-  }
-
-  /// Section-wide actions for the header's overflow menu.
-  Future<void> _showSourceMenu(
-    BuildContext context, {
-    required String src,
+  /// Applies a section-wide action picked in the header's overlay menu.
+  void _applySourceAction(
+    _SourceMenuAction action, {
     required List<Download> items,
     required bool allPaused,
-  }) async {
-    final l10n = context.l10n;
-    final scheme = Theme.of(context).colorScheme;
-    final action = await showModalBottomSheet<_SourceMenuAction>(
-      context: context,
-      backgroundColor: scheme.surfaceContainerHigh,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _displayName(src),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            ListTile(
-              dense: true,
-              leading: Icon(
-                allPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                size: 20,
-              ),
-              title: Text(allPaused ? l10n.queue_resume : l10n.queue_pause),
-              onTap: () => Navigator.pop(ctx, _SourceMenuAction.togglePause),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.refresh_rounded, size: 20),
-              title: Text(l10n.queue_retry),
-              onTap: () => Navigator.pop(ctx, _SourceMenuAction.retryFailed),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.cleaning_services_outlined, size: 20),
-              title: Text(l10n.queue_clear_completed),
-              onTap: () => Navigator.pop(ctx, _SourceMenuAction.deleteFinished),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (action == null || !mounted) return;
+  }) {
     switch (action) {
       case _SourceMenuAction.togglePause:
         for (final item in items) {
@@ -3148,71 +3074,139 @@ class _GroupedDownloadTabListState
                               ),
                       ),
                       const SizedBox(width: 8),
+                      // Name and count share the leading slot, like the library
+                      // header: `Harimanga (23)`, with the action icons kept
+                      // clear on the right instead of squeezing the title.
                       Expanded(
-                        child: Text(
-                          _displayName(src),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: scheme.onSurface,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _displayName(src),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (unfinished.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: Text(
+                                  '(${unfinished.length})',
+                                  style: TextStyle(
+                                    color: scheme.primary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${unfinished.length}',
-                          style: TextStyle(
-                            color: scheme.primary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                      const SizedBox(width: 4),
+                      // Both menus open the same glass panel the library uses
+                      // instead of a bottom sheet, so the queue never pushes a
+                      // sheet up from the bottom of the screen.
+                      AdaptiveOverlayMenuButton(
+                        menuWidth: 210,
+                        trigger: SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: Icon(
+                            _filter == QueueRowFilter.all
+                                ? Icons.filter_list_rounded
+                                : _filter.icon,
+                            size: 18,
+                            color: _filter == QueueRowFilter.all
+                                ? scheme.onSurfaceVariant
+                                : scheme.primary,
                           ),
+                        ),
+                        contentBuilder: (close) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final option in QueueRowFilter.values)
+                              AdaptiveOverlayItem(
+                                icon: option.icon,
+                                label: option.label(context.l10n),
+                                selected: option == _filter,
+                                trailing: option == _filter
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: scheme.primary,
+                                      )
+                                    : null,
+                                onTap: () {
+                                  close();
+                                  if (option != _filter) {
+                                    setState(() => _filter = option);
+                                  }
+                                },
+                              ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 2),
-                      // Filter keeps only the rows of one state, so a section
-                      // that looks empty ("where did my failed chapter go?")
-                      // can be inspected without scrolling the whole queue.
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
+                      AdaptiveOverlayMenuButton(
+                        menuWidth: 210,
+                        trigger: SizedBox(
+                          width: 30,
+                          height: 30,
+                          child: Icon(
+                            Icons.more_vert,
+                            size: 18,
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                        iconSize: 18,
-                        tooltip: context.l10n.filter,
-                        color: _filter == QueueRowFilter.all
-                            ? scheme.onSurfaceVariant
-                            : scheme.primary,
-                        icon: Icon(_filter.icon),
-                        onPressed: () => _pickFilter(context),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        iconSize: 18,
-                        tooltip: context.l10n.queue_manage,
-                        color: scheme.onSurfaceVariant,
-                        icon: const Icon(Icons.more_vert_rounded),
-                        onPressed: () => _showSourceMenu(
-                          context,
-                          src: src,
-                          items: items,
-                          allPaused: allPaused,
+                        contentBuilder: (close) => Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AdaptiveOverlayItem(
+                              icon: allPaused
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.pause_rounded,
+                              label: allPaused
+                                  ? context.l10n.queue_resume
+                                  : context.l10n.queue_pause,
+                              onTap: () {
+                                close();
+                                _applySourceAction(
+                                  _SourceMenuAction.togglePause,
+                                  items: items,
+                                  allPaused: allPaused,
+                                );
+                              },
+                            ),
+                            AdaptiveOverlayItem(
+                              icon: Icons.refresh_rounded,
+                              label: context.l10n.queue_retry,
+                              onTap: () {
+                                close();
+                                _applySourceAction(
+                                  _SourceMenuAction.retryFailed,
+                                  items: items,
+                                  allPaused: allPaused,
+                                );
+                              },
+                            ),
+                            AdaptiveOverlayItem(
+                              icon: Icons.cleaning_services_outlined,
+                              label: context.l10n.queue_clear_completed,
+                              onTap: () {
+                                close();
+                                _applySourceAction(
+                                  _SourceMenuAction.deleteFinished,
+                                  items: items,
+                                  allPaused: allPaused,
+                                );
+                              },
+                            ),
+                          ],
                         ),
                       ),
                       const SizedBox(width: 2),
@@ -3241,7 +3235,16 @@ class _GroupedDownloadTabListState
     final items = row.items;
     final unfinishedItems = row.unfinishedItems;
     final firstDownload = items.first;
-    final manga = firstDownload.chapter.value?.manga.value;
+    // A sibling can lose its manga link while the rest of the series keeps it.
+    // Resolve the parent from any entry that still knows its cover, so the
+    // header never renders blank just because the first row is the broken one.
+    final parentDownload = items.firstWhere(
+      (download) =>
+          (download.chapter.value?.manga.value?.imageUrl ?? '').trim().isNotEmpty,
+      orElse: () => firstDownload,
+    );
+    final manga = parentDownload.chapter.value?.manga.value ??
+        firstDownload.chapter.value?.manga.value;
     final itemType = manga?.itemType ?? ItemType.manga;
     // The parent cover is fetched from the extension's CDN, which is often
     // hotlink-protected: it needs the extension's own headers (Referer/UA).
@@ -3255,11 +3258,16 @@ class _GroupedDownloadTabListState
               sourceId: manga.sourceId,
             ),
           );
-    final title =
-        manga?.name ??
-        firstDownload.title ??
-        firstDownload.chapter.value?.name ??
-        context.l10n.queue_transfer;
+    final mangaName = (manga?.name ?? '').trim();
+    final downloadTitle = (firstDownload.title ?? '').trim();
+    final chapterName = chapterDisplayName(firstDownload.chapter.value) ?? '';
+    final title = mangaName.isNotEmpty
+        ? mangaName
+        : downloadTitle.isNotEmpty
+        ? downloadTitle
+        : chapterName.isNotEmpty
+        ? chapterName
+        : context.l10n.queue_transfer;
     final itemUnit = itemType == ItemType.anime
         ? context.l10n.queue_unit_episodes
         : context.l10n.queue_unit_chapters;
@@ -3290,22 +3298,19 @@ class _GroupedDownloadTabListState
               })
               .toList(growable: false)
         : const <MangaChapterProgress>[];
-    final mangaHasProgressData =
-        itemType == ItemType.manga &&
-        items.any((download) {
-          final live = download.id == null
-              ? null
-              : _queueState.liveProgress[download.id!];
-          return download.isDownload == true ||
-              (download.total ?? 0) > 1 ||
-              (live?.totalUnits ?? 0) > 1;
-        });
-    final mangaProgress = mangaHasProgressData
+    final mangaProgress = itemType == ItemType.manga
         ? mangaSeriesProgress(mangaChapterProgresses)
         : null;
     final double? seriesProgress;
     if (itemType == ItemType.manga) {
-      seriesProgress = mangaProgress;
+      // While the first chapter is still scanning its pages there is no page
+      // total to weigh, so count finished chapters instead of sweeping the bar
+      // left→right: a determinate 0% is honest and then only moves up.
+      seriesProgress =
+          mangaProgress ??
+          equalWeightedProgress(
+            items.map((download) => download.isDownload == true ? 1.0 : 0.0),
+          );
     } else if (animeHasExactTotals && animeTotalBytes > 0) {
       seriesProgress = (animeDownloadedBytes / animeTotalBytes).clamp(0.0, 1.0);
     } else {
@@ -3322,14 +3327,6 @@ class _GroupedDownloadTabListState
     final seriesPercent = seriesProgress == null
         ? null
         : (seriesProgress * 100).round();
-    final seriesProgressIndeterminate =
-        itemType == ItemType.manga &&
-        seriesProgress == null &&
-        unfinishedItems.any(
-          (download) =>
-              download.status == 'downloading' ||
-              download.status == 'initializing',
-        );
     final showSeriesProgress =
         seriesProgress != null ||
         unfinishedItems.any(
@@ -3410,7 +3407,7 @@ class _GroupedDownloadTabListState
             child: Row(
               children: [
                 _CoverThumbnail(
-                  imageUrl: _resolveCover(firstDownload),
+                  imageUrl: _resolveCover(parentDownload),
                   customBytes: manga?.customCoverImage?.cast<int>(),
                   itemType: itemType,
                   width: 56,
@@ -3440,9 +3437,7 @@ class _GroupedDownloadTabListState
                             if (showSeriesProgress) ...[
                               const SizedBox(height: 8),
                               MbGradientProgressBar(
-                                value: seriesProgressIndeterminate
-                                    ? null
-                                    : seriesProgress,
+                                value: seriesProgress,
                                 height: 4,
                                 // Animate while a child transfers, and keep the
                                 // pulse running when the whole series is paused
@@ -3629,25 +3624,6 @@ class _GroupedDownloadTabListState
       icon: icon,
       label: label,
     );
-  }
-
-  /// A download's own artwork when the extension provides one, otherwise the
-  /// parent series cover. Resolving it here keeps every card on its own
-  /// thumbnail instead of all falling back to the same series poster.
-  String? _resolveCover(Download download) {
-    final direct = download.posterUrl?.trim();
-    if (direct != null && direct.isNotEmpty) return normalizeCoverUrl(direct);
-    final chapter = download.chapter.value;
-    final chapterThumb = chapter?.thumbnailUrl?.trim();
-    if (chapterThumb != null && chapterThumb.isNotEmpty) {
-      return normalizeCoverUrl(chapterThumb);
-    }
-    final manga = chapter?.manga.value;
-    final mangaImage = manga?.imageUrl?.trim();
-    if (mangaImage != null && mangaImage.isNotEmpty) {
-      return normalizeCoverUrl(mangaImage);
-    }
-    return null;
   }
 
   Widget _buildDownloadRow(DownloadEntryRow row) {
@@ -3871,6 +3847,29 @@ class _GroupedDownloadTabListState
 }
 // Download Card — with cover + progressive swipe
 // ──────────────────────────────────────────────────────────────
+
+/// The best artwork available for a download: the series cover for manga,
+/// the episode thumbnail for anime, then the stored poster as a last resort.
+String? _resolveCover(Download download) {
+  final chapter = download.chapter.value;
+  final manga = chapter?.manga.value;
+  // Prefer the series cover for manga: the per-download poster was captured
+  // at enqueue time and can point at a stale chapter thumbnail, while
+  // `manga.imageUrl` is the cover the library and detail page already show.
+  final candidates = <String?>[
+    if (manga?.itemType == ItemType.manga) manga?.imageUrl,
+    chapter?.thumbnailUrl,
+    manga?.imageUrl,
+    download.posterUrl,
+  ];
+  for (final candidate in candidates) {
+    final trimmed = candidate?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      return normalizeCoverUrl(trimmed);
+    }
+  }
+  return null;
+}
 
 class _DownloadCard extends ConsumerWidget {
   final Download download;
@@ -4285,10 +4284,8 @@ class _DownloadCard extends ConsumerWidget {
     // Child rows normally use a compact tree-row style, but the explicit
     // Médias layout must apply to every download, including grouped children.
     if (isSeriesChild && layout != DownloadCardLayout.media) {
-      final chapterLabel = chapter?.name?.trim();
-      final childTitle = chapterLabel == null || chapterLabel.isEmpty
-          ? context.l10n.queue_unit_chapter
-          : chapterLabel;
+      final childTitle = chapterDisplayName(chapter) ??
+          context.l10n.queue_unit_chapter;
       final childDetails = isComplete && fileDetails.isNotEmpty
           ? fileDetails
           : hasFailed
@@ -4304,7 +4301,7 @@ class _DownloadCard extends ConsumerWidget {
         child: Row(
           children: [
             _CoverThumbnail(
-              imageUrl: _itemCover(download),
+              imageUrl: _resolveCover(download),
               customBytes: manga?.customCoverImage?.cast<int>(),
               itemType: itemType,
               width: 40,
@@ -4383,7 +4380,7 @@ class _DownloadCard extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${manga?.name ?? 'Inconnu'}  ·  ${chapter?.name ?? ''}',
+                    '${manga?.name ?? 'Inconnu'}  ·  ${chapterDisplayName(chapter) ?? ''}',
                     style: TextStyle(
                       color: scheme.onSurface,
                       fontSize: 12,
@@ -4508,7 +4505,7 @@ class _DownloadCard extends ConsumerWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                       Text(
-                        chapter?.name ?? '',
+                        chapterDisplayName(chapter) ?? '',
                         style: TextStyle(
                           color: scheme.onSurfaceVariant,
                           fontSize: 11,
@@ -4564,7 +4561,7 @@ class _DownloadCard extends ConsumerWidget {
           children: [
             // Larger cover
             _CoverThumbnail(
-              imageUrl: _itemCover(download),
+              imageUrl: _resolveCover(download),
               customBytes: manga?.customCoverImage?.cast<int>(),
               itemType: itemType,
               width: 60,
@@ -4590,7 +4587,7 @@ class _DownloadCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    chapter?.name ?? '',
+                    chapterDisplayName(chapter) ?? '',
                     style: TextStyle(
                       color: scheme.onSurfaceVariant,
                       fontSize: 12,
@@ -4665,7 +4662,13 @@ class _DownloadCard extends ConsumerWidget {
       download.totalBytes ?? live?.totalBytes,
     );
     final String transferSizeLabel;
-    if (exactDownloadedBytes != null && exactTotalBytes != null) {
+    if (itemType == ItemType.manga && !isComplete) {
+      // The left-hand readout is the page counter, not a byte size: manga
+      // pages are fetched as images, so bytes/s told the user nothing.
+      transferSizeLabel = total > 1
+          ? '$succeeded/$total ${context.l10n.browse_diag_pages.toLowerCase()}'
+          : '';
+    } else if (exactDownloadedBytes != null && exactTotalBytes != null) {
       transferSizeLabel =
           '${_formatBytes(exactDownloadedBytes)} / ${_formatBytes(exactTotalBytes)}';
     } else if (exactDownloadedBytes != null && exactDownloadedBytes > 0) {
@@ -4677,7 +4680,12 @@ class _DownloadCard extends ConsumerWidget {
     } else {
       transferSizeLabel = '';
     }
-    final speedLabel = !isComplete && !hasFailed && !isPaused && speedMbs > 0.05
+    final speedLabel =
+        itemType != ItemType.manga &&
+            !isComplete &&
+            !hasFailed &&
+            !isPaused &&
+            speedMbs > 0.05
         ? '${_formatSpeed(speedMbs)}/s'
         : null;
     final bottomColor = hasFailed
@@ -4714,7 +4722,7 @@ class _DownloadCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           MbThumb(
-            imageUrl: _itemCover(download),
+            imageUrl: _resolveCover(download),
             customBytes: manga?.customCoverImage?.cast<int>(),
             itemType: itemType,
             badge: srcBadge,
@@ -4826,11 +4834,18 @@ class _DownloadCard extends ConsumerWidget {
   );
 
   static String _cardTitle(Chapter? chapter, Manga? manga) {
-    final series = (manga?.name ?? 'Inconnu').trim();
-    final raw = (chapter?.name ?? '').trim();
-    if (raw.isEmpty) return series;
-    final em = _episodeMarker.firstMatch(raw);
-    if (em == null) return series;
+    final label = (chapterDisplayName(chapter) ?? '').trim();
+    final seriesName = (manga?.name ?? '').trim();
+    final series = seriesName.isNotEmpty
+        ? seriesName
+        : (label.isNotEmpty ? label : 'Inconnu');
+    if (label.isEmpty) return series;
+    final em = _episodeMarker.firstMatch(label);
+    if (em == null) {
+      // Manga rows have no season/episode marker, so keep the chapter number
+      // visible next to the series instead of dropping it from the card.
+      return manga?.itemType == ItemType.manga ? '$series · $label' : series;
+    }
     final season = (em.group(1) ?? '1').padLeft(2, '0');
     final episode = (em.group(2) ?? '1').padLeft(2, '0');
     return '$series S$season E$episode';
@@ -4844,25 +4859,7 @@ class _DownloadCard extends ConsumerWidget {
     return '${(mbs * 1024 * 1024).round()} B';
   }
 
-  /// This download's own artwork when the extension provides one, otherwise
-  /// the parent series cover. Resolving per item keeps each card on its own
-  /// thumbnail instead of every card falling back to the same series poster.
-  String? _itemCover(Download download) {
-    final direct = download.posterUrl?.trim();
-    if (direct != null && direct.isNotEmpty) return normalizeCoverUrl(direct);
-    final chapter = download.chapter.value;
-    final chapterThumb = chapter?.thumbnailUrl?.trim();
-    if (chapterThumb != null && chapterThumb.isNotEmpty) {
-      return normalizeCoverUrl(chapterThumb);
-    }
-    final manga = chapter?.manga.value;
-    final mangaImage = manga?.imageUrl?.trim();
-    if (mangaImage != null && mangaImage.isNotEmpty) {
-      return normalizeCoverUrl(mangaImage);
-    }
-    return null;
-  }
-
+  /// Transfer readout under a card: bytes for video, pages for manga.
   String _buildProgressLabel(
     BuildContext context,
     ItemType itemType,
@@ -4878,12 +4875,11 @@ class _DownloadCard extends ConsumerWidget {
 
     switch (itemType) {
       case ItemType.manga:
-        final label = total > 1
-            ? '$succeeded/$total pages'
-            : succeeded > 0
-            ? '$succeeded pages'
-            : '';
-        return withSpeed(label);
+        // Manga has no transfer speed: show how many pages are already on disk
+        // out of the chapter's total instead.
+        final unit = context.l10n.browse_diag_pages.toLowerCase();
+        if (total > 1) return '$succeeded/$total $unit';
+        return succeeded > 0 ? '$succeeded $unit' : '';
       case ItemType.anime || ItemType.short:
         final downloaded = trustedDownloadByteCount(
           liveProgress?.downloadedBytes ?? download.downloadedBytes,

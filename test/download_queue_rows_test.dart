@@ -132,6 +132,55 @@ void main() {
         'beta',
       ]);
     });
+
+    test('a chapter with an unloaded manga link stays under its series', () {
+      final resolved = _download(id: 1, mangaId: 10, source: 'harimanga');
+      // Same series, but the IsarLink was never loaded (or was lost): without
+      // the mangaId fallback this row landed in the "autre" section.
+      final unresolved = Download(
+        id: 2,
+        succeeded: 0,
+        failed: 0,
+        total: 1,
+        isDownload: false,
+        isStartDownload: true,
+        status: 'downloading',
+      );
+      unresolved.chapter.value = Chapter(
+        id: 2,
+        mangaId: 10,
+        name: 'Chapter 2',
+      );
+
+      final rows = flattenDownloadQueue(entries: [resolved, unresolved]);
+
+      expect(rows.whereType<DownloadSourceHeaderRow>().map((r) => r.source), [
+        'harimanga',
+      ]);
+      expect(rows.whereType<DownloadSeriesHeaderRow>().length, 1);
+    });
+
+    test('children are listed from chapter 1 down, matching the scheduler', () {
+      final rows = flattenDownloadQueue(
+        entries: [
+          _download(id: 23, mangaId: 10, source: 'alpha'),
+          _download(id: 2, mangaId: 10, source: 'alpha'),
+          _download(id: 1, mangaId: 10, source: 'alpha'),
+          _download(id: 10, mangaId: 10, source: 'alpha'),
+        ],
+      );
+
+      final children = rows
+          .whereType<DownloadEntryRow>()
+          .map((row) => row.download.chapter.value?.name)
+          .toList();
+      expect(children, [
+        'Chapter 1',
+        'Chapter 2',
+        'Chapter 10',
+        'Chapter 23',
+      ]);
+    });
   });
 
   group('flattenDownloadGroups', () {

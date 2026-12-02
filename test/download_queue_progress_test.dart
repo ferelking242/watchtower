@@ -30,7 +30,7 @@ void main() {
       expect(mangaSeriesProgress([progress]), 0.5);
     });
 
-    test('weights completed chapters by their page counts', () {
+    test('weights chapters equally so the header never steps backwards', () {
       final finished = mangaChapterProgress(
         storedCompleted: 0,
         storedTotal: 36,
@@ -42,10 +42,13 @@ void main() {
         isComplete: false,
       );
 
-      expect(mangaSeriesProgress([finished, pending]), 0.6);
+      // One of two chapters is done. Page weighting used to report 60% here and
+      // then drop to 50% (then 9%) as the queued chapters reported their page
+      // counts, which is the back-and-forth the header showed.
+      expect(mangaSeriesProgress([finished, pending]), 0.5);
     });
 
-    test('weights unequal chapters by pages rather than chapter count', () {
+    test('does not drop when a queued chapter reports a large page count', () {
       final almostFinishedSmallChapter = mangaChapterProgress(
         storedCompleted: 9,
         storedTotal: 10,
@@ -62,8 +65,31 @@ void main() {
           almostFinishedSmallChapter,
           untouchedLargeChapter,
         ]),
-        0.09,
+        0.45,
       );
+    });
+
+    test('series progress never decreases as chapters advance', () {
+      final steps = <double>[];
+      for (var completedPages = 0; completedPages <= 10; completedPages++) {
+        steps.add(
+          mangaSeriesProgress([
+            mangaChapterProgress(
+              storedCompleted: 10,
+              storedTotal: 10,
+              isComplete: true,
+            ),
+            mangaChapterProgress(
+              storedCompleted: completedPages,
+              storedTotal: 10,
+              isComplete: false,
+            ),
+          ])!,
+        );
+      }
+      for (var i = 1; i < steps.length; i++) {
+        expect(steps[i], greaterThanOrEqualTo(steps[i - 1]));
+      }
     });
 
     test('falls back to chapter weighting while a page total is unknown', () {
@@ -172,7 +198,7 @@ void main() {
       expect(mangaSeriesProgress(chapters), isNull);
     });
 
-    test('page weighting still wins when every chapter knows its total', () {
+    test('equal weighting ignores chapter size when totals are known', () {
       final chapters = [
         mangaChapterProgress(
           storedCompleted: 9,
@@ -186,7 +212,8 @@ void main() {
         ),
       ];
 
-      expect(mangaSeriesProgress(chapters), 0.09);
+      // 0.9 and 0.0 average to 0.45 regardless of the 10 vs 90 page split.
+      expect(mangaSeriesProgress(chapters), 0.45);
     });
 
     test('equal weighting clamps and averages finished items', () {

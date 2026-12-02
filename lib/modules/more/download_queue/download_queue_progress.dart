@@ -27,8 +27,12 @@ MangaChapterProgress mangaChapterProgress({
   // real page count before it reaches the UI.
   final trustedStoredTotal = trustedMangaPageCount(storedTotal);
   final trustedLiveTotal = trustedMangaPageCount(liveTotal);
-  final hasLivePageTotal = trustedLiveTotal != null && trustedLiveTotal > 1;
-  final rawTotal = hasLivePageTotal ? trustedLiveTotal : (trustedStoredTotal ?? 0);
+  // Never let the denominator shrink: the page scan and the persisted counter
+  // can disagree by a page between ticks, and switching between them made the
+  // bar jump backwards. Keep the largest trusted total.
+  final storedOrZero = trustedStoredTotal ?? 0;
+  final liveOrZero = trustedLiveTotal ?? 0;
+  final rawTotal = liveOrZero > storedOrZero ? liveOrZero : storedOrZero;
   final total = rawTotal > 0 ? rawTotal : 1;
 
   if (isComplete) {
@@ -49,9 +53,14 @@ MangaChapterProgress mangaChapterProgress({
     );
   }
 
-  final candidate = hasLivePageTotal
-      ? (liveCompleted ?? 0)
-      : (storedCompleted ?? 0);
+  // Same rule for the numerator: the live counter is fresher, but a persisted
+  // counter can already be ahead of it after a resume. Taking the maximum keeps
+  // the bar from stepping back when the two sources alternate.
+  final liveCandidate = liveCompleted ?? -1;
+  final storedCandidate = storedCompleted ?? -1;
+  final candidate = liveCandidate > storedCandidate
+      ? liveCandidate
+      : storedCandidate;
   final completed = candidate >= 0 && candidate <= total ? candidate : 0;
 
   return MangaChapterProgress(
@@ -84,24 +93,11 @@ double? mangaSeriesProgress(Iterable<MangaChapterProgress> chapters) {
   final values = chapters.toList(growable: false);
   if (values.isEmpty) return null;
 
-  if (values.every((chapter) => chapter.isDeterminate)) {
-    final totalPages = values.fold<int>(
-      0,
-      (sum, chapter) => sum + chapter.totalPages,
-    );
-    if (totalPages > 0) {
-      final completedPages = values.fold<int>(
-        0,
-        (sum, chapter) => sum + chapter.completedPages,
-      );
-      return (completedPages / totalPages).clamp(0.0, 1.0).toDouble();
-    }
-  }
-
-  // At least one chapter still has no page total. Chapter weighting is only
-  // meaningful when at least one chapter does know its size: a batch whose
-  // chapters are all still queued has no percentage to show, and claiming 0%
-  // would be a guess.
+  // Equal chapter weighting is the only formula that never steps backwards.
+  // Page weighting divides by a denominator that grows the moment a queued
+  // chapter finally reports its page count, which made the header jump from
+  // 50% to 9% mid-batch. Every chapter's own fraction only grows, so their mean
+  // only grows too.
   if (!values.any((chapter) => chapter.isDeterminate)) return null;
   return equalWeightedProgress(values.map((chapter) => chapter.value));
 }
