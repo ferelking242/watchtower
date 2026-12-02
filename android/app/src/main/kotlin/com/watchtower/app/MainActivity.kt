@@ -86,12 +86,12 @@ package com.watchtower.app
   private var volumeNavSink: io.flutter.plugin.common.EventChannel.EventSink? = null
   private val pendingVolumeDirections = ArrayDeque<Int>()
 
-  // Volume up + down within this window is the clean-restart gesture. It has
-  // to be detected before the reader claims the keys, otherwise the shortcut
-  // would only work outside the player.
-  private val volumeComboWindowMs = 350L
-  private var lastVolumeUpAt = 0L
-  private var lastVolumeDownAt = 0L
+  // Volume up + down held together is the clean-restart gesture. It has to be
+  // detected before the reader claims the keys, otherwise the shortcut would
+  // only work outside the player. Requiring both keys to overlap keeps normal
+  // one-key page navigation from triggering a restart.
+  private var volumeUpDown = false
+  private var volumeDownDown = false
   private var volumeComboConsumed = false
 
   private fun deliverPendingVolumeDirections() {
@@ -708,21 +708,17 @@ package com.watchtower.app
           if (direction != 0) {
               val isInitialDown =
                   event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
-              if (isInitialDown) {
-                  val now = android.os.SystemClock.elapsedRealtime()
-                  if (direction > 0) lastVolumeUpAt = now else lastVolumeDownAt = now
-                  val paired =
-                      lastVolumeUpAt > 0 &&
-                          lastVolumeDownAt > 0 &&
-                          kotlin.math.abs(lastVolumeUpAt - lastVolumeDownAt) <=
-                              volumeComboWindowMs
-                  if (paired && !volumeComboConsumed) {
+              if (event.action == KeyEvent.ACTION_DOWN) {
+                  if (direction > 0) volumeUpDown = true else volumeDownDown = true
+                  if (volumeUpDown && volumeDownDown && !volumeComboConsumed) {
                       volumeComboConsumed = true
                       Log.i(VOLUME_KEY_TAG, "event=clean_restart_gesture")
                       restartApp(clearSession = true)
                       return true
                   }
-                  if (!paired) volumeComboConsumed = false
+              } else if (event.action == KeyEvent.ACTION_UP) {
+                  if (direction > 0) volumeUpDown = false else volumeDownDown = false
+                  if (!volumeUpDown && !volumeDownDown) volumeComboConsumed = false
               }
               if (volumeNavRequested) {
                   if (isInitialDown) {
