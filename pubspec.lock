@@ -78,10 +78,10 @@ packages:
     description:
       path: "."
       ref: main
-      resolved-ref: "61541bdd97edc9b4d18828f0da2198ab919484f8"
+      resolved-ref: "99b797ecfa70013984840ac0d0b6c5e40681fbf4"
       url: "https://github.com/ferelking242/app_updater.git"
     source: git
-    version: "3.3.0"
+    version: "3.3.1"
   archive:
     dependency: "direct main"
     description:

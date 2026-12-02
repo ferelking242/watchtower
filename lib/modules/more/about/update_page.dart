@@ -331,6 +331,32 @@ class _UpdatePageState extends State<UpdatePage>
               ),
             ),
           ],
+          if (_info.canResume) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  Icons.restart_alt_rounded,
+                  size: 14,
+                  color: cs.primary.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _isFrench
+                        ? '${_formatBytes(_info.partialBytes)} déjà '
+                              'téléchargés, la reprise continue à cet endroit'
+                        : '${_formatBytes(_info.partialBytes)} already '
+                              'downloaded, resume continues from there',
+                    style: GoogleFonts.inter(
+                      fontSize: 11.5,
+                      color: cs.primary.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 18),
           Divider(color: cs.outlineVariant.withValues(alpha: 0.35), height: 1),
         ],
@@ -639,6 +665,30 @@ class _UpdatePageState extends State<UpdatePage>
             ),
           ),
         ],
+      );
+    }
+
+    if (_info.canResume) {
+      final total = _info.sizeBytes;
+      final pct = total != null && total > 0
+          ? ' (${((_info.partialBytes / total) * 100).round()} %)'
+          : '';
+      return _roundButton(
+        onPressed: _busy ? null : _download,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.play_arrow_rounded, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              '${_isFrench ? 'Reprendre' : 'Resume'}$pct',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       );
     }
 

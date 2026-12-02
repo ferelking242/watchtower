@@ -53,6 +53,13 @@ class BackgroundKeepAlive {
   }
 
   static bool _wakelockHeld = false;
+
+  /// Whether the Android foreground service is currently running, so the
+  /// queue can start it on the first active download and stop it on the last.
+  static bool _serviceRunning = false;
+
+  @visibleForTesting
+  static bool get isServiceRunning => _serviceRunning;
   static DateTime? _lastNotificationUpdate;
   static int _lastNotificationProgress = -2;
   static String _lastNotificationTitle = '';
@@ -72,6 +79,7 @@ class BackgroundKeepAlive {
     int count = 0,
     String title = 'Téléchargement en cours…',
   }) async {
+    _serviceRunning = true;
     await _acquireWakelock();
     if (!kIsWeb && Platform.isAndroid) {
       _installTimeoutHandler();
@@ -79,6 +87,23 @@ class BackgroundKeepAlive {
         await _ch.invokeMethod<void>('start', {'count': count, 'title': title});
       } catch (_) {}
     }
+  }
+
+  /// Keeps the foreground service in sync with the queue: it runs while at
+  /// least one download is active and is torn down as soon as the last one
+  /// finishes.
+  ///
+  /// Starting it unconditionally at launch (the previous behaviour) left a
+  /// permanent "Téléchargement en cours…" card in the notification shade with
+  /// nothing downloading behind it.
+  static Future<void> syncWithActiveDownloads(int activeCount) async {
+    if (activeCount > 0) {
+      if (_serviceRunning) return;
+      await start(count: activeCount);
+      return;
+    }
+    if (!_serviceRunning) return;
+    await stop();
   }
 
   /// Update the notification text (Android) — call when active count changes.
@@ -161,6 +186,7 @@ class BackgroundKeepAlive {
 
   /// Call when the queue fully drains (no more active or pending downloads).
   static Future<void> stop() async {
+    _serviceRunning = false;
     await _releaseWakelock();
     _lastNotificationUpdate = null;
     _lastNotificationProgress = -2;

@@ -325,7 +325,7 @@ class DownloadForegroundService : Service() {
                 when {
                     count > 1  -> "$count téléchargements en cours"
                     count == 1 -> "Téléchargement"
-                    else       -> "En attente…"
+                    else       -> "Démarrage…"
                 }
             },
             subtitle,

@@ -953,10 +953,12 @@ class WatchtowerNotificationService {
         await _downloadAppUpdate();
       case _kActionUpdatePause:
         AppUpdateService.instance.pauseDownload();
+        await _settleUpdateNotification();
       case _kActionUpdateResume:
         await _downloadAppUpdate();
       case _kActionUpdateCancel:
         AppUpdateService.instance.cancelDownload();
+        await _settleUpdateNotification();
       case _kActionWhatsNew:
         final url = _pendingReleaseUrl;
         if (url != null) {
@@ -1058,6 +1060,17 @@ class WatchtowerNotificationService {
     }
   }
 
+  /// After a cold start there is no transfer to pause or cancel, so the action
+  /// would leave a dead progress card in the shade. Drop it instead.
+  Future<void> _settleUpdateNotification() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final phase = AppUpdateService.instance.current.phase;
+    if (phase == 'downloading' || phase == 'paused') return;
+    try {
+      await _plugin.cancel(_kProgressNotifId);
+    } catch (_) {}
+  }
+
   /// Starts the download from the "Télécharger" notification action.
   Future<void> _downloadAppUpdate() async {
     try {
@@ -1065,6 +1078,10 @@ class WatchtowerNotificationService {
       if (!info.updateAvailable && info.filePath == null) {
         await AppUpdateService.instance.checkNow();
       }
+      // Open the update page while the transfer runs: a download started from
+      // the shade leaves the app in the background, where Android freezes the
+      // process and the transfer stalls on "0 %".
+      unawaited(_openUpdatePage());
       final state = await AppUpdateService.instance.downloadNow();
       // Nothing to fetch (state was stale): show the update page instead of
       // leaving the user on a screen where the tap did nothing.
@@ -1231,6 +1248,7 @@ class WatchtowerNotificationService {
     required String version,
     int? sizeBytes,
     String? releaseUrl,
+    int resumeFromBytes = 0,
   }) async {
     if (!_supported) return;
     if (!_initialized) await init();
@@ -1238,6 +1256,11 @@ class WatchtowerNotificationService {
 
     final size = sizeBytes != null && sizeBytes > 0
         ? ' · ${_formatUpdateSize(sizeBytes)}'
+        : '';
+    // A transfer stopped earlier: say so, and offer to continue it instead of
+    // a plain "Download" that looks like it starts from zero again.
+    final resume = resumeFromBytes > 0 && sizeBytes != null && sizeBytes > 0
+        ? ' Reprise à ${((resumeFromBytes / sizeBytes) * 100).round()} %.'
         : '';
     try {
       final androidDetails = AndroidNotificationDetails(
@@ -1248,19 +1271,18 @@ class WatchtowerNotificationService {
         priority: Priority.high,
         ticker: 'Mise à jour disponible',
         styleInformation: BigTextStyleInformation(
-          'Watchtower $version est disponible$size. '
-          'Le téléchargement démarre seulement quand vous le demandez.',
+          'Watchtower $version est disponible$size.$resume',
           contentTitle: 'Mise à jour disponible',
           summaryText: 'v$version',
         ),
-        actions: const [
+        actions: [
           AndroidNotificationAction(
             _kActionUpdateDownload,
-            'Télécharger',
+            resume.isEmpty ? 'Télécharger' : 'Reprendre',
             showsUserInterface: true,
             cancelNotification: false,
           ),
-          AndroidNotificationAction(
+          const AndroidNotificationAction(
             _kActionWhatsNew,
             'Quoi de neuf',
             showsUserInterface: true,

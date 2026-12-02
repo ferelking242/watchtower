@@ -33,6 +33,7 @@ class WatchtowerUpdateNotifier implements UpdateNotifier {
           state.info?.updateSizeBytes ??
           state.candidate?.artifactFor()?.sizeBytes,
       releaseUrl: state.candidate?.releaseUrl,
+      resumeFromBytes: state.partialBytes,
     );
   }
 
@@ -253,6 +254,7 @@ class AppUpdateService {
       updateAvailable: state.updateAvailable,
       phase: state.phase.name,
       progress: state.progress,
+      partialBytes: state.partialBytes,
       error: state.error,
       filePath: state.prepared?.file.path,
     );
@@ -348,12 +350,16 @@ class AppUpdateService {
 
   /// Version of a release: from its tag, else from its asset names
   /// (`android-latest` carries the version in the APK name).
+  ///
+  /// Only a dotted version counts: the TV rolling release ships
+  /// `watchtower-tv-arm64.apk`, and reading `64` out of it put a fake "64"
+  /// entry at the top of the history.
   static String? _releaseVersion(Map<String, dynamic> release) {
-    final fromTag = VersionUtils.normalize(release['tag_name']?.toString());
+    final fromTag = VersionUtils.fromFileName(release['tag_name']?.toString());
     if (fromTag != null) return fromTag;
     final assets = (release['assets'] as List?) ?? const [];
     for (final asset in assets.whereType<Map>()) {
-      final version = VersionUtils.normalize(asset['name']?.toString());
+      final version = VersionUtils.fromFileName(asset['name']?.toString());
       if (version != null) return version;
     }
     return null;

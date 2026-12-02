@@ -3752,9 +3752,9 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
       second: 8,
     );
   };
-  // Acquire wakelock + start Android foreground service so the OS does not
-  // kill the process while downloads are running in the background.
-  unawaited(BackgroundKeepAlive.start());
+  // The foreground service is started by the tick below, and only while a
+  // download is actually running: starting it here would post an idle
+  // "Téléchargement en cours…" notification for the whole session.
   try {
     // Un tick qui plante (lecture Isar corrompue → `RangeError (length)`,
     // settings illisibles, …) ne doit JAMAIS tuer la file d'attente : avant,
@@ -3799,6 +3799,11 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
       ]);
       clearDownloadQueueWakeup(wakeup);
       return safeTick(() async {
+        // Keep the foreground service tied to the real queue state. It also
+        // holds the wakelock, so this is the only place that starts it.
+        await BackgroundKeepAlive.syncWithActiveDownloads(
+          ActiveDownloadRegistry.allActiveIds.length,
+        );
         // Offline: do not launch workers (they would only fail) and back off to
         // a slower poll. The connectivity listener re-queues parked rows and
         // the queue resumes the moment the connection is back.
