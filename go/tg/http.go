@@ -21,6 +21,11 @@ import (
 // legitimately last hours.
 const requestTimeout = 45 * time.Second
 
+// loginTimeout covers a data-center switch plus the code round trip. The first
+// login of an account can be redirected to another DC, and cutting that short
+// is exactly what made "send code" fail on slow links.
+const loginTimeout = 3 * time.Minute
+
 // Register wires the Telegram API under /tg/ on the local server.
 func Register(mux *http.ServeMux, m *Manager) {
 	h := &handler{m: m}
@@ -83,6 +88,10 @@ func (h *handler) ctx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), requestTimeout)
 }
 
+func (h *handler) loginCtx(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), loginTimeout)
+}
+
 func decode(r *http.Request, v any) error {
 	defer r.Body.Close()
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
@@ -119,10 +128,10 @@ func (h *handler) loginBot(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := h.ctx(r)
+	ctx, cancel := h.loginCtx(r)
 	defer cancel()
 	if err := h.m.LoginBot(ctx, strings.TrimSpace(body.Token)); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, describeError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, h.m.Status(ctx))
@@ -136,11 +145,11 @@ func (h *handler) loginPhone(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := h.ctx(r)
+	ctx, cancel := h.loginCtx(r)
 	defer cancel()
 	req, err := h.m.SendCode(ctx, strings.TrimSpace(body.Phone))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, describeError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, req)
@@ -156,11 +165,11 @@ func (h *handler) loginCode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := h.ctx(r)
+	ctx, cancel := h.loginCtx(r)
 	defer cancel()
 	needPassword, err := h.m.SignIn(ctx, body.Phone, strings.TrimSpace(body.Code), body.CodeHash)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, describeError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "passwordNeeded": needPassword})
@@ -174,17 +183,17 @@ func (h *handler) loginPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := h.ctx(r)
+	ctx, cancel := h.loginCtx(r)
 	defer cancel()
 	if err := h.m.SignInPassword(ctx, body.Password); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, describeError(err))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (h *handler) logout(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := h.ctx(r)
+	ctx, cancel := h.loginCtx(r)
 	defer cancel()
 	if err := h.m.Logout(ctx); err != nil {
 		// The local session is already dropped, so this is not fatal.

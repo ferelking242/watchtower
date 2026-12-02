@@ -88,6 +88,7 @@ type Manager struct {
 	client  *telegram.Client
 	cancel  context.CancelFunc
 	ready   chan struct{}
+	done    chan struct{}
 	lastErr error
 
 	downloader *downloader.Downloader
@@ -128,10 +129,16 @@ func (m *Manager) Configure(apiID int, apiHash string) error {
 		return errors.New("telegram: api_hash looks invalid")
 	}
 	m.mu.Lock()
+	changed := m.creds.APIID != apiID || m.creds.APIHash != apiHash
 	m.creds.APIID = apiID
 	m.creds.APIHash = apiHash
 	creds := m.creds
 	m.mu.Unlock()
+	if changed {
+		// The running client was built with the previous application; keeping
+		// it would sign in with credentials the user just replaced.
+		m.restart()
+	}
 	return saveCredentials(m.dir, creds)
 }
 
@@ -148,7 +155,8 @@ func (m *Manager) setMode(mode, phone string) {
 
 // run owns the gotd client for its whole lifetime. Run reconnects on its own;
 // this goroutine only reports the terminal error and clears the handle.
-func (m *Manager) run(ctx context.Context, c *telegram.Client, ready chan struct{}) {
+func (m *Manager) run(ctx context.Context, c *telegram.Client, ready, done chan struct{}) {
+	defer close(done)
 	var once sync.Once
 	closeReady := func() { once.Do(func() { close(ready) }) }
 
@@ -167,6 +175,7 @@ func (m *Manager) run(ctx context.Context, c *telegram.Client, ready chan struct
 		m.client = nil
 		m.cancel = nil
 		m.ready = nil
+		m.done = nil
 	}
 	m.mu.Unlock()
 }
@@ -182,12 +191,17 @@ func (m *Manager) ensure(ctx context.Context) (*telegram.Client, error) {
 		c := telegram.NewClient(m.creds.APIID, m.creds.APIHash, telegram.Options{
 			SessionStorage: &session.FileStorage{Path: sessionPath(m.dir)},
 			AllowCDN:       true,
+			// gotd defaults to 15 s, which a slow mobile link misses: the login
+			// then dies with "migrate to dc: context deadline exceeded" while
+			// the account itself is perfectly fine.
+			MigrationTimeout: migrateTimeout,
 		})
 		runCtx, cancel := context.WithCancel(context.Background())
 		ready := make(chan struct{})
-		m.client, m.cancel, m.ready = c, cancel, ready
+		done := make(chan struct{})
+		m.client, m.cancel, m.ready, m.done = c, cancel, ready, done
 		m.lastErr = nil
-		go m.run(runCtx, c, ready)
+		go m.run(runCtx, c, ready, done)
 	}
 	c, ready := m.client, m.ready
 	m.mu.Unlock()
@@ -228,6 +242,24 @@ func (m *Manager) Close() {
 	}
 }
 
+// restart drops the connection and waits for its goroutine, so the next ensure
+// builds a client from the session file instead of racing the old one.
+func (m *Manager) restart() {
+	m.mu.Lock()
+	cancel, done := m.cancel, m.done
+	m.client, m.cancel, m.ready, m.done = nil, nil, nil, nil
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
 // Status reports configuration and login state without blocking on the network
 // longer than the caller allows.
 func (m *Manager) Status(ctx context.Context) Status {
@@ -238,7 +270,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 		Running:    m.client != nil,
 	}
 	if m.lastErr != nil {
-		st.Error = m.lastErr.Error()
+		st.Error = describeError(m.lastErr)
 	}
 	m.mu.Unlock()
 	if !st.Configured {
@@ -247,12 +279,12 @@ func (m *Manager) Status(ctx context.Context) Status {
 
 	c, err := m.ensure(ctx)
 	if err != nil {
-		st.Error = err.Error()
+		st.Error = describeError(err)
 		return st
 	}
 	s, err := c.Auth().Status(ctx)
 	if err != nil {
-		st.Error = err.Error()
+		st.Error = describeError(err)
 		return st
 	}
 	if s.Authorized && s.User != nil {
@@ -274,11 +306,10 @@ func (m *Manager) LoginBot(ctx context.Context, token string) error {
 	if token == "" {
 		return errors.New("telegram: empty bot token")
 	}
-	c, err := m.ensure(ctx)
+	_, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (*tg.AuthAuthorization, error) {
+		return c.Auth().Bot(ctx, token)
+	})
 	if err != nil {
-		return err
-	}
-	if _, err := c.Auth().Bot(ctx, token); err != nil {
 		return err
 	}
 	m.setMode("bot", "")
@@ -290,11 +321,9 @@ func (m *Manager) SendCode(ctx context.Context, phone string) (CodeRequest, erro
 	if phone == "" {
 		return CodeRequest{}, errors.New("telegram: empty phone number")
 	}
-	c, err := m.ensure(ctx)
-	if err != nil {
-		return CodeRequest{}, err
-	}
-	sent, err := c.Auth().SendCode(ctx, phone, auth.SendCodeOptions{})
+	sent, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (tg.AuthSentCodeClass, error) {
+		return c.Auth().SendCode(ctx, phone, auth.SendCodeOptions{})
+	})
 	if err != nil {
 		return CodeRequest{}, err
 	}
@@ -335,27 +364,34 @@ func (m *Manager) SendCode(ctx context.Context, phone string) (CodeRequest, erro
 // SignIn completes the phone login. passwordNeeded is true when the account has
 // two-step verification enabled and SignInPassword must be called next.
 func (m *Manager) SignIn(ctx context.Context, phone, code, codeHash string) (passwordNeeded bool, err error) {
-	c, err := m.ensure(ctx)
+	res, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (bool, error) {
+		if _, err := c.Auth().SignIn(ctx, phone, code, codeHash); err != nil {
+			if tgerr.Is(err, "SESSION_PASSWORD_NEEDED") {
+				return true, nil
+			}
+			return false, err
+		}
+		return false, nil
+	})
 	if err != nil {
 		return false, err
 	}
-	if _, err := c.Auth().SignIn(ctx, phone, code, codeHash); err != nil {
-		if tgerr.Is(err, "SESSION_PASSWORD_NEEDED") {
-			return true, nil
-		}
-		return false, err
+	if !res {
+		m.setMode("user", phone)
 	}
-	return false, nil
+	return res, nil
 }
 
 // SignInPassword finishes a login protected by two-step verification.
 func (m *Manager) SignInPassword(ctx context.Context, password string) error {
-	c, err := m.ensure(ctx)
+	_, err := callLogin(m, ctx, func(ctx context.Context, c *telegram.Client) (*tg.AuthAuthorization, error) {
+		return c.Auth().Password(ctx, password)
+	})
 	if err != nil {
 		return err
 	}
-	_, err = c.Auth().Password(ctx, password)
-	return err
+	m.setMode("user", "")
+	return nil
 }
 
 // Logout removes the local session and forgets the authorization server-side.

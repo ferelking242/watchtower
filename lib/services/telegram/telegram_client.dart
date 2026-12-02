@@ -18,6 +18,11 @@ class TelegramException implements Exception {
   String toString() => message;
 }
 
+/// The bridge answers with a readable sentence; anything else is a transport
+/// failure that must be shown verbatim.
+String describeTelegramError(Object error) =>
+    error is TelegramException ? error.message : error.toString();
+
 /// What the bridge knows about the Telegram account.
 class TelegramStatus {
   const TelegramStatus({
