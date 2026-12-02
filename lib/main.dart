@@ -280,7 +280,10 @@ void main(List<String> args) async {
           'FlutterError: $msg\n${details.stack}',
           logLevel: LogLevel.error,
         );
-        DiagnosticsService.instance.noteError('FlutterError', details.exception);
+        DiagnosticsService.instance.noteError(
+          'FlutterError',
+          details.exception,
+        );
       };
 
       // In release, a widget that throws during build renders as an empty grey
@@ -288,9 +291,8 @@ void main(List<String> args) async {
       // app. Keep the diagnostics in debug and show a readable, escapable view
       // in production so one broken widget costs one screen.
       if (kReleaseMode) {
-        ErrorWidget.builder = (FlutterErrorDetails details) => FriendlyErrorView(
-          message: details.exceptionAsString(),
-        );
+        ErrorWidget.builder = (FlutterErrorDetails details) =>
+            FriendlyErrorView(message: details.exceptionAsString());
       }
 
       // Async errors that escape the Flutter framework (PlatformDispatcher)
@@ -413,7 +415,11 @@ void main(List<String> args) async {
         }, timeout: const Duration(seconds: 60));
         var dbReady = false;
         try {
-          isar = await storage.initDB(null, inspector: false);
+          isar = await storage.initDB(
+            null,
+            inspector: false,
+            restoreBackup: AutoBackupService.restoreOnFreshInstall,
+          );
           dbReady = true;
         } catch (e, st) {
           // initDB already retries three times after evicting the handle and
@@ -543,27 +549,29 @@ void main(List<String> args) async {
           // still means the first extension call finds a warm pool.
           unawaited(
             Future<void>.delayed(const Duration(seconds: 2), () async {
-              // Diagnostic switch for the screenshot tour: the pool spawns one
-              // isolate per worker, each with its own QuickJS runtime, and it
-              // is the prime suspect for the native heap aborts seen at launch.
-              if (const bool.fromEnvironment('WT_SKIP_EXTENSION_POOL')) {
-                debugPrint('[startup] extension pool skipped (diagnostic)');
-                return;
-              }
-              await StartupBreadcrumb.mark('extension pool');
-              try {
-                await getIsolateService.start();
-              } finally {
-                await StartupBreadcrumb.mark(StartupBreadcrumb.cleanPhase);
-              }
-            }).then((_) {
-              debugPrint(
-                '[startup] extension workers ready '
-                '(${getIsolateService.workerCount})',
-              );
-            }).catchError((Object e) {
-              debugPrint('[startup] extension workers failed: $e');
-            }),
+                  // Diagnostic switch for the screenshot tour: the pool spawns one
+                  // isolate per worker, each with its own QuickJS runtime, and it
+                  // is the prime suspect for the native heap aborts seen at launch.
+                  if (const bool.fromEnvironment('WT_SKIP_EXTENSION_POOL')) {
+                    debugPrint('[startup] extension pool skipped (diagnostic)');
+                    return;
+                  }
+                  await StartupBreadcrumb.mark('extension pool');
+                  try {
+                    await getIsolateService.start();
+                  } finally {
+                    await StartupBreadcrumb.mark(StartupBreadcrumb.cleanPhase);
+                  }
+                })
+                .then((_) {
+                  debugPrint(
+                    '[startup] extension workers ready '
+                    '(${getIsolateService.workerCount})',
+                  );
+                })
+                .catchError((Object e) {
+                  debugPrint('[startup] extension workers failed: $e');
+                }),
           );
           final remaining =
               const Duration(milliseconds: 600) - splashClock.elapsed;
@@ -889,9 +897,7 @@ class _MyAppState extends ConsumerState<MyApp>
         chapterIds,
       ),
     );
-    unawaited(
-      WatchtowerNotificationService.instance.drainPendingRetries(),
-    );
+    unawaited(WatchtowerNotificationService.instance.drainPendingRetries());
     // A Cloudflare refusal first seen while replaying a request from an
     // extension/download worker is reported to the root isolate (the only one
     // that can raise a notification) through the browser bridge.
@@ -930,8 +936,9 @@ class _MyAppState extends ConsumerState<MyApp>
       );
       ref.listenManual(
         userPreferencesProvider.select((s) => s.showSystemTrayIcon),
-        (previous, next) =>
-            _applyCloseBehavior(ref.read(userPreferencesProvider).closeBehavior),
+        (previous, next) => _applyCloseBehavior(
+          ref.read(userPreferencesProvider).closeBehavior,
+        ),
       );
     }
     initializeDateFormatting();
@@ -1131,11 +1138,10 @@ class _MyAppState extends ConsumerState<MyApp>
     final locale = ref.watch(l10nLocaleStateProvider);
     final router = ref.watch(routerProvider);
     final pageTransStyle = ref.watch(pageTransitionStyleProvider);
-    final backDispatcher =
-        _backDispatcher ??= WatchtowerBackDispatcher(
-          router: () => ref.read(routerProvider),
-          defaultLocation: _defaultTabLocation,
-        );
+    final backDispatcher = _backDispatcher ??= WatchtowerBackDispatcher(
+      router: () => ref.read(routerProvider),
+      defaultLocation: _defaultTabLocation,
+    );
     backDispatcher.ensureAttached();
 
     return MaterialApp.router(
@@ -1408,18 +1414,15 @@ class _MyAppState extends ConsumerState<MyApp>
     final http = MClient.init(reqcopyWith: {'useDartHttpClient': true});
     // Each URL is an independent host; probing them one at a time made adding
     // several repos wait for the sum of every round-trip.
-    final results = await mapParallel<String, bool>(
-      urls,
-      kNetworkConcurrency,
-      (url) async {
-        final req = await http.get(Uri.parse(url));
-        final sourceList = (jsonDecode(req.body) as List).map(
-          (e) => Source.fromJson(e),
-        );
-        return sourceList.firstOrNull?.name != null;
-      },
-      propagateErrors: false,
-    );
+    final results = await mapParallel<String, bool>(urls, kNetworkConcurrency, (
+      url,
+    ) async {
+      final req = await http.get(Uri.parse(url));
+      final sourceList = (jsonDecode(req.body) as List).map(
+        (e) => Source.fromJson(e),
+      );
+      return sourceList.firstOrNull?.name != null;
+    }, propagateErrors: false);
     return results.every((ok) => ok == true);
   }
 

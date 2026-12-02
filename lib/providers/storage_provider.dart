@@ -651,7 +651,11 @@ class StorageProvider {
     }
   }
 
-  Future<Isar> initDB(String? path, {bool inspector = false}) async {
+  Future<Isar> initDB(
+    String? path, {
+    bool inspector = false,
+    Future<bool> Function()? restoreBackup,
+  }) async {
     Directory? dir;
     if (path == null) {
       dir = await getDatabaseDirectory();
@@ -849,29 +853,45 @@ class StorageProvider {
       schemaState = await detectSchemaState();
     }
 
-    if (schemaState == _DbSchemaState.legacy) {
-      final migrated = await _migrateLegacyLocalIndexer(
-        directory: dir!,
-        schemas: legacyOpenSchemas,
-        maxSizeMiB: maxSizeMiB,
-        guard: guard,
-      );
-      if (migrated) {
-        schemaState = _DbSchemaState.current;
-      } else {
+    var restoreAttempted = false;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (schemaState == _DbSchemaState.legacy) {
+        final migrated = await _migrateLegacyLocalIndexer(
+          directory: dir!,
+          schemas: legacyOpenSchemas,
+          maxSizeMiB: maxSizeMiB,
+          guard: guard,
+        );
+        if (migrated) {
+          schemaState = _DbSchemaState.current;
+          break;
+        }
         await guard.quarantineCurrent('legacy-migration-failed');
         schemaState = _DbSchemaState.absent;
+      } else if (schemaState == _DbSchemaState.unknown) {
+        final quarantined = await guard.quarantineCurrent('unknown-schema');
+        AppLogger.log(
+          quarantined == null
+              ? 'Unknown database schema; no database files to quarantine'
+              : 'Unknown database schema; database moved to $quarantined',
+          logLevel: LogLevel.error,
+          tag: LogTag.maintenance,
+        );
+        schemaState = _DbSchemaState.absent;
+      } else if (schemaState == _DbSchemaState.absent &&
+          restoreBackup != null &&
+          !restoreAttempted) {
+        // A database that could not be migrated was just moved aside. Put the
+        // last automatic snapshot back on disk and inspect it before opening a
+        // blank database, so the library survives an unexpected schema.
+        restoreAttempted = true;
+        final restored = await restoreBackup();
+        if (!restored) break;
+        schemaState = await detectSchemaState();
+        continue;
+      } else {
+        break;
       }
-    } else if (schemaState == _DbSchemaState.unknown) {
-      final quarantined = await guard.quarantineCurrent('unknown-schema');
-      AppLogger.log(
-        quarantined == null
-            ? 'Unknown database schema; no database files to quarantine'
-            : 'Unknown database schema; database moved to $quarantined',
-        logLevel: LogLevel.error,
-        tag: LogTag.maintenance,
-      );
-      schemaState = _DbSchemaState.absent;
     }
 
     if (schemaState != _DbSchemaState.legacy) {
