@@ -177,8 +177,12 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         height: 46,
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: const Color(0xFF787880).withValues(alpha: 0.24),
+          color: cs.onSurface.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: cs.onSurface.withValues(alpha: 0.08),
+            width: 0.8,
+          ),
         ),
         child: Row(
           children: [
@@ -209,6 +213,15 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
       decoration: BoxDecoration(
         color: active ? cs.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(19),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.22),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
       ),
       child: Center(
         child: Row(
@@ -220,7 +233,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.1,
                   color: active
@@ -234,7 +247,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
               Text(
                 '$count',
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                   color: active
                       ? cs.onPrimary.withValues(alpha: 0.55)
@@ -292,6 +305,10 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.08),
+          width: 0.8,
+        ),
       ),
       child: Icon(
         Broken.sort,
@@ -313,10 +330,10 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                 color: cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
                 borderRadius: BorderRadius.circular(23),
                 border: Border.all(
-                  width: 1.4,
+                  width: focused ? 1.4 : 1.0,
                   color: focused
                       ? cs.primary.withValues(alpha: 0.55)
-                      : Colors.transparent,
+                      : cs.onSurface.withValues(alpha: 0.08),
                 ),
               ),
               child: Row(
@@ -488,6 +505,10 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
           color: isDark
               ? cs.onSurface.withValues(alpha: 0.08)
               : cs.onSurface.withValues(alpha: 0.06),
+          border: Border.all(
+            color: cs.onSurface.withValues(alpha: 0.08),
+            width: 0.8,
+          ),
         ),
         child: ClipOval(
           child: AdaptiveOverlayMenuButton(

@@ -42,7 +42,7 @@ class LibrarySkeleton extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: colors.block,
                     borderRadius: BorderRadius.circular(
-                      reotakuLayout ? 18 : 12,
+                      reotakuLayout ? 14 : 12,
                     ),
                   ),
                 ),

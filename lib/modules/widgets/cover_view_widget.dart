@@ -32,7 +32,7 @@ class CoverViewWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = posterStyle ? 18.0 : 5.0;
+    final radius = posterStyle ? 14.0 : 5.0;
     final selectionBadge = showSelectionBadge
         ? Positioned(
             top: 8,
