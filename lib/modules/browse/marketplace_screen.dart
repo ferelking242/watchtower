@@ -5594,18 +5594,22 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   List<CatalogShelfContent<_ExtEntry>> _shelvesFor(
     List<CatalogShelfSpec> specs,
   ) {
-    if (!identical(_shelvesSource, widget.entries) ||
+    // Scope a tab's shelves to that tab's catalogue. Building them from the
+    // whole catalogue let a watch shelf (`all: ['watch']`) match the short
+    // sources, which share the watch tag, so the Short tab listed hundreds of
+    // watch extensions.
+    final source = _visible;
+    if (!identical(_shelvesSource, source) ||
         _shelvesNsfw != widget.showNsfw) {
-      _shelvesSource = widget.entries;
+      _shelvesSource = source;
       _shelvesNsfw = widget.showNsfw;
       _shelvesByTab.clear();
     }
-    // Shelves scan and sort the whole catalogue once per spec, so resolving
-    // them on every rebuild was the second half of the marketplace stutter.
-    return _shelvesByTab[_tab] ??= _shelfBuilder.shelves(
-      specs,
-      showNsfw: widget.showNsfw,
-    );
+    // Shelves scan and sort the catalogue once per spec, so resolving them on
+    // every rebuild was the second half of the marketplace stutter.
+    return _shelvesByTab[_tab] ??= CatalogShelfBuilder<_ExtEntry>(
+      source,
+    ).shelves(specs, showNsfw: widget.showNsfw);
   }
 
   /// The shelves a catalogue tab is built from.
@@ -5620,7 +5624,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
       3 => CatalogShelves.music,
       4 => CatalogShelves.game,
       5 => CatalogShelves.novel,
-      6 => CatalogShelves.watch,
+      6 => CatalogShelves.short,
       _ => const <CatalogShelfSpec>[],
     };
     if (!widget.showNsfw) return base;

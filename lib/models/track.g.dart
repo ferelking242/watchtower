@@ -229,6 +229,7 @@ const _TrackitemTypeEnumValueMap = {
   'music': 3,
   'game': 4,
   'plugin': 5,
+  'short': 6,
 };
 const _TrackitemTypeValueEnumMap = {
   0: ItemType.manga,
@@ -237,6 +238,7 @@ const _TrackitemTypeValueEnumMap = {
   3: ItemType.music,
   4: ItemType.game,
   5: ItemType.plugin,
+  6: ItemType.short,
 };
 const _TrackstatusEnumValueMap = {
   'reading': 0,

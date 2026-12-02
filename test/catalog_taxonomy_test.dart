@@ -40,6 +40,8 @@ class FakeEntry implements CatalogEntryView {
 }
 
 void main() {
+  shortShelfRegressions();
+
   group('vocabulary', () {
     test('every axis of the vocabulary is covered by allTags', () {
       expect(CatalogTaxonomy.allTags.toSet(), {
@@ -267,6 +269,50 @@ void main() {
         final contentTag = spec.medium == CatalogMedium.read ? 'read' : 'watch';
         expect(spec.all, contains(contentTag), reason: spec.id);
       }
+    });
+  });
+}
+
+void shortShelfRegressions() {
+  group('short shelves', () {
+    List<FakeEntry> shortEntries() => [
+      for (var index = 0; index < 3; index++)
+        FakeEntry(
+          id: 100 + index,
+          name: 'Short $index',
+          tags: const ['watch', 'english'],
+          itemType: 6,
+          addedAt: DateTime(2026, 12, 1),
+        ),
+    ];
+
+    test('every short shelf targets the short medium', () {
+      for (final spec in CatalogShelves.short) {
+        expect(spec.medium, CatalogMedium.short, reason: spec.id);
+        expect(spec.all, contains('watch'), reason: spec.id);
+      }
+    });
+
+    test('short entries fill the short shelves', () {
+      final builder = CatalogShelfBuilder<FakeEntry>(shortEntries());
+      expect(builder.shelves(CatalogShelves.short), isNotEmpty);
+    });
+
+    test('a watch entry never reaches a short shelf', () {
+      final builder = CatalogShelfBuilder<FakeEntry>([
+        for (var index = 0; index < 3; index++)
+          FakeEntry(
+            id: 200 + index,
+            tags: const ['watch', 'english'],
+            itemType: 1,
+          ),
+      ]);
+      expect(builder.shelves(CatalogShelves.short), isEmpty);
+    });
+
+    test('a short entry never reaches a watch shelf', () {
+      final builder = CatalogShelfBuilder<FakeEntry>(shortEntries());
+      expect(builder.shelves(CatalogShelves.watch), isEmpty);
     });
   });
 }

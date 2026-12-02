@@ -495,13 +495,23 @@ P _sourceDeserializeProp<P>(
   }
 }
 
-const _SourceitemTypeEnumValueMap = {'manga': 0, 'anime': 1, 'novel': 2};
+const _SourceitemTypeEnumValueMap = {
+  'manga': 0,
+  'anime': 1,
+  'novel': 2,
+  'music': 3,
+  'game': 4,
+  'plugin': 5,
+  'short': 6,
+};
 const _SourceitemTypeValueEnumMap = {
   0: ItemType.manga,
   1: ItemType.anime,
   2: ItemType.novel,
   3: ItemType.music,
   4: ItemType.game,
+  5: ItemType.plugin,
+  6: ItemType.short,
 };
 const _SourcesourceCodeLanguageEnumValueMap = {
   'dart': 0,

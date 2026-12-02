@@ -165,6 +165,7 @@ const _HistoryitemTypeEnumValueMap = {
   'music': 3,
   'game': 4,
   'plugin': 5,
+  'short': 6,
 };
 const _HistoryitemTypeValueEnumMap = {
   0: ItemType.manga,
@@ -173,6 +174,7 @@ const _HistoryitemTypeValueEnumMap = {
   3: ItemType.music,
   4: ItemType.game,
   5: ItemType.plugin,
+  6: ItemType.short,
 };
 
 Id _historyGetId(History object) {

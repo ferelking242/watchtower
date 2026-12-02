@@ -133,13 +133,23 @@ P _categoryDeserializeProp<P>(
   }
 }
 
-const _CategoryforItemTypeEnumValueMap = {'manga': 0, 'anime': 1, 'novel': 2};
+const _CategoryforItemTypeEnumValueMap = {
+  'manga': 0,
+  'anime': 1,
+  'novel': 2,
+  'music': 3,
+  'game': 4,
+  'plugin': 5,
+  'short': 6,
+};
 const _CategoryforItemTypeValueEnumMap = {
   0: ItemType.manga,
   1: ItemType.anime,
   2: ItemType.novel,
   3: ItemType.music,
   4: ItemType.game,
+  5: ItemType.plugin,
+  6: ItemType.short,
 };
 
 Id _categoryGetId(Category object) {

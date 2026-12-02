@@ -658,6 +658,33 @@ void _ensureLocalSources() {
   });
 }
 
+/// Restores `ItemType.short` on Short sources persisted while the generated
+/// Isar enum map did not know that member.
+///
+/// Such a row is stored as `6` but deserialised as `ItemType.manga`, so Browse
+/// → Short hid it. Any screen that wrote the row back (pin, enable, refresh)
+/// persisted the wrong type too. The owning index URL is the durable marker:
+/// a source registered from `index/short.json` is a Short source regardless of
+/// what the stale enum map said.
+void _repairShortSourceTypes() {
+  final broken = <Source>[];
+  for (final source in isar.sources.where().findAllSync()) {
+    if (source.itemType == ItemType.short) continue;
+    final jsonUrl = source.repo?.jsonUrl?.toLowerCase() ?? '';
+    if (!jsonUrl.endsWith('/short.json')) continue;
+    source
+      ..itemType = ItemType.short
+      ..updatedAt = DateTime.now().millisecondsSinceEpoch;
+    broken.add(source);
+  }
+  if (broken.isEmpty) return;
+  isar.writeTxnSync(() => isar.sources.putAllSync(broken));
+  AppLogger.log(
+    'Repaired ${broken.length} Short source type(s)',
+    tag: LogTag.extension_,
+  );
+}
+
 Future<void> _postLaunchInit(
   StorageProvider storage,
   String? previousPhase,
@@ -667,11 +694,12 @@ Future<void> _postLaunchInit(
   if (!kIsWeb) {
     try {
       _ensureLocalSources();
+      _repairShortSourceTypes();
     } catch (e, st) {
       // Only reachable when initDB failed and the `isar` global is unset; it
       // must not stop the rest of the deferred init from running.
       AppLogger.log(
-        '_ensureLocalSources failed: $e',
+        'startup source maintenance failed: $e',
         logLevel: LogLevel.error,
         error: e,
         stackTrace: st,

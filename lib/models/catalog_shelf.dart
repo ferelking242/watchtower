@@ -3,7 +3,7 @@ import 'package:watchtower/models/catalog_entry.dart';
 import 'package:watchtower/models/catalog_taxonomy.dart';
 
 /// Which catalogue a shelf draws from.
-enum CatalogMedium { watch, read, music, game }
+enum CatalogMedium { watch, read, music, game, short }
 
 /// How a shelf orders its entries.
 ///
@@ -96,7 +96,9 @@ class CatalogShelfSpec {
     required bool isNew,
     bool isNsfw = false,
     bool allowNsfw = false,
+    int? itemType,
   }) {
+    if (itemType != null && !_mediumMatches(itemType)) return false;
     if (isNsfw && !(includeNsfw && allowNsfw)) return false;
     if (nsfwOnly && !isNsfw) return false;
     if (newOnly && !isNew) return false;
@@ -108,6 +110,29 @@ class CatalogShelfSpec {
       if (tags.contains(tag)) return false;
     }
     return true;
+  }
+
+  /// True when [itemType] belongs to this shelf's [medium].
+  ///
+  /// Short dramas are published under the watch medium but must not appear in
+  /// watch shelves, so the raw item type disambiguates them even though both
+  /// catalogues share the `watch` tag.
+  bool _mediumMatches(int itemType) {
+    switch (medium) {
+      case null:
+        return true;
+      case CatalogMedium.watch:
+        // Subtitle providers (7) accompany watchable media.
+        return itemType == 1 || itemType == 7;
+      case CatalogMedium.read:
+        return itemType == 0 || itemType == 2 || itemType == 5;
+      case CatalogMedium.music:
+        return itemType == 3;
+      case CatalogMedium.game:
+        return itemType == 4;
+      case CatalogMedium.short:
+        return itemType == 6;
+    }
   }
 
   /// Comparator implementing [sort] over entries whose tags are already known.
@@ -600,6 +625,40 @@ class CatalogShelves {
     ),
   ];
 
+  /// Shelves for the Short tab.
+  ///
+  /// Short dramas are published under the watch medium, so their tags are the
+  /// watch tags. The Marketplace scopes this tab's shelves to short entries, so
+  /// reusing those tags cannot pull full-length watch sources into the page.
+  static final List<CatalogShelfSpec> short = [
+    CatalogShelfSpec(
+      id: 'short_popular',
+      title: (l) => l.home_mini_dramas,
+      medium: CatalogMedium.short,
+      all: const ['watch'],
+    ),
+    CatalogShelfSpec(
+      id: 'short_new',
+      title: (l) => l.catalog_shelf_new,
+      medium: CatalogMedium.short,
+      all: const ['watch'],
+      newOnly: true,
+      sort: CatalogSort.newest,
+    ),
+    CatalogShelfSpec(
+      id: 'short_english',
+      title: (l) => l.catalog_shelf_english,
+      medium: CatalogMedium.short,
+      all: const ['watch', 'english'],
+    ),
+    CatalogShelfSpec(
+      id: 'short_multilingual',
+      title: (l) => l.catalog_shelf_multilingual,
+      medium: CatalogMedium.short,
+      all: const ['watch', 'multilingual'],
+    ),
+  ];
+
   /// Shelves for the Music tab.
   ///
   /// A `.smplug` declares in `subCategories` whether it supplies metadata or
@@ -727,6 +786,7 @@ class CatalogShelves {
         CatalogMedium.read => read,
         CatalogMedium.music => music,
         CatalogMedium.game => game,
+        CatalogMedium.short => short,
       };
 
   /// Every shelf, by id, for "see all" navigation.
@@ -738,6 +798,7 @@ class CatalogShelves {
       ...novel,
       ...music,
       ...game,
+      ...short,
       ...adult,
     ])
       shelf.id: shelf,

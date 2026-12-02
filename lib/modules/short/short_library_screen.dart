@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/models/manga.dart';
@@ -22,10 +23,14 @@ class ShortLibraryScreen extends StatelessWidget {
           ],
         ),
       ),
-      body: const SafeArea(
+      body: SafeArea(
         top: false,
         bottom: false,
-        child: SourcesScreen(itemType: ItemType.short),
+        child: SourcesScreen(
+          itemType: ItemType.short,
+          onShowExtensions: () =>
+              context.push('/marketplace', extra: ItemType.short),
+        ),
       ),
     );
   }

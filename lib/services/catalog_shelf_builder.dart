@@ -63,6 +63,7 @@ class CatalogShelfBuilder<T extends CatalogEntryView> {
         tags,
         isNew: isNew(entry),
         isNsfw: entry.isNsfw,
+        itemType: entry.itemType,
         // The user's opt-in is the only thing that can widen eligibility, and
         // only for a shelf that declares itself adult-facing.
         allowNsfw: showNsfw,

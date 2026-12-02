@@ -334,13 +334,23 @@ P _mangaDeserializeProp<P>(
   }
 }
 
-const _MangaitemTypeEnumValueMap = {'manga': 0, 'anime': 1, 'novel': 2};
+const _MangaitemTypeEnumValueMap = {
+  'manga': 0,
+  'anime': 1,
+  'novel': 2,
+  'music': 3,
+  'game': 4,
+  'plugin': 5,
+  'short': 6,
+};
 const _MangaitemTypeValueEnumMap = {
   0: ItemType.manga,
   1: ItemType.anime,
   2: ItemType.novel,
   3: ItemType.music,
   4: ItemType.game,
+  5: ItemType.plugin,
+  6: ItemType.short,
 };
 const _MangastatusEnumValueMap = {
   'ongoing': 0,
