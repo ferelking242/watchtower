@@ -165,7 +165,15 @@ class ImageCropIsolate {
       'responsePort': responsePort.sendPort,
     });
 
-    return completer.future;
+    try {
+      // A crashed Rust isolate never answers. Without a timeout the reader
+      // would await this future forever and leave every page uncropped.
+      return await completer.future.timeout(const Duration(seconds: 20));
+    } on TimeoutException {
+      responsePort.close();
+      await stop();
+      return null;
+    }
   }
 
   Future<void> stop() async {

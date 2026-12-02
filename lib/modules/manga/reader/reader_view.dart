@@ -2068,6 +2068,10 @@ class _MangaChapterPageGalleryState
         cropBordersProvider(data: page, cropBorder: true).future,
       );
       if (mounted) updatePageCropImageFor(page, value);
+      // A null result means the crop failed (isolate timeout/crash). Drop the
+      // marker so the next window pass retries instead of leaving the page
+      // with its flat margins forever.
+      if (value == null) _cropBorderCheckList.remove(page);
     } catch (_) {
       // A crop failure (isolate unavailable, undecodable page) must not take
       // the reader down: the page simply renders uncropped.
@@ -2090,8 +2094,11 @@ class _MangaChapterPageGalleryState
     final int radius = pagePreloadAmount.clamp(2, 6);
     final int from = (middle - radius).clamp(0, pages.length - 1);
     final int to = (middle + radius).clamp(0, pages.length - 1);
+    // Crop the page on screen first: the window runs without awaiting, so
+    // starting at `from` would leave the visible page last.
+    _processCropBordersAt(middle);
     for (var i = from; i <= to; i++) {
-      _processCropBordersAt(i);
+      if (i != middle) _processCropBordersAt(i);
     }
   }
 
