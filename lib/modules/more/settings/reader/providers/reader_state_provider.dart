@@ -881,8 +881,8 @@ class TtsVoiceState extends _$TtsVoiceState {
 class VolumeButtonNavigationState extends _$VolumeButtonNavigationState {
   // Persisted in the `reader_prefs` Hive box rather than in `Settings`: the
   // Isar schema is frozen (see IsarOpenGuard — adding a property changes the
-  // fingerprint and quarantines every existing library), so a setting stored
-  // there would never be written back.
+  // fingerprint and requires a migration), so a setting stored there would
+  // never be written back.
   @override
   bool build() => readerPrefsBool(kVolumeButtonNavigationKey, false);
 

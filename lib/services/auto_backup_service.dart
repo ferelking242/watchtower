@@ -35,6 +35,11 @@ class AutoBackupService {
   static const String _dbName = 'watchtowerDb';
   static const String _isarFileName = '$_dbName.isar';
   static const String _schemaVersionFileName = '$_dbName.schema_version';
+  static final List<String> _fingerprintFileNames = [
+    IsarOpenGuard.fingerprintFileName(_dbName),
+    IsarOpenGuard.fingerprintV2FileName(_dbName),
+    IsarOpenGuard.fingerprintV3FileName(_dbName),
+  ];
   static const String _hiveSnapshotName = 'hive_boxes.json';
   static const String _prefsSnapshotName = 'shared_preferences.json';
   static const String _manifestName = 'manifest.json';
@@ -53,6 +58,9 @@ class AutoBackupService {
     'player_prefs',
     'advanced_settings',
     'tracker_library',
+    'remote_mode',
+    'anti_bot_settings',
+    'discover_cache',
   ];
 
   static Timer? _periodicTimer;
@@ -166,51 +174,38 @@ class AutoBackupService {
   }
 
   /// Restores the snapshot into the live locations. Must be called *before*
-  /// the Isar database is opened on a fresh install: the database file is put
-  /// back on disk so `Isar.open` reads the restored data directly. Hive boxes
-  /// cannot be restored yet (Hive is not initialised), so call
-  /// [restoreHiveBoxes] after `Hive.initFlutter`.
+  /// the Isar database is opened: the database file is put back on disk so
+  /// `Isar.open` reads the restored data directly. Hive boxes cannot be
+  /// restored yet (Hive is not initialised), so call [restoreHiveBoxes] after
+  /// `Hive.initFlutter`.
   ///
-  /// Runs either on a fresh install (no live database) or when a manual
-  /// restore was queued from Settings and left a pending-restore marker.
+  /// [force] restores over an existing database. Startup uses it after an open
+  /// failure, instead of moving the database aside. The live file is copied to
+  /// `watchtowerDb.pre-restore-<timestamp>.isar` first, so the original data is
+  /// never deleted.
   ///
   /// Returns true when a snapshot was found and applied.
-  static Future<bool> restoreOnFreshInstall() async {
+  static Future<bool> restoreFromBackup({bool force = false}) async {
     if (kIsWeb) return false;
     final dir = await _backupDirectory(create: false);
     if (dir == null) return false;
 
     final isarBackup = File(p.join(dir.path, _isarFileName));
     if (!isarBackup.existsSync()) return false;
+    if (await isarBackup.length() == 0) return false;
 
     final pendingRestore = File(p.join(dir.path, _pendingRestoreName));
     final isPending = pendingRestore.existsSync();
-    if (!isPending && !await isFreshInstall()) return false;
+    if (!force && !isPending && !await isFreshInstall()) return false;
 
     try {
-      // 1 — Isar database file.
       final dbDir = await StorageProvider().getDatabaseDirectory();
       if (dbDir == null) return false;
       await dbDir.create(recursive: true);
-      await isarBackup.copy(p.join(dbDir.path, _isarFileName));
+      await _installDatabaseSnapshot(isarBackup, dbDir);
+      await _restoreFingerprints(dir, dbDir);
 
-      final versionBackup = File(p.join(dir.path, _schemaVersionFileName));
-      if (versionBackup.existsSync()) {
-        await versionBackup.copy(p.join(dbDir.path, _schemaVersionFileName));
-      }
-
-      // The schema fingerprint travels with the snapshot so the open guard can
-      // refuse a database that a newer build no longer understands.
-      final fingerprintBackup = File(
-        p.join(dir.path, IsarOpenGuard.fingerprintFileName(_dbName)),
-      );
-      if (fingerprintBackup.existsSync()) {
-        await fingerprintBackup.copy(
-          p.join(dbDir.path, IsarOpenGuard.fingerprintFileName(_dbName)),
-        );
-      }
-
-      // 2 — SharedPreferences (safe to restore before the UI starts).
+      // SharedPreferences are safe to restore before the UI starts.
       await _restorePreferences(dir);
 
       _freshInstallRestorePending = true;
@@ -228,7 +223,7 @@ class AutoBackupService {
       return true;
     } catch (error, stack) {
       AppLogger.log(
-        'AutoBackup: restore on fresh install failed',
+        'AutoBackup: restore failed',
         logLevel: LogLevel.error,
         tag: LogTag.maintenance,
         error: error,
@@ -236,6 +231,76 @@ class AutoBackupService {
       );
       return false;
     }
+  }
+
+  /// Fresh-install / queued-restore entry point.
+  static Future<bool> restoreOnFreshInstall() => restoreFromBackup();
+
+  static Future<void> _installDatabaseSnapshot(
+    File source,
+    Directory dbDir,
+  ) async {
+    final target = File(p.join(dbDir.path, _isarFileName));
+    if (await target.exists()) {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      await target.copy(p.join(dbDir.path, '$_dbName.pre-restore-$stamp.isar'));
+    }
+
+    final temp = File(p.join(dbDir.path, '$_dbName.restore.tmp'));
+    if (await temp.exists()) await temp.delete();
+    await source.copy(temp.path);
+    if (await target.exists()) await target.delete();
+    await temp.rename(target.path);
+
+    // A lock left by a failed open would make the restored file unusable.
+    for (final suffix in ['.isar.lock', '.isar.tmp']) {
+      final stale = File(p.join(dbDir.path, '$_dbName$suffix'));
+      if (await stale.exists()) await stale.delete();
+    }
+    await _prunePreRestoreCopies(dbDir);
+  }
+
+  static Future<void> _restoreFingerprints(
+    Directory source,
+    Directory dbDir,
+  ) async {
+    final version = File(p.join(source.path, _schemaVersionFileName));
+    final targetVersion = File(p.join(dbDir.path, _schemaVersionFileName));
+    if (await version.exists()) {
+      await version.copy(targetVersion.path);
+    } else if (await targetVersion.exists()) {
+      await targetVersion.delete();
+    }
+
+    // Copy the whole set, and remove stale live fingerprints that the snapshot
+    // does not carry. A stale v2/v3 hash would make the restored database look
+    // incompatible and send startup into another repair.
+    for (final name in _fingerprintFileNames) {
+      final src = File(p.join(source.path, name));
+      final dst = File(p.join(dbDir.path, name));
+      if (await src.exists()) {
+        await src.copy(dst.path);
+      } else if (await dst.exists()) {
+        await dst.delete();
+      }
+    }
+  }
+
+  static Future<void> _prunePreRestoreCopies(Directory dbDir) async {
+    try {
+      final copies = await dbDir
+          .list()
+          .where(
+            (entity) =>
+                entity is File &&
+                p.basename(entity.path).startsWith('$_dbName.pre-restore-'),
+          )
+          .toList();
+      copies.sort((a, b) => b.path.compareTo(a.path));
+      for (final copy in copies.skip(2)) {
+        await copy.delete();
+      }
+    } catch (_) {}
   }
 
   /// Restores the Hive preference boxes. Call after `Hive.initFlutter` and
@@ -318,13 +383,11 @@ class AutoBackupService {
         if (versionFile.existsSync()) {
           await versionFile.copy(p.join(dir.path, _schemaVersionFileName));
         }
-        final fingerprintFile = File(
-          p.join(dbDir.path, IsarOpenGuard.fingerprintFileName(_dbName)),
-        );
-        if (fingerprintFile.existsSync()) {
-          await fingerprintFile.copy(
-            p.join(dir.path, IsarOpenGuard.fingerprintFileName(_dbName)),
-          );
+        for (final fingerprintName in _fingerprintFileNames) {
+          final fingerprintFile = File(p.join(dbDir.path, fingerprintName));
+          if (fingerprintFile.existsSync()) {
+            await fingerprintFile.copy(p.join(dir.path, fingerprintName));
+          }
         }
       }
 

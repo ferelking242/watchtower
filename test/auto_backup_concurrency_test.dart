@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/main.dart' as app;
+import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
 import 'package:watchtower/utils/mock_isar.dart';
 
@@ -74,5 +76,29 @@ void main() {
     await AutoBackupService.backupNow(force: true);
 
     expect(countingIsar.copies, 2);
+  });
+
+  test('snapshot carries all schema fingerprints', () async {
+    final dbDir = await StorageProvider().getDatabaseDirectory();
+    expect(dbDir, isNotNull);
+    for (final name in [
+      'watchtowerDb.schema_fingerprint',
+      'watchtowerDb.schema_fingerprint_v2',
+      'watchtowerDb.schema_fingerprint_v3',
+    ]) {
+      await File(p.join(dbDir!.path, name)).writeAsString(name);
+    }
+
+    await AutoBackupService.backupNow(force: true);
+
+    final backupDir = await AutoBackupService.backupDirectoryPath();
+    expect(backupDir, isNotNull);
+    for (final name in [
+      'watchtowerDb.schema_fingerprint',
+      'watchtowerDb.schema_fingerprint_v2',
+      'watchtowerDb.schema_fingerprint_v3',
+    ]) {
+      expect(File(p.join(backupDir!, name)).existsSync(), isTrue, reason: name);
+    }
   });
 }

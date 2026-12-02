@@ -9,17 +9,16 @@ enum IsarOpenRecovery {
   /// The database matches the schema and the previous launch finished opening.
   none,
 
-  /// The on-disk database was built from a different schema, so it was moved
-  /// aside before opening.
+  /// The on-disk database was built from a different schema. The caller must
+  /// migrate it or restore a snapshot; the files are left untouched.
   schemaChanged,
 
-  /// The previous launch died inside `Isar.open`, so the database was moved
-  /// aside before opening.
+  /// The previous launch died inside `Isar.open`. The caller gets a chance to
+  /// migrate or restore before the database is opened again.
   abortedOpen,
 
-  /// The previous launch died inside `Isar.open` again right after a repair.
-  /// The database is kept so a crash that is not database-related cannot wipe
-  /// it on every launch.
+  /// The previous launch died inside `Isar.open` twice. The caller should
+  /// restore a snapshot rather than open the same files a third time.
   repeatedAbortedOpen,
 }
 
@@ -37,19 +36,13 @@ enum IsarOpenRecovery {
 ///  * `<name>.open_inflight` — present only while an open is running;
 ///  * `<name>.open_failures` — launches that died inside an open.
 ///
-/// A database built from another schema, or one that killed the previous
-/// launch, is moved to `<dir>/isar-quarantine/` instead of being opened, so the
-/// app always boots. Files are renamed rather than deleted so a user can still
-/// recover the data manually.
+/// The guard never moves or deletes the database. A schema mismatch is reported
+/// to `StorageProvider`, which migrates the existing file; a crash is reported
+/// so the caller can restore an automatic snapshot. Keeping the original files
+/// in place means a failed repair can always be retried by a later build.
 class IsarOpenGuard {
   IsarOpenGuard(this.directory, {this.name = 'watchtowerDb', String salt = ''})
     : _salt = salt;
-
-  static const List<String> _dbSuffixes = ['.isar', '.isar.lock', '.isar.tmp'];
-  static const String _quarantineDirName = 'isar-quarantine';
-
-  /// Number of quarantined database sets kept on disk.
-  static const int _maxQuarantined = 2;
 
   /// Name of the file that records the schema a database was opened with.
   static String fingerprintFileName(String databaseName) =>
@@ -91,7 +84,7 @@ class IsarOpenGuard {
   ///
   /// Kept byte-for-byte compatible with the fingerprint written by builds
   /// before index-only changes were excluded, so a database from one of those
-  /// builds can still be recognised instead of being quarantined.
+  /// builds can still be recognised and migrated in place.
   static String fingerprintV1(
     List<CollectionSchema<dynamic>> schemas, {
     String salt = '',
@@ -256,51 +249,28 @@ class IsarOpenGuard {
         await _write(_failuresFile, '$failures');
       }
 
-      if (failures > 1) {
-        // Two opens died in a row. Move the database aside so the next launch
-        // is not a third crash; it stays recoverable in isar-quarantine.
-        await _quarantine('repeated-aborted-open');
-        return IsarOpenRecovery.repeatedAbortedOpen;
-      }
-      if (failures == 1) {
-        // Give the caller a chance to migrate the schema before deciding this
-        // database is unrecoverable. A first crash caused by a missing property
-        // used to quarantine the library immediately.
-        if (handleSchemaChanges && await _quarantine('aborted-open') != null) {
-          await _write(_fingerprintFile, current);
-          await _write(_fingerprintFileV2, current);
-        }
-        return IsarOpenRecovery.abortedOpen;
-      }
+      if (failures > 1) return IsarOpenRecovery.repeatedAbortedOpen;
+      if (failures == 1) return IsarOpenRecovery.abortedOpen;
 
       if (!handleSchemaChanges) return IsarOpenRecovery.none;
 
       // Snapshots taken before the fingerprint existed still carry the manual
-      // version string; honour it so a restore cannot bring back a database
-      // from another schema.
+      // version string. Report the mismatch; never move the files.
       if (_salt.isNotEmpty) {
         final storedVersion = await _read(_legacyVersionFile);
         if (storedVersion != null && storedVersion != _salt) {
-          final moved = await _quarantine('schema-version');
-          await _write(_legacyVersionFile, _salt);
-          await _write(_fingerprintFile, current);
-          await _write(_fingerprintFileV2, current);
-          if (moved != null) return IsarOpenRecovery.schemaChanged;
+          return IsarOpenRecovery.schemaChanged;
         }
       }
 
       final storedV2 = await _read(_fingerprintFileV2);
       if (storedV2 == null) {
         // First launch of the v2 fingerprint (or of the guard itself): adopt
-        // the database on disk. The manual version gate above already
-        // quarantined snapshots whose property schema is incompatible.
+        // the database on disk.
         await _write(_fingerprintFileV2, current);
         await _write(_fingerprintFile, current);
       } else if (storedV2 != current) {
-        final moved = await _quarantine('schema-change');
-        await _write(_fingerprintFileV2, current);
-        await _write(_fingerprintFile, current);
-        if (moved != null) return IsarOpenRecovery.schemaChanged;
+        return IsarOpenRecovery.schemaChanged;
       }
       return IsarOpenRecovery.none;
     } catch (_) {
@@ -308,12 +278,6 @@ class IsarOpenGuard {
       return IsarOpenRecovery.none;
     }
   }
-
-  /// Moves the current database aside without deleting it.
-  ///
-  /// Used when `Isar.open` fails repeatedly: the files stay recoverable in
-  /// `isar-quarantine` instead of being erased by a transient open error.
-  Future<String?> quarantineCurrent(String reason) => _quarantine(reason);
 
   /// Records that an open is running. Left behind if the process dies.
   Future<void> markOpening() async {
@@ -335,50 +299,6 @@ class IsarOpenGuard {
   Future<void> openFailed() async {
     try {
       await _delete(_inflightFile);
-    } catch (_) {}
-  }
-
-  /// Moves the database files into a timestamped quarantine directory.
-  /// Returns the directory used, or null when there was nothing to move.
-  Future<String?> _quarantine(String reason) async {
-    final root = Directory('${directory.path}/$_quarantineDirName');
-    await root.create(recursive: true);
-    final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(
-      RegExp('[^0-9]'),
-      '',
-    );
-    final target = Directory('${root.path}/${stamp}_$reason');
-    await target.create(recursive: true);
-
-    var moved = 0;
-    for (final suffix in _dbSuffixes) {
-      final file = File('${directory.path}/$name$suffix');
-      if (!await file.exists()) continue;
-      await file.rename('${target.path}/$name$suffix');
-      moved++;
-    }
-
-    if (moved == 0) {
-      await _deleteDirectory(target);
-      return null;
-    }
-    await _pruneQuarantine(root);
-    return target.path;
-  }
-
-  Future<void> _pruneQuarantine(Directory root) async {
-    try {
-      final entries = await root.list().where((e) => e is Directory).toList();
-      entries.sort((a, b) => b.path.compareTo(a.path));
-      for (final entry in entries.skip(_maxQuarantined)) {
-        await _deleteDirectory(entry);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _deleteDirectory(FileSystemEntity entity) async {
-    try {
-      await entity.delete(recursive: true);
     } catch (_) {}
   }
 

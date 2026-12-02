@@ -754,13 +754,14 @@ class StorageProvider {
     // ── Guarded DB open ─────────────────────────────────────────────────
     // `isar_get_offsets` copies the native property offsets into a buffer
     // sized by the Dart schema, and an abort there kills the process before
-    // Dart can catch it (see the note on `IsarOpenGuard`). The guard sets
-    // aside a database built from another schema, and one that killed the
-    // previous launch, so a stale or damaged DB cannot crash-loop the app.
-    // Bump only for property/enum changes that change native offsets. Index
-    // changes are migrated in place and must not wipe the library.
+    // Dart can catch it (see the note on `IsarOpenGuard`). The guard reports a
+    // database built from another schema, and one that killed the previous
+    // launch, so startup can migrate or restore a snapshot instead of opening
+    // it blindly. Bump only for property/enum changes that change native
+    // offsets. Index changes are migrated in place and must not wipe the
+    // library.
     const kCurrentDbVersion =
-        '14'; // +LocalIndexer music kind/tags (schema enum change forces wipe)
+        '14'; // +LocalIndexer music kind/tags (schema enum change)
     final guard = IsarOpenGuard(dir!, salt: kCurrentDbVersion);
     final currentV1 = IsarOpenGuard.fingerprintV1(
       schemas,
@@ -817,8 +818,8 @@ class StorageProvider {
       final v1 = await guard.readStoredFingerprint(1);
       if (v1 != null) {
         if (v1 == currentV1) return _DbSchemaState.current;
-        // Builds before v3 overwrote the v1 file with the v2 hash, and auto
-        // backups only copy the v1 file. Recognise both formats there.
+        // Builds before v3 overwrote the v1 file with the v2 hash. Recognise
+        // both formats when reading an older snapshot.
         if (v1 == currentV2) return _DbSchemaState.current;
         if (v1 == legacyV2) return _DbSchemaState.legacy;
         // Music build before the index-only change: same properties, unique
@@ -835,6 +836,32 @@ class StorageProvider {
       return _DbSchemaState.legacy;
     }
 
+    Future<bool> restoreSnapshotAndPrepare() async {
+      if (restoreBackup == null) return false;
+      await evictBrokenInstance();
+      final restored = await restoreBackup();
+      if (!restored) return false;
+      await guard.openSucceeded();
+      var state = await detectSchemaState();
+      if (state == _DbSchemaState.legacy) {
+        final migrated = await _migrateLegacyLocalIndexer(
+          directory: dir!,
+          schemas: legacyOpenSchemas,
+          maxSizeMiB: maxSizeMiB,
+          guard: guard,
+        );
+        if (!migrated) return false;
+        state = _DbSchemaState.current;
+      }
+      if (state != _DbSchemaState.current) return false;
+      await guard.acceptCurrentSchema(
+        v1: currentV1,
+        v2: currentV2,
+        v3: currentV3,
+      );
+      return true;
+    }
+
     final recovery = await guard.prepareOpen(
       schemas,
       handleSchemaChanges: false,
@@ -848,53 +875,49 @@ class StorageProvider {
       );
     }
 
-    var schemaState = _DbSchemaState.absent;
-    if (recovery != IsarOpenRecovery.repeatedAbortedOpen) {
-      schemaState = await detectSchemaState();
+    var schemaState = await detectSchemaState();
+    if (recovery == IsarOpenRecovery.repeatedAbortedOpen) {
+      // Two native aborts in a row: put the automatic snapshot back instead of
+      // opening the same files a third time. The original file stays on disk.
+      if (!await restoreSnapshotAndPrepare()) {
+        throw StateError(
+          'Database aborted the last two opens and no snapshot is available',
+        );
+      }
+      schemaState = _DbSchemaState.current;
     }
 
-    var restoreAttempted = false;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      if (schemaState == _DbSchemaState.legacy) {
-        final migrated = await _migrateLegacyLocalIndexer(
-          directory: dir!,
-          schemas: legacyOpenSchemas,
-          maxSizeMiB: maxSizeMiB,
-          guard: guard,
-        );
-        if (migrated) {
-          schemaState = _DbSchemaState.current;
-          break;
-        }
-        await guard.quarantineCurrent('legacy-migration-failed');
-        schemaState = _DbSchemaState.absent;
-      } else if (schemaState == _DbSchemaState.unknown) {
-        final quarantined = await guard.quarantineCurrent('unknown-schema');
-        AppLogger.log(
-          quarantined == null
-              ? 'Unknown database schema; no database files to quarantine'
-              : 'Unknown database schema; database moved to $quarantined',
-          logLevel: LogLevel.error,
-          tag: LogTag.maintenance,
-        );
-        schemaState = _DbSchemaState.absent;
-      } else if (schemaState == _DbSchemaState.absent &&
-          restoreBackup != null &&
-          !restoreAttempted) {
-        // A database that could not be migrated was just moved aside. Put the
-        // last automatic snapshot back on disk and inspect it before opening a
-        // blank database, so the library survives an unexpected schema.
-        restoreAttempted = true;
-        final restored = await restoreBackup();
-        if (!restored) break;
-        schemaState = await detectSchemaState();
-        continue;
+    if (schemaState == _DbSchemaState.legacy) {
+      final migrated = await _migrateLegacyLocalIndexer(
+        directory: dir,
+        schemas: legacyOpenSchemas,
+        maxSizeMiB: maxSizeMiB,
+        guard: guard,
+      );
+      if (migrated) {
+        schemaState = _DbSchemaState.current;
+      } else if (await restoreSnapshotAndPrepare()) {
+        schemaState = _DbSchemaState.current;
       } else {
-        break;
+        throw StateError(
+          'Legacy local indexer migration failed and no snapshot is available',
+        );
+      }
+    } else if (schemaState == _DbSchemaState.unknown) {
+      if (!await restoreSnapshotAndPrepare()) {
+        throw StateError(
+          'Database schema is not compatible and no snapshot is available',
+        );
+      }
+      schemaState = _DbSchemaState.current;
+    } else if (schemaState == _DbSchemaState.absent) {
+      if (await restoreSnapshotAndPrepare()) {
+        schemaState = _DbSchemaState.current;
       }
     }
 
-    if (schemaState != _DbSchemaState.legacy) {
+    if (schemaState == _DbSchemaState.current ||
+        schemaState == _DbSchemaState.absent) {
       await guard.acceptCurrentSchema(
         v1: currentV1,
         v2: currentV2,
@@ -932,8 +955,8 @@ class StorageProvider {
       );
 
       // A failed open must never erase the library. Retry the existing files
-      // once (the usual cause is a zombie instance or a transient lock), and
-      // only then move them to quarantine.
+      // once (the usual cause is a zombie instance or a transient lock). If it
+      // still fails, put the automatic snapshot back and open that instead.
       await evictBrokenInstance();
       await Future.delayed(const Duration(milliseconds: 250));
 
@@ -941,23 +964,19 @@ class StorageProvider {
         isar = await openGuarded();
       } catch (e2) {
         debugPrint(
-          '[initDB] retry-1 failed ($e2) — quarantining the database and '
-          'opening a fresh one',
+          '[initDB] retry-1 failed ($e2) — restoring the automatic snapshot',
         );
         await evictBrokenInstance();
-        final quarantined = await guard.quarantineCurrent('open-failed');
+        final restored = await restoreSnapshotAndPrepare();
+        if (!restored) rethrow;
         AppLogger.log(
-          quarantined == null
-              ? 'Isar.open failed; no database files to quarantine'
-              : 'Isar.open failed; database moved to $quarantined',
+          'Isar.open failed; automatic snapshot restored',
           logLevel: LogLevel.error,
           tag: LogTag.maintenance,
           error: e2,
           stackTrace: StackTrace.current,
         );
         await Future.delayed(const Duration(milliseconds: 500));
-
-        // Final attempt on a fresh database; let it throw if unrecoverable.
         isar = await openGuarded();
       }
     }

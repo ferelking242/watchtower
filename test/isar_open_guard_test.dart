@@ -154,7 +154,7 @@ void main() {
       );
     });
 
-    test('changes with the salt so a manual bump still wipes', () {
+    test('changes with the salt so a manual bump is visible', () {
       final schemas = [
         _collection('Manga', properties: [_property('title')]),
       ];
@@ -181,23 +181,29 @@ void main() {
       );
     });
 
-    test('honours the manual version carried by an old snapshot', () async {
-      final guard = IsarOpenGuard(temp, salt: '14');
-      final schemas = [
-        _collection('Manga', properties: [_property('title')]),
-      ];
-      await writeDb(temp);
-      await File(
-        '${temp.path}/watchtowerDb.schema_version',
-      ).writeAsString('13');
+    test(
+      'reports an old snapshot version without moving the database',
+      () async {
+        final guard = IsarOpenGuard(temp, salt: '14');
+        final schemas = [
+          _collection('Manga', properties: [_property('title')]),
+        ];
+        await writeDb(temp);
+        await File(
+          '${temp.path}/watchtowerDb.schema_version',
+        ).writeAsString('13');
 
-      expect(await guard.prepareOpen(schemas), IsarOpenRecovery.schemaChanged);
-      expect(await dbFile(temp).exists(), isFalse);
-      expect(
-        await File('${temp.path}/watchtowerDb.schema_version').readAsString(),
-        '14',
-      );
-    });
+        expect(
+          await guard.prepareOpen(schemas),
+          IsarOpenRecovery.schemaChanged,
+        );
+        expect(await dbFile(temp).exists(), isTrue);
+        expect(
+          await File('${temp.path}/watchtowerDb.schema_version').readAsString(),
+          '13',
+        );
+      },
+    );
 
     test('keeps a database whose manual version matches', () async {
       final guard = IsarOpenGuard(temp, salt: '14');
@@ -213,7 +219,7 @@ void main() {
       expect(await dbFile(temp).exists(), isTrue);
     });
 
-    test('sets a database from another schema aside', () async {
+    test('reports a database from another schema without moving it', () async {
       final guard = IsarOpenGuard(temp);
       await guard.prepareOpen([
         _collection('Manga', properties: [_property('title')]),
@@ -228,14 +234,12 @@ void main() {
       ]);
 
       expect(recovery, IsarOpenRecovery.schemaChanged);
-      expect(await dbFile(temp).exists(), isFalse);
-      final quarantined = Directory('${temp.path}/isar-quarantine');
-      expect(await quarantined.list().length, 1);
-      final kept = await quarantined.list().first;
-      expect(await File('${kept.path}/watchtowerDb.isar').readAsString(), 'db');
+      expect(await dbFile(temp).exists(), isTrue);
+      expect(await File('${temp.path}/watchtowerDb.isar').readAsString(), 'db');
+      expect(Directory('${temp.path}/isar-quarantine').existsSync(), isFalse);
     });
 
-    test('sets a database aside after an aborted open', () async {
+    test('keeps the database after an aborted open', () async {
       final guard = IsarOpenGuard(temp);
       final schemas = [
         _collection('Manga', properties: [_property('title')]),
@@ -247,7 +251,7 @@ void main() {
       await guard.markOpening();
 
       expect(await guard.prepareOpen(schemas), IsarOpenRecovery.abortedOpen);
-      expect(await dbFile(temp).exists(), isFalse);
+      expect(await dbFile(temp).exists(), isTrue);
       expect(
         await File('${temp.path}/watchtowerDb.open_inflight').exists(),
         isFalse,
@@ -270,7 +274,7 @@ void main() {
       expect(await dbFile(temp).exists(), isTrue);
     });
 
-    test('sets the database aside when it aborts the open twice', () async {
+    test('keeps the database when it aborts the open twice', () async {
       final guard = IsarOpenGuard(temp);
       final schemas = [
         _collection('Manga', properties: [_property('title')]),
@@ -287,7 +291,8 @@ void main() {
         await guard.prepareOpen(schemas),
         IsarOpenRecovery.repeatedAbortedOpen,
       );
-      expect(await dbFile(temp).exists(), isFalse);
+      expect(await dbFile(temp).exists(), isTrue);
+      expect(Directory('${temp.path}/isar-quarantine').existsSync(), isFalse);
     });
 
     test('does not treat a Dart-level open failure as a crash', () async {
@@ -373,25 +378,7 @@ void main() {
     });
   });
 
-  group('quarantine', () {
-    test('keeps at most two database sets', () async {
-      final guard = IsarOpenGuard(temp);
-      final schemas = [
-        _collection('Manga', properties: [_property('title')]),
-      ];
-
-      for (var i = 0; i < 4; i++) {
-        await writeDb(temp);
-        await File(
-          '${temp.path}/watchtowerDb.schema_fingerprint_v2',
-        ).writeAsString('stale-$i');
-        await guard.prepareOpen(schemas);
-      }
-
-      final quarantined = Directory('${temp.path}/isar-quarantine');
-      expect(await quarantined.list().length, lessThanOrEqualTo(2));
-    });
-
+  group('fingerprint embedded targets', () {
     test('changes when an embedded target is dropped', () {
       final withEmbedded = [
         _collection(

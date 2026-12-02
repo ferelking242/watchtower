@@ -416,14 +416,15 @@ void main(List<String> args) async {
           isar = await storage.initDB(
             null,
             inspector: false,
-            restoreBackup: AutoBackupService.restoreOnFreshInstall,
+            restoreBackup: () =>
+                AutoBackupService.restoreFromBackup(force: true),
           );
           dbReady = true;
         } catch (e, st) {
-          // initDB already retries three times after evicting the handle and
-          // deleting the files. If it still cannot open, staying on the splash
-          // helps nobody: log it, start the app, and let the user reach
-          // Settings → Data & storage to restore a snapshot.
+          // initDB retries the same database and then restores the automatic
+          // snapshot. If it still cannot open, staying on the splash helps
+          // nobody: log it, start the app, and let the user reach Settings →
+          // Data & storage. The database files are left untouched.
           debugPrint('[startup] initDB failed: $e');
           AppLogger.log(
             'initDB failed — starting without a database: $e',
