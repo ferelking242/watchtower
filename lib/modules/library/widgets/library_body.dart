@@ -7,6 +7,8 @@ import 'package:watchtower/modules/library/providers/isar_providers.dart';
 import 'package:watchtower/modules/library/providers/library_filter_provider.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
+import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
+import 'package:watchtower/modules/library/widgets/library_for_you_shelf.dart';
 import 'package:watchtower/modules/library/widgets/library_gridview_widget.dart';
 import 'package:watchtower/modules/library/widgets/library_skeleton.dart';
 import 'package:watchtower/modules/library/widgets/library_listview_widget.dart';
@@ -169,6 +171,8 @@ class LibraryBody extends ConsumerWidget {
                   final entriesManga = reverse
                       ? entries.reversed.toList()
                       : entries;
+                  final showForYou =
+                      searchQuery.isEmpty && !ref.watch(isLongPressedStateProvider);
                   return RefreshIndicator(
                     onRefresh: () async {
                       await updateLibrary(
@@ -181,30 +185,38 @@ class LibraryBody extends ConsumerWidget {
                     // `wideList` is the roomier list variant; it renders with
                     // the list widget too, otherwise it silently fell through
                     // to the grid and the user's choice was ignored.
-                    child:
-                        displayType == DisplayType.list ||
-                            displayType == DisplayType.wideList
-                        ? LibraryListViewWidget(
-                            entriesManga: entriesManga,
-                            continueReaderBtn: continueReaderBtn,
-                            downloadedChapter: downloadedChapter,
-                            language: language,
-                            mangaIdsList: mangaIdsList,
-                            localSource: localSource,
-                          )
-                        : LibraryGridViewWidget(
-                            entriesManga: entriesManga,
-                            isCoverOnlyGrid:
-                                !(displayType == DisplayType.compactGrid),
-                            isComfortableGrid:
-                                displayType == DisplayType.comfortableGrid,
-                            continueReaderBtn: continueReaderBtn,
-                            downloadedChapter: downloadedChapter,
-                            language: language,
-                            mangaIdsList: mangaIdsList,
-                            localSource: localSource,
-                            itemType: itemType,
-                          ),
+                    child: Column(
+                      children: [
+                        if (showForYou)
+                          LibraryForYouShelf(itemType: itemType),
+                        Expanded(
+                          child:
+                              displayType == DisplayType.list ||
+                                  displayType == DisplayType.wideList
+                              ? LibraryListViewWidget(
+                                  entriesManga: entriesManga,
+                                  continueReaderBtn: continueReaderBtn,
+                                  downloadedChapter: downloadedChapter,
+                                  language: language,
+                                  mangaIdsList: mangaIdsList,
+                                  localSource: localSource,
+                                )
+                              : LibraryGridViewWidget(
+                                  entriesManga: entriesManga,
+                                  isCoverOnlyGrid:
+                                      !(displayType == DisplayType.compactGrid),
+                                  isComfortableGrid:
+                                      displayType == DisplayType.comfortableGrid,
+                                  continueReaderBtn: continueReaderBtn,
+                                  downloadedChapter: downloadedChapter,
+                                  language: language,
+                                  mangaIdsList: mangaIdsList,
+                                  localSource: localSource,
+                                  itemType: itemType,
+                                ),
+                        ),
+                      ],
+                    ),
                   );
                 },
                 error: (error, _) => ErrorText(error),

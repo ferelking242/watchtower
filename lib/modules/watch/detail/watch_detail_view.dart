@@ -543,17 +543,15 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
     _maybeStartVideo(sorted);
 
     final curIdx  = sorted.indexWhere((c) => c.id == _player.loadedChapterId);
-    _player.onPrevEpisode = (curIdx > 0)
-        ? () => _loadEpisodeInBanner(sorted[curIdx - 1])
-        : null;
     // Only the episodes actually *downloaded* are playable when the user keeps
-    // a partial library (e.g. 5 of Naruto's 250 episodes). "Next" must walk
+    // a partial library (e.g. 5 of Naruto's 250 episodes). Both arrows must walk
     // those, never attempt a chapter whose video is not on disk. The sorted
-    // list is ascending (ep 1 first), so the next playable episode is the first
-    // downloaded index after the cursor; when there is none the button falls
-    // back to the next library entry instead of a dead end.
+    // list is ascending (ep 1 first), so "next" is the first downloaded index
+    // after the cursor; when there is none the button falls back to the next
+    // library entry instead of a dead end.
     final downloaded = ref.watch(downloadedChapterIdsProvider);
     final playableIdx = _playableEpisodeIndices(sorted, downloaded);
+    _player.onPrevEpisode = _prevPlayableEpisode(sorted, curIdx, playableIdx);
     _player.onNextEpisode = _nextPlayableEpisode(sorted, curIdx, playableIdx);
     // Long-press → next library entry. Always available: the whole point is to
     // leave this title, even when it still has episodes left.
@@ -2431,6 +2429,22 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
       if (i > curIdx) return () => _loadEpisodeInBanner(sorted[i]);
     }
     return _openNextLibraryEntry;
+  }
+
+  /// The "previous" action, walking the downloaded episodes backwards.
+  ///
+  /// Mirrors [_nextPlayableEpisode]: a 5-of-250 Naruto library must not step
+  /// from episode 5 back onto episode 4 when only 1 and 5 are on disk.
+  VoidCallback? _prevPlayableEpisode(
+    List<Chapter> sorted,
+    int curIdx,
+    List<int> playableIdx,
+  ) {
+    if (curIdx < 0) return null;
+    for (final i in playableIdx.reversed) {
+      if (i < curIdx) return () => _loadEpisodeInBanner(sorted[i]);
+    }
+    return null;
   }
 
   int _epNum(String? name, int fallback) {

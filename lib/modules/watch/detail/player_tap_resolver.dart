@@ -39,7 +39,22 @@ class PlayerTapResolver {
     this.doubleTapWindow = defaultDoubleTapWindow,
     this.holdDelay = defaultHoldDelay,
     this.tapSlop = defaultTapSlop,
+    this.toLocal,
   });
+
+  /// Converts a raw pointer position (global, screen space) into the player
+  /// surface's own coordinates.
+  ///
+  /// Zones are fractions of the *surface*, so comparing them against a global
+  /// x is wrong the moment the surface does not start at the screen edge — the
+  /// landscape notch inset, a rotated fullscreen route, a letterboxed banner.
+  /// With a 60 px inset a real one-third-width rewind zone ends up claiming
+  /// the first 30 % of the *screen*, so a "far left" double-tap fell into the
+  /// pause band and only the deeply-leftmost sixth of the surface still seeked
+  /// back: the "marche une fois sur six" report.
+  final Offset Function(Offset global)? toLocal;
+
+  Offset _local(Offset global) => toLocal?.call(global) ?? global;
 
   final VoidCallback onTap;
   final void Function(double x) onDoubleTap;
@@ -192,7 +207,7 @@ class PlayerTapResolver {
         lastUp != null &&
         now.difference(lastUp) <= doubleTapWindow;
     final press = _Press(
-      e.position,
+      _local(e.position),
       seq: ++_pressSeq,
       isSecondTap: isSecondTap,
     );
@@ -239,38 +254,39 @@ class PlayerTapResolver {
     final press = _presses[e.pointer];
     if (press == null || press.claimed) return;
     if (e.pointer == _holdPointer) {
-      onHoldMove?.call(e.position.dx - press.pos.dx);
+      onHoldMove?.call(_local(e.position).dx - press.pos.dx);
       return;
     }
 
+    final position = _local(e.position);
     if (e.pointer == _swipePointer) {
-      final delta = e.position - _swipeLast;
-      _swipeLast = e.position;
+      final delta = position - _swipeLast;
+      _swipeLast = position;
       if (delta != Offset.zero) {
-        onSwipeUpdate?.call(e.position, delta, _swipeHorizontal);
+        onSwipeUpdate?.call(position, delta, _swipeHorizontal);
       }
       return;
     }
 
-    if ((e.position - press.pos).distance <= tapSlop) return;
+    if ((position - press.pos).distance <= tapSlop) return;
     press.moved = true;
     _holdTimer?.cancel();
     if (!swipeGesturesEnabled || onSwipeStart == null) return;
 
     // Axis is locked on the first move past the slop: a mostly-vertical drag is
     // brightness/volume for the whole gesture, even if it later drifts sideways.
-    final delta = e.position - press.pos;
+    final delta = position - press.pos;
     final horizontal = delta.dx.abs() > delta.dy.abs();
     if (!onSwipeStart!(press.pos, horizontal)) return;
     _swipePointer = e.pointer;
     _swipeHorizontal = horizontal;
-    _swipeLast = e.position;
+    _swipeLast = position;
     // A finger already resting on the glass when the tap landed can drift past
     // the slop on its own; that drift is not a new intent, so it must not
     // cancel the double-tap window.
     if (_beganAfterArm(press)) _closeWindow();
     if (delta != Offset.zero) {
-      onSwipeUpdate?.call(e.position, delta, horizontal);
+      onSwipeUpdate?.call(position, delta, horizontal);
     }
   }
 

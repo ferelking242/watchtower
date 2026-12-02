@@ -48,6 +48,7 @@ import 'package:watchtower/utils/chapter_link.dart';
 import 'package:watchtower/modules/watch/detail/language_display.dart';
 import 'package:watchtower/modules/watch/detail/player_skip_hud.dart';
 import 'package:watchtower/modules/watch/detail/player_tap_resolver.dart';
+import 'package:watchtower/modules/watch/detail/player_tap_zones.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/utils/log/logger.dart';
@@ -2150,6 +2151,15 @@ class _FullscreenControlsOverlayState
   Offset? _dragStartPos;
   Timer? _hudTimer;
 
+  /// Size of the surface this overlay covers, captured by the [LayoutBuilder]
+  /// in [build]. Every tap zone is a proportion of *this* box, never of the
+  /// screen: the overlay also runs inside the 230 px portrait banner.
+  Size? _surfaceSize;
+
+  /// Anchors [_toSurface]: zones are surface-relative, pointer positions are
+  /// global, so the two only agree when the surface starts at the screen edge.
+  final GlobalKey _surfaceKey = GlobalKey();
+
   // ── Hold-right speed boost + horizontal speed swipe ──────────────────────
   bool _holdSpeedActive = false;
   double _preHoldSpeed = 1.0;
@@ -2204,7 +2214,21 @@ class _FullscreenControlsOverlayState
     onSwipeStart: _onSwipeStart,
     onSwipeUpdate: _onSwipeUpdate,
     onSwipeEnd: _onSwipeEnd,
+    toLocal: _toSurface,
   );
+
+  /// Converts a global pointer position into the player surface's coordinates.
+  ///
+  /// The tap zones are fractions of the surface, so the raw pointer x — which
+  /// is in screen space — only matches them when the surface covers the whole
+  /// screen from x=0. In landscape the notch inset and the rotated fullscreen
+  /// route shift it, which is why "double-tap gauche/droite" only worked on the
+  /// outermost sixth of the surface.
+  Offset _toSurface(Offset global) {
+    final box = _surfaceKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return global;
+    return box.globalToLocal(global);
+  }
 
   // ── Current quality (synced with loadedVideos) ────────────────────────────
   String? _currentQuality;
@@ -2674,14 +2698,20 @@ class _FullscreenControlsOverlayState
   /// pause/resume (when that gesture is enabled) — the same split as portrait.
   void _dispatchDoubleTap(double x) {
     if (_locked) return;
-    final width = MediaQuery.of(context).size.width;
-    if (x < width * 0.3) {
-      _handleDoubleTap(isRight: false);
-    } else if (x > width * 0.7) {
-      _handleDoubleTap(isRight: true);
-    } else if (_doubleTapToPauseEnabled) {
-      widget.player.playOrPause();
-      _resetHideTimer();
+    // The zone is a fraction of the player surface, not of the screen: the
+    // surface is full-bleed in landscape but a 230 px banner in portrait.
+    switch (playerTapZoneAt(x, _surfaceSize?.width ?? 0)) {
+      case PlayerTapZone.rewind:
+        _handleDoubleTap(isRight: false);
+      case PlayerTapZone.forward:
+        _handleDoubleTap(isRight: true);
+      case PlayerTapZone.pause:
+        if (_doubleTapToPauseEnabled) {
+          widget.player.playOrPause();
+          _resetHideTimer();
+        }
+      case null:
+        break;
     }
   }
 
@@ -2699,8 +2729,11 @@ class _FullscreenControlsOverlayState
   // three tap zones portrait already has.
   bool _onHoldStart(double x) {
     if (_locked) return false;
-    final width = MediaQuery.of(context).size.width;
-    if (x <= width * 0.7) return false;
+    // The hold owns exactly the "seek forward" zone; the centre tap keeps its
+    // pause and the left third keeps its rewind.
+    if (playerTapZoneAt(x, _surfaceSize?.width ?? 0) != PlayerTapZone.forward) {
+      return false;
+    }
     _preHoldSpeed = _speed;
     _holdBoostSpeed = 2.0;
     _speed = 2.0;
@@ -2992,7 +3025,19 @@ class _FullscreenControlsOverlayState
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    // Measured on the surface the overlay actually covers, not on the screen:
+    // the tap zones are proportions of the video box (see
+    // [_dispatchDoubleTap]), and in portrait that box is a 230 px banner.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _surfaceSize = constraints.biggest;
+        return _buildSurface(context);
+      },
+    );
+  }
+
+  Widget _buildSurface(BuildContext context) {
+    final size = _surfaceSize ?? MediaQuery.of(context).size;
     // No GestureDetector here any more: the swipes are driven by
     // [_tapResolver], on the same raw pointer stream as the taps. A drag
     // recognizer wins the arena at kTouchSlop (18 px) while the resolver's tap
@@ -3001,27 +3046,9 @@ class _FullscreenControlsOverlayState
     // volume HUD, and drop the tap. That single mismatch is why a double-tap
     // landed "un tap sur six" and why the centre tap never paused.
     return SizedBox.expand(
+      key: _surfaceKey,
       child: Stack(
         children: [
-          // ── Skip HUD double-tap — animé au CENTRE gauche / centre droite,
-          // flèches qui s'accumulent : ‹ → ‹‹ → ‹‹‹ ────────────────────────────
-          if (_showLeftSkipHUD || _showRightSkipHUD)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Align(
-                  alignment: _showRightSkipHUD
-                      ? const Alignment(0.5, 0)
-                      : const Alignment(-0.5, 0),
-                  child: _buildSkipHUD(
-                    isRight: _showRightSkipHUD,
-                    seconds: _skipBurst.total == 0
-                        ? _seekSeconds
-                        : _skipBurst.total,
-                  ),
-                ),
-              ),
-            ),
-
           // ── Audio-only mode overlay ───────────────────────────────────────────
           if (_audioOnly)
             IgnorePointer(
@@ -3158,15 +3185,20 @@ class _FullscreenControlsOverlayState
               )),
             ),
 
-          // Left controls (unlocked): Lock + Mute
+          // Left controls (unlocked): Lock + Mute.
+          //
+          // `_claim` wraps the button cluster, not the full-height `Center`:
+          // a claim box spanning the whole screen height sits right in the
+          // middle band where double-tap-to-seek happens, and in landscape that
+          // is most of the left seek zone.
           if (_showControls && !_locked)
             Positioned(
               left: 20,
               top: 0,
               bottom: 0,
-              child: _claim(
-                Center(
-                  child: Column(
+              child: Center(
+                child: _claim(
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _buildLockButton(),
@@ -3184,9 +3216,9 @@ class _FullscreenControlsOverlayState
               right: 20,
               top: 0,
               bottom: 0,
-              child: _claim(
-                Center(
-                  child: Column(
+              child: Center(
+                child: _claim(
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _buildIconCircle(
@@ -3270,7 +3302,8 @@ class _FullscreenControlsOverlayState
                     ),
                   ],
                 ),
-              )),
+                ),
+              ),
             ),
 
           // Capture d'écran — pill de confirmation en HAUT à GAUCHE
@@ -3499,9 +3532,40 @@ class _FullscreenControlsOverlayState
               ),
             ),
 
-          // ── Tap layer, topmost: see [_buildTapLayer]. Everything above it is
-          // pointer-transparent decoration, so the resolver always gets the
-          // press; the chrome claims the ones that belong to a control.
+          // ── Skip HUD double-tap — centre-gauche / centre-droite.
+          //
+          // A sibling of the auto-hiding controls overlay, never a child: that
+          // overlay is wrapped in `IgnorePointer(ignoring: !_showControls)`, so
+          // a HUD nested inside it is invisible exactly when a double-tap
+          // happens on a resting screen — which read as "l'animation n'est
+          // jamais faite". Portrait has always kept it a sibling.
+          if (_showLeftSkipHUD || _showRightSkipHUD)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Align(
+                  alignment: _showRightSkipHUD
+                      ? const Alignment(0.5, 0)
+                      : const Alignment(-0.5, 0),
+                  child: _buildSkipHUD(
+                    isRight: _showRightSkipHUD,
+                    seconds: _skipBurst.total == 0
+                        ? _seekSeconds
+                        : _skipBurst.total,
+                  ),
+                ),
+              ),
+            ),
+
+          // ── Tap layer, topmost: see [_buildTapLayer].
+          //
+          // Outside the controls overlay on purpose. `_buildControlsOverlay`
+          // sits under `IgnorePointer(ignoring: !_showControls)` and fades to
+          // opacity 0 after 3 s, so a tap layer nested in there stopped
+          // receiving pointers — and the skip HUD stopped being drawn — the
+          // moment the chrome auto-hid, which is precisely when a double-tap
+          // is most likely. Portrait never had the problem because its tap
+          // layer is a sibling of the chrome, not a child of the hiding
+          // wrapper.
           _buildTapLayer(),
         ],
       ),
@@ -3594,9 +3658,18 @@ class _FullscreenControlsOverlayState
 
   /// Wraps interactive chrome so the tap layer above it cannot also seek or
   /// pause the video behind a button.
-  Widget _claim(Widget child) {
+  ///
+  /// [deferToChild] is for containers whose box is much larger than their
+  /// controls — the top and bottom bars, which stretch across the screen with a
+  /// `Spacer` in the middle. With `translucent` the wrapper claims *any* press
+  /// inside its box, so a double-tap in the gap between two buttons was eaten
+  /// by the bar. `deferToChild` claims only presses that actually landed on a
+  /// child control.
+  Widget _claim(Widget child, {bool deferToChild = false}) {
     return Listener(
-      behavior: HitTestBehavior.translucent,
+      behavior: deferToChild
+          ? HitTestBehavior.deferToChild
+          : HitTestBehavior.translucent,
       onPointerDown: (e) => _tapResolver.claimPointer(e.pointer),
       onPointerUp: (e) => _tapResolver.releasePointer(e.pointer),
       onPointerCancel: (e) => _tapResolver.releasePointer(e.pointer),
@@ -3636,7 +3709,7 @@ class _FullscreenControlsOverlayState
       if (realDur.inSeconds <= 0) return;
       // Vitesse adaptative : un swipe pleine largeur couvre ~1/4 de la durée du
       // flux (clip de 20 min → précis, film de 2 h → rapide).
-      final width = MediaQuery.sizeOf(context).width;
+      final width = _surfaceSize?.width ?? MediaQuery.sizeOf(context).width;
       final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
       _horizSeekDelta = ((position.dx - startX) / width * secondsPerScreen)
           .round();
@@ -3647,7 +3720,7 @@ class _FullscreenControlsOverlayState
       );
       return;
     }
-    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, MediaQuery.sizeOf(context));
+    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, _surfaceSize ?? MediaQuery.sizeOf(context));
   }
 
   void _onSwipeEnd(bool horizontal, bool cancelled) {
@@ -3904,9 +3977,14 @@ class _FullscreenControlsOverlayState
           ),
           child: Column(
             children: [
-              _claim(_buildTopBar()),
+              // The bars are only claimed where their own controls sit: a
+              // full-width claim box would cover the whole top and bottom band
+              // of the screen, and in landscape those bands are most of the
+              // surface. `_claim` defers to its child, so a tap in the empty
+              // `Spacer` between two buttons still reaches the tap layer.
+              _claim(_buildTopBar(), deferToChild: true),
               Expanded(child: SizedBox.shrink()),
-              _claim(_buildBottomSection()),
+              _claim(_buildBottomSection(), deferToChild: true),
             ],
           ),
         ),
@@ -4009,7 +4087,8 @@ class _FullscreenControlsOverlayState
           Positioned(
             bottom: 80,
             right: 20,
-            child: _NextEpCard(
+            child: _claim(
+              _NextEpCard(
               countdown: _nextEpCountdown,
               accent: Theme.of(context).primaryColor,
               onNow: () {
@@ -4025,8 +4104,10 @@ class _FullscreenControlsOverlayState
                 });
                 _resetHideTimer();
               },
+              ),
             ),
           ),
+
       ],
     );
   }
@@ -4405,6 +4486,7 @@ class _FullscreenControlsOverlayState
             color: widget.onNextEpisode != null || widget.onNextEntry != null
                 ? Colors.white70
                 : Colors.white24,
+            showHoldProgress: true,
           ),
           const Spacer(),
           // Fit (cycle through modes)
@@ -4859,44 +4941,56 @@ class _NextEpisodeButton extends StatefulWidget {
     this.onHold,
     this.onHoldFired,
     this.color = Colors.white70,
+    this.size = 24,
+    this.showHoldProgress = false,
   });
 
   final VoidCallback? onTap;
   final VoidCallback? onHold;
   final VoidCallback? onHoldFired;
   final Color color;
+  final double size;
+
+  /// Draws the 2 s countdown ring while the button is held, so the user can see
+  /// how far the "skip the whole title" gesture has progressed.
+  final bool showHoldProgress;
 
   @override
   State<_NextEpisodeButton> createState() => _NextEpisodeButtonState();
 }
 
-class _NextEpisodeButtonState extends State<_NextEpisodeButton> {
+class _NextEpisodeButtonState extends State<_NextEpisodeButton>
+    with SingleTickerProviderStateMixin {
   static const _holdDuration = Duration(seconds: 2);
 
-  Timer? _timer;
+  late final AnimationController _hold = AnimationController(
+    vsync: this,
+    duration: _holdDuration,
+  )..addStatusListener((status) {
+    if (status != AnimationStatus.completed) return;
+    _holdFired = true;
+    widget.onHold?.call();
+    widget.onHoldFired?.call();
+  });
+
   bool _holdFired = false;
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _hold.dispose();
     super.dispose();
   }
 
   void _startHold() {
     if (widget.onHold == null) return;
     _holdFired = false;
-    _timer?.cancel();
-    _timer = Timer(_holdDuration, () {
-      if (!mounted) return;
-      _holdFired = true;
-      widget.onHold?.call();
-      widget.onHoldFired?.call();
-    });
+    _hold.forward(from: 0);
   }
 
   void _cancelHold() {
-    _timer?.cancel();
-    _timer = null;
+    _hold.stop();
+    // A hold that never completed must not leave the ring half-drawn.
+    _hold.value = 0;
   }
 
   void _handleTap() {
@@ -4909,12 +5003,33 @@ class _NextEpisodeButtonState extends State<_NextEpisodeButton> {
 
   @override
   Widget build(BuildContext context) {
+    final icon = Icon(Broken.next, color: widget.color, size: widget.size);
     return Listener(
       onPointerDown: (_) => _startHold(),
       onPointerUp: (_) => _cancelHold(),
       onPointerCancel: (_) => _cancelHold(),
       child: IconButton(
-        icon: Icon(Broken.next, color: widget.color, size: 24),
+        icon: widget.showHoldProgress && widget.onHold != null
+            ? AnimatedBuilder(
+                animation: _hold,
+                builder: (_, _) => Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: widget.size + 10,
+                      height: widget.size + 10,
+                      child: CircularProgressIndicator(
+                        value: _hold.value,
+                        strokeWidth: 2,
+                        color: widget.color,
+                        backgroundColor: Colors.transparent,
+                      ),
+                    ),
+                    icon,
+                  ],
+                ),
+              )
+            : icon,
         onPressed: widget.onTap != null || widget.onHold != null
             ? _handleTap
             : null,
@@ -6523,6 +6638,19 @@ class _PortraitPlayerOverlayState
   Offset? _dragStartPos;
   Timer? _hudTimer;
 
+  /// Anchors [_toSurface]: see the fullscreen overlay.
+  final GlobalKey _surfaceKey = GlobalKey();
+
+  /// Converts a global pointer position into this surface's coordinates.
+  ///
+  /// Zones are fractions of the surface; a raw pointer x is in screen space and
+  /// only matches them when the surface happens to start at the screen edge.
+  Offset _toSurface(Offset global) {
+    final box = _surfaceKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return global;
+    return box.globalToLocal(global);
+  }
+
   // ── Double-tap skip ────────────────────────────────────────────────────────
   // Skip HUD — one burst per double-tap sequence, same as the fullscreen
   // overlay: the label shows the running total, the reveal always replays.
@@ -6532,6 +6660,10 @@ class _PortraitPlayerOverlayState
   Timer? _skipHudTimer;
   // Bumped on every double-tap so the HUD replays its animation (see fullscreen).
   int _skipHudToken = 0;
+
+  /// Size of the surface this overlay covers, captured by the [LayoutBuilder]
+  /// in [build]; the tap zones are fractions of it, never of the screen.
+  Size? _surfaceSize;
   // Tap / double-tap / hold resolver shared with the fullscreen overlay (see
   // [PlayerTapResolver] for why a raw Listener replaced the GestureDetector).
   late final PlayerTapResolver _tapResolver = PlayerTapResolver(
@@ -6545,6 +6677,7 @@ class _PortraitPlayerOverlayState
     onSwipeStart: _onSwipeStart,
     onSwipeUpdate: _onSwipeUpdate,
     onSwipeEnd: _onSwipeEnd,
+    toLocal: _toSurface,
   );
 
   // ── Horizontal seek (swipe timeline) ─────────────────────────────────────
@@ -6706,14 +6839,18 @@ class _PortraitPlayerOverlayState
   /// Left 30% seeks back, right 30% seeks forward, the centre toggles
   /// pause/resume (when that gesture is enabled).
   void _dispatchDoubleTap(double x) {
-    final width = MediaQuery.of(context).size.width;
-    if (x < width * 0.3) {
-      _handleDoubleTap(isRight: false);
-    } else if (x > width * 0.7) {
-      _handleDoubleTap(isRight: true);
-    } else if (_doubleTapToPauseEnabled) {
-      widget.player.playOrPause();
-      _resetHideTimer();
+    switch (playerTapZoneAt(x, _surfaceSize?.width ?? 0)) {
+      case PlayerTapZone.rewind:
+        _handleDoubleTap(isRight: false);
+      case PlayerTapZone.forward:
+        _handleDoubleTap(isRight: true);
+      case PlayerTapZone.pause:
+        if (_doubleTapToPauseEnabled) {
+          widget.player.playOrPause();
+          _resetHideTimer();
+        }
+      case null:
+        break;
     }
   }
 
@@ -6745,7 +6882,7 @@ class _PortraitPlayerOverlayState
       final realDur = _realDuration;
       if (realDur.inSeconds <= 0) return;
       // Vitesse adaptative : ~1/4 de la durée par swipe pleine largeur.
-      final width = MediaQuery.sizeOf(context).width;
+      final width = _surfaceSize?.width ?? MediaQuery.sizeOf(context).width;
       final secondsPerScreen = (realDur.inSeconds / 4).clamp(20.0, 900.0);
       _horizSeekDelta = ((position.dx - startX) / width * secondsPerScreen)
           .round();
@@ -6757,7 +6894,7 @@ class _PortraitPlayerOverlayState
       );
       return;
     }
-    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, MediaQuery.sizeOf(context));
+    _handleSwipeDrag(_swipeOrigin.dx, delta.dy, _surfaceSize ?? MediaQuery.sizeOf(context));
   }
 
   void _onSwipeEnd(bool horizontal, bool cancelled) {
@@ -7007,11 +7144,23 @@ class _PortraitPlayerOverlayState
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
+    // Same measurement as the fullscreen overlay: the tap zones are fractions
+    // of the video box, and reading the screen width breaks as soon as that box
+    // is not full-bleed.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _surfaceSize = constraints.biggest;
+        return _buildSurface(context);
+      },
+    );
+  }
+
+  Widget _buildSurface(BuildContext context) {
     final safeTop = MediaQuery.of(context).padding.top;
     // No GestureDetector: swipes come from [_tapResolver] like the taps, so a
     // press cannot be swallowed by a drag recognizer that wins at kTouchSlop.
     return Stack(
+      key: _surfaceKey,
       fit: StackFit.expand,
       children: [
         IgnorePointer(
@@ -7592,6 +7741,19 @@ class _InlineControlsState extends State<_InlineControls> {
                 ),
               );
             },
+          ),
+
+          // ── Next episode / next entry ────────────────────────────────────
+          // Same contract as the fullscreen toolbar: a tap walks the
+          // downloaded episodes, a 2 s hold leaves for the next library entry.
+          _NextEpisodeButton(
+            onTap: widget.onNextEpisode,
+            onHold: widget.onNextEntry,
+            color: widget.onNextEpisode != null || widget.onNextEntry != null
+                ? Colors.white
+                : Colors.white24,
+            size: 20,
+            showHoldProgress: true,
           ),
 
           // ── PiP ─────────────────────────────────────────────────────────
