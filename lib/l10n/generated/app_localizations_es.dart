@@ -190,6 +190,27 @@ class AppLocalizationsEs extends AppLocalizations {
   String get empty_library => 'Biblioteca vacía';
 
   @override
+  String get library_title => 'My list';
+
+  @override
+  String get library_empty_title => 'Your list is empty';
+
+  @override
+  String get library_empty_hint => 'Tap + on a poster to add it.';
+
+  @override
+  String get library_empty_cta => 'Explore';
+
+  @override
+  String get library_search_hint => 'Search my library';
+
+  @override
+  String get library_tab_watch => 'Watch';
+
+  @override
+  String get library_tab_shorts => 'Shorts';
+
+  @override
   String get search => 'Buscar...';
 
   @override

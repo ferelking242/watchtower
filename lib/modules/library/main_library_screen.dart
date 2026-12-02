@@ -1,12 +1,10 @@
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:async';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
-import 'package:watchtower/utils/item_type_icons.dart';
 import 'package:watchtower/eval/model/m_bridge.dart' show botToast;
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/category.dart';
@@ -15,64 +13,33 @@ import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/modules/library/library_screen.dart';
 import 'package:watchtower/modules/library/local_source_reassignment_screen.dart';
 import 'package:watchtower/modules/library/providers/isar_providers.dart';
-import 'package:watchtower/modules/library/providers/library_filter_provider.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
 import 'package:watchtower/modules/library/services/library_maintenance.dart';
 import 'package:watchtower/modules/library/services/maintenance_notification_service.dart';
 import 'package:watchtower/modules/library/widgets/library_dialogs.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
-import 'package:watchtower/modules/more/providers/downloaded_only_state_provider.dart';
-import 'package:watchtower/modules/more/settings/library/providers/library_settings_provider.dart';
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
 import 'package:watchtower/modules/more/categories/providers/isar_providers.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/library_updater.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
-import 'package:watchtower/utils/display_fonts.dart';
 
-// ─── Design tokens (resolved from theme at build time) ─────────────────────
-// cs.outlineVariant and _kTextSecondary replaced with cs.outlineVariant / cs.onSurfaceVariant
-// in each build method to respect the active theme.
-
-// ─── Type order ──────────────────────────────────────────────────────────────
-// Manga first so the coverflow opens as [Manga] [Watch] [Novel] — Watch
-// centered, neighbors peeking at the edges (user request). Music is NOT here:
-// the music library now lives behind Hub → Music.
-const _kTypes = <ItemType>[
-  ItemType.manga,
+// ─── Type tabs ───────────────────────────────────────────────────────────────
+// Two pages of three tabs. `null` is the Shorts placeholder the user asked for
+// until a third real media type exists.
+const _kLibTypes = <ItemType?>[
   ItemType.anime,
+  ItemType.manga,
   ItemType.novel,
+  ItemType.music,
   ItemType.game,
+  null,
 ];
 
-// ─── Type arc geometry ───────────────────────────────────────────────────────
-// Fixed pixel anchors on the leading edge: the left shoulder sits at x == 0 so
-// the cluster hugs the margin instead of floating in a wide slot.
-const _kArcFrontSize = 44.0;
-const _kArcSideSize = 27.0;
-
-/// Visible gap between two neighbouring circles. Tight enough that the three
-/// icons read as one cluster, wide enough that they do not melt together.
-const _kArcGap = 4.0;
-const _kArcStep = _kArcFrontSize / 2 + _kArcGap + _kArcSideSize / 2;
-const _kArcWidth = _kArcStep * 2 + _kArcSideSize;
-const _kArcHeight = 46.0;
-const _kArcFrontCentreX = _kArcSideSize / 2 + _kArcStep;
-
 // ─── App-bar action button size ──────────────────────────────────────────────
-// Same 44 px disc as the front type circle so both ends of the header sit at
-// one level, with a glyph one step larger (23 vs 22): the left cluster leads
-// with a filled circle, so an equal-size ghost disc reads smaller. The gap is
-// wider than the arc's so three separate actions never look like one cluster.
 const _kActionBtnSize = 44.0;
 const _kActionBtnIconSize = 23.0;
-const _kActionBtnGap = 10.0;
-
-/// The arc column is a 46 px circle band plus a 14 px label, so the circle
-/// centres at y = 23 while a bare 44 px disc centres at y = 30. This bottom
-/// padding lifts the action row back onto the circle baseline (30 - b/2 = 23).
-const _kActionRowBaselineLift = 14.0;
 
 // ─── Main screen ──────────────────────────────────────────────────────────────
 class MainLibraryScreen extends ConsumerStatefulWidget {
@@ -83,35 +50,17 @@ class MainLibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<MainLibraryScreen> createState() => _MainLibraryScreenState();
 }
 
-class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
-    with TickerProviderStateMixin {
-  bool _showSearch = false;
-  bool _searchOpening = false;
-  bool _searchClosing = false;
-  bool _searchIconRotated = false;
+class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  int _selectedCatIndex = 0;
+  final PageController _tabPageController = PageController();
+  int _selectedTab = 0;
   Settings? _cachedSettings;
-  List<Manga> _cachedMangaList = [];
-
-  // Continuous position of the type carousel: the selected type sits at
-  // round(_arcOffset) and its two neighbours one step to either side. It is
-  // deliberately not clamped so the wheel/drag can run past the ends and wrap.
-  double _arcOffset = 1.0; // 1 == ItemType.anime (Watch)
-  late final AnimationController _arcAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 280),
-  );
-  VoidCallback? _arcListener;
-  double _arcFrom = 0;
-  double _arcDelta = 0;
 
   @override
   void initState() {
     super.initState();
     if (widget.presetInput != null && widget.presetInput!.isNotEmpty) {
-      _showSearch = true;
       _searchController.text = widget.presetInput!;
     }
     _searchFocus.addListener(() => setState(() {}));
@@ -119,325 +68,329 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
 
   @override
   void dispose() {
-    final listener = _arcListener;
-    if (listener != null) _arcAnim.removeListener(listener);
-    _arcAnim.dispose();
+    _tabPageController.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
   }
 
-  ItemType get _currentType => _kTypes[_typeIndex];
+  ItemType? get _selectedType => _kLibTypes[_selectedTab];
+  ItemType get _currentType => _selectedType ?? ItemType.anime;
 
-  /// Index of the type currently under the front (centre) slot.
-  int get _typeIndex {
-    final n = _kTypes.length;
-    return ((_arcOffset.round() % n) + n) % n;
+  String _tabLabel(dynamic l10n, ItemType? type) => switch (type) {
+    ItemType.anime => l10n.library_tab_watch,
+    ItemType.manga => l10n.manga,
+    ItemType.novel => l10n.novel,
+    ItemType.music => l10n.catalog_tab_music,
+    ItemType.game => l10n.catalog_tab_games,
+    _ => l10n.library_tab_shorts,
+  };
+
+  void _selectTab(int index) {
+    if (_selectedTab == index) return;
+    setState(() => _selectedTab = index);
+    ref.read(mangasListStateProvider.notifier).clear();
+    ref.read(isLongPressedStateProvider.notifier).update(false);
   }
 
-  /// Rotates the carousel so the type [steps] positions away becomes selected.
-  /// Keeps the raw offset continuous so the arc animation runs the short way.
-  void _arcStep(int steps) {
-    final target = _arcOffset.roundToDouble() + steps;
-    _animateArcTo(target);
+  void _enterSelection() {
+    ref.read(isLongPressedStateProvider.notifier).update(true);
   }
 
-  void _animateArcTo(double target) {
-    final previous = _arcListener;
-    if (previous != null) _arcAnim.removeListener(previous);
-    _arcAnim.stop();
-    _arcFrom = _arcOffset;
-    _arcDelta = target - _arcFrom;
-    void listener() {
-      if (!mounted) return;
-      setState(() => _arcOffset = _arcFrom + _arcDelta * _arcAnim.value);
+  /// One watch per type drives both the tab counts and the entries handed to
+  /// the long-press category box.
+  Map<ItemType, List<Manga>> _tabEntries() {
+    final result = <ItemType, List<Manga>>{};
+    for (final type in _kLibTypes.whereType<ItemType>()) {
+      result[type] =
+          ref
+              .watch(
+                getAllMangaStreamProvider(categoryId: null, itemType: type),
+              )
+              .asData
+              ?.value ??
+          const <Manga>[];
     }
-
-    _arcListener = listener;
-    _arcAnim.addListener(listener);
-    _arcAnim.forward(from: 0).whenComplete(() {
-      if (_arcListener != null) _arcAnim.removeListener(_arcListener!);
-      _arcListener = null;
-      if (!mounted) return;
-      setState(() {
-        _arcOffset = target;
-        _selectedCatIndex = 0;
-      });
-    });
+    return result;
   }
 
-  Future<void> _toggleSearch() async {
-    if (_showSearch) {
-      if (_searchClosing) return;
-      // Mirror the opening sequence on close: the field has to stay mounted
-      // while the container animates back to zero width, otherwise swapping the
-      // child out for an empty box made the collapse invisible.
-      setState(() => _searchClosing = true);
-      await Future<void>.delayed(const Duration(milliseconds: 260));
-      if (!mounted) return;
-      setState(() {
-        _searchClosing = false;
-        _showSearch = false;
-        _searchController.clear();
-        _searchFocus.unfocus();
-        _searchIconRotated = false;
-      });
-      return;
-    }
-    if (_searchOpening) return;
-
-    // Let the search control complete its spin before it expands over the
-    // carousel from right to left.
-    setState(() {
-      _searchOpening = true;
-      _searchIconRotated = true;
-    });
-    await Future<void>.delayed(const Duration(milliseconds: 240));
-    if (!mounted) return;
-    setState(() {
-      _searchOpening = false;
-      _showSearch = true;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchFocus.requestFocus();
-    });
-  }
-
-  // ── Arc type selector ──────────────────────────────────────────────────────
-  //
-  // Three types are drawn on a shallow half-circle: the selected one sits at
-  // the front (top of the arc, largest, opaque), its two neighbours ride the
-  // ends of the arc, slightly smaller and dimmed so they read as "behind".
-  // Dragging or scrolling spins the arc; the middle icon always ends up in
-  // front. The wheel of types wraps, so the carousel never dead-ends.
-  //
-  // Geometry is fixed in pixels and anchored on the leading edge: the left
-  // shoulder of the arc sits at x == 0, so the group hugs the left margin
-  // instead of floating in the middle of a wide slot, and the three circles
-  // are one short step apart so they read as a single cluster.
-  Widget _buildArcTypeSelector(ColorScheme cs, bool isDark) {
-    final n = _kTypes.length;
-    final l10n = l10nLocalizations(context)!;
-
-    String nameOf(ItemType type) => switch (type) {
-      ItemType.anime => l10n.watch,
-      ItemType.manga => l10n.manga,
-      ItemType.novel => l10n.novel,
-      ItemType.game => l10n.catalog_tab_games,
-      ItemType.music => l10n.catalog_tab_music,
-      ItemType.plugin => l10n.browse_plugins,
-    };
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: _kArcWidth,
-          height: _kArcHeight,
-          child: Listener(
-            onPointerSignal: (event) {
-              if (event is! PointerScrollEvent) return;
-              final delta = event.scrollDelta.dy != 0
-                  ? event.scrollDelta.dy
-                  : event.scrollDelta.dx;
-              if (delta == 0) return;
-              _arcStep(delta > 0 ? 1 : -1);
-            },
-            // No horizontal drag here on purpose: a drag on the arc competed
-            // with the per-cover swipe actions in the grid below (the arc's
-            // gesture arena won on short horizontal flicks), so the swipe
-            // silently spun the type selector instead of running the user's
-            // action. Tapping a shoulder still steps the arc, and the pointer
-            // signal above keeps desktop wheel/scroll stepping.
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  const frontY = _kArcHeight / 2;
-                  const sideY = _kArcHeight / 2 + 7;
-                  const cx = _kArcFrontCentreX;
-
-                  // Render the three slots around the nearest integer
-                  // position. A slot's distance `d` is continuous, so the two
-                  // end slots are only ever swapped while they sit at
-                  // |d| ~ 1.5 and are fully faded out — the hand-off is
-                  // invisible.
-                  final centre = _arcOffset.round();
-                  final painted = <Widget>[];
-                  for (
-                    var slotIndex = centre - 1;
-                    slotIndex <= centre + 1;
-                    slotIndex++
-                  ) {
-                    final d = slotIndex - _arcOffset;
-                    final ad = d.abs();
-                    if (ad >= 1.5) continue;
-                    final type = _kTypes[((slotIndex % n) + n) % n];
-                    // Full opacity at the front, ~0.55 on the shoulders, gone
-                    // at 1.5.
-                    final opacity = ad <= 1.0
-                        ? 1.0 - 0.45 * ad
-                        : 0.55 * (1.5 - ad) / 0.5;
-                    final size =
-                        _kArcFrontSize +
-                        (_kArcSideSize - _kArcFrontSize) * ad.clamp(0.0, 1.0);
-                    final isFront = ad < 0.5;
-                    final x = cx + d.clamp(-1.5, 1.5) * _kArcStep;
-                    final y =
-                        sideY + (frontY - sideY) * (1.0 - ad.clamp(0.0, 1.0));
-
-                    painted.add(
-                      Positioned(
-                        left: x - size / 2,
-                        top: y - size / 2,
-                        width: size,
-                        height: size,
-                        child: GestureDetector(
-                          onTap: () {
-                            final diff = slotIndex - _arcOffset.round();
-                            if (diff != 0) _arcStep(diff);
-                          },
-                          child: Opacity(
-                            opacity: opacity.clamp(0.0, 1.0),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: isFront
-                                    ? LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          cs.primary,
-                                          cs.primary.withValues(alpha: 0.75),
-                                        ],
-                                      )
-                                    : null,
-                                color: isFront
-                                    ? null
-                                    : cs.onSurface.withValues(alpha: 0.05),
-                                border: Border.all(
-                                  color: isFront
-                                      ? cs.primary.withValues(alpha: 0.85)
-                                      : (isDark
-                                            ? cs.onSurface.withValues(
-                                                alpha: 0.22,
-                                              )
-                                            : cs.outline.withValues(
-                                                alpha: 0.35,
-                                              )),
-                                  width: isFront ? 1.5 : 1.0,
-                                ),
-                                boxShadow: isFront
-                                    ? [
-                                        BoxShadow(
-                                          color: cs.primary.withValues(
-                                            alpha: 0.35,
-                                          ),
-                                          blurRadius: 14,
-                                          spreadRadius: -2,
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Icon(
-                                itemTypeIcon(type),
-                                color: isFront
-                                    ? cs.onSurface
-                                    : (isDark
-                                          ? cs.onSurface.withValues(alpha: 0.60)
-                                          : cs.onSurface.withValues(
-                                              alpha: 0.55,
-                                            )),
-                                size: isFront ? 22 : 16,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  return Stack(clipBehavior: Clip.none, children: painted);
-                },
+  Widget _buildHeader(dynamic l10n, ColorScheme cs, List<Manga> mangaList) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l10n.library_title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 34,
+                height: 1.1,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.85,
+                color: cs.onSurface,
               ),
             ),
           ),
-        ),
-        // The type name hangs under the front circle rather than inside it:
-        // the icons stay pure glyphs and the label keeps a readable size.
-        SizedBox(
-          height: 14,
-          width: _kArcWidth,
-          child: Center(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              child: Text(
-                nameOf(_kTypes[((_arcOffset.round() % n) + n) % n]),
-                key: ValueKey(_arcOffset.round()),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: kMangaDisplayFont,
-                  fontSize: 11,
-                  height: 1.0,
-                  letterSpacing: 0.4,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface.withValues(alpha: 0.70),
-                ),
-              ),
-            ),
+          const SizedBox(width: 12),
+          _buildThreeDotsBtn(
+            context,
+            l10n,
+            mangaList,
+            size: 40,
+            iconSize: 22,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  // ── Ghost circular icon button ─────────────────────────────────────────────
-  Widget _iconBtn({
-    required IconData icon,
-    required VoidCallback onTap,
-    bool active = false,
-    String? tooltip,
-    double rotationTurns = 0,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Tooltip(
-      message: tooltip ?? '',
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: _kActionBtnSize,
-          height: _kActionBtnSize,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: active
-                ? cs.primary.withValues(alpha: 0.90)
-                : (isDark
-                      ? cs.onSurface.withValues(alpha: 0.08)
-                      : cs.onSurface.withValues(alpha: 0.06)),
-          ),
-          child: AnimatedRotation(
-            turns: rotationTurns,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeInOutCubic,
-            child: Icon(
-              icon,
-              color: active
-                  ? cs.onSurface
-                  : (isDark
-                        ? cs.onSurface.withValues(alpha: 0.60)
-                        : cs.onSurface.withValues(alpha: 0.55)),
-              size: _kActionBtnIconSize,
-            ),
-          ),
+  Widget _buildTabs(
+    dynamic l10n,
+    ColorScheme cs,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    return SizedBox(
+      height: 46,
+      child: PageView(
+        controller: _tabPageController,
+        physics: const PageScrollPhysics(),
+        children: [
+          _buildTabRow(0, 3, l10n, cs, entries),
+          _buildTabRow(3, 6, l10n, cs, entries),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabRow(
+    int start,
+    int end,
+    dynamic l10n,
+    ColorScheme cs,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: const Color(0xFF787880).withValues(alpha: 0.24),
+          borderRadius: BorderRadius.circular(22),
+        ),
+        child: Row(
+          children: [
+            for (var i = start; i < end; i++)
+              Expanded(
+                child: _buildTabButton(i, l10n, cs, entries),
+              ),
+          ],
         ),
       ),
     );
   }
 
+  Widget _buildTabButton(
+    int index,
+    dynamic l10n,
+    ColorScheme cs,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    final type = _kLibTypes[index];
+    final active = _selectedTab == index;
+    final count = type == null ? null : (entries[type]?.length ?? 0);
+
+    final button = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      height: 40,
+      decoration: BoxDecoration(
+        color: active ? cs.primary : Colors.transparent,
+        borderRadius: BorderRadius.circular(19),
+      ),
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                _tabLabel(l10n, type),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.1,
+                  color: active
+                      ? cs.onPrimary
+                      : cs.onSurface.withValues(alpha: 0.92),
+                ),
+              ),
+            ),
+            if (count != null) ...[
+              const SizedBox(width: 6),
+              Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: active
+                      ? cs.onPrimary.withValues(alpha: 0.55)
+                      : cs.onSurface.withValues(alpha: 0.55),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final settings = _cachedSettings;
+    if (type == null || settings == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _selectTab(index),
+        child: button,
+      );
+    }
+
+    return AdaptiveOverlayMenuButton(
+      openMenuOnLongPress: true,
+      onTap: () => _selectTab(index),
+      menuWidth: 268,
+      trigger: button,
+      contentBuilder: (close) => LibraryFilterSortMenu(
+        itemType: type,
+        settings: settings,
+        entries: entries[type] ?? const <Manga>[],
+        close: close,
+        onSelect: _enterSelection,
+        initialLevel: LibraryMenuLevel.categories,
+        onManageCategories: () => _showManageCategories(context, type),
+      ),
+    );
+  }
+
+  Widget _buildTools(
+    dynamic l10n,
+    ColorScheme cs,
+    bool isDark,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    final focused = _searchFocus.hasFocus;
+    final settings = _cachedSettings;
+    final type = _selectedType;
+    final entriesForType = type == null
+        ? const <Manga>[]
+        : (entries[type] ?? const <Manga>[]);
+
+    final sortTrigger = Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
+      ),
+      child: Icon(
+        Broken.sort,
+        size: 22,
+        color: cs.onSurface.withValues(alpha: 0.62),
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              decoration: BoxDecoration(
+                color: cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06),
+                borderRadius: BorderRadius.circular(23),
+                border: Border.all(
+                  width: 1.4,
+                  color: focused
+                      ? cs.primary.withValues(alpha: 0.55)
+                      : Colors.transparent,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Broken.search_normal_1,
+                    size: 19,
+                    color: cs.onSurface.withValues(alpha: 0.52),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      focusNode: _searchFocus,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (_) => setState(() {}),
+                      style: TextStyle(fontSize: 16, color: cs.onSurface),
+                      cursorColor: cs.primary,
+                      decoration: InputDecoration(
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                        hintText: l10n.library_search_hint,
+                        hintStyle: TextStyle(
+                          fontSize: 16,
+                          color: cs.onSurface.withValues(alpha: 0.45),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_searchController.text.isNotEmpty)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        _searchController.clear();
+                        setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Icon(
+                          Broken.close_circle,
+                          size: 19,
+                          color: cs.onSurface.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          if (type == null || settings == null)
+            sortTrigger
+          else
+            SizedBox(
+              width: 46,
+              height: 46,
+              child: AdaptiveOverlayMenuButton(
+                menuWidth: 280,
+                trigger: sortTrigger,
+                contentBuilder: (close) => LibraryFilterSortMenu(
+                  itemType: type,
+                  settings: settings,
+                  entries: entriesForType,
+                  close: close,
+                  onSelect: _enterSelection,
+                  initialLevel: LibraryMenuLevel.sort,
+                  onManageCategories: () => _showManageCategories(context, type),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
   // ── Open random manga ──────────────────────────────────────────────────────
   void _openRandom(List<Manga> mangaList) {
     if (mangaList.isEmpty) return;
@@ -454,20 +407,6 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
     );
   }
 
-  // ── Shared filter overlay content ─────────────────────────────────────────
-  Widget _buildFilterOverlayContent(VoidCallback close) {
-    if (_cachedSettings == null) return const SizedBox.shrink();
-    return LibraryFilterSortMenu(
-      itemType: _currentType,
-      settings: _cachedSettings!,
-      entries: _cachedMangaList,
-      close: close,
-      onSelect: () {
-        ref.read(isLongPressedStateProvider.notifier).update(true);
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = l10nLocalizations(context)!;
@@ -475,119 +414,28 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final settingsAsync = ref.watch(getSettingsStreamProvider);
-    final mangaAsync = ref.watch(
-      getAllMangaStreamProvider(categoryId: null, itemType: _currentType),
-    );
-    final catsAsync = ref.watch(
-      getMangaCategorieStreamProvider(itemType: _currentType),
-    );
-
     final settingsList = settingsAsync.asData?.value ?? <Settings>[];
     final settings = settingsList.isNotEmpty ? settingsList.first : null;
     if (settings != null) _cachedSettings = settings;
 
-    final mangaList = mangaAsync.asData?.value ?? <Manga>[];
-    _cachedMangaList = mangaList;
+    final entries = _tabEntries();
+    final mangaList = entries[_currentType] ?? const <Manga>[];
+
     final isSelecting =
         ref.watch(isLongPressedStateProvider) ||
         ref.watch(mangasListStateProvider).isNotEmpty;
-
-    final cats = catsAsync.maybeWhen(
-      data: (c) => c,
-      orElse: () => <Category>[],
-    );
-    // Category tabs and per-category item counts are user-toggled from the
-    // Display menu; the tabs are on by default.
-    final showCategoryTabs =
-        settings == null ||
-        ref.watch(
-          libraryShowCategoryTabsStateProvider(
-            itemType: _currentType,
-            settings: settings,
-          ),
-        );
-    // Counts default to on: before the settings row loads there is no
-    // `Settings` object to read the toggle from, and hiding the numbers for a
-    // frame made the bar visibly jump.
-    final showItemCounts =
-        settings == null ||
-        ref.watch(
-          libraryShowNumbersOfItemsStateProvider(
-            itemType: _currentType,
-            settings: settings,
-          ),
-        );
-    // Highlight the filter icon whenever a filter actually narrows the list.
-    final filtersActive =
-        settings != null &&
-        libraryFiltersActive(
-          ref,
-          itemType: _currentType,
-          settings: settings,
-          entries: mangaList,
-        );
-    final filterButton = AdaptiveOverlayMenuButton(
-      menuWidth: 280,
-      trigger: ValueListenableBuilder<Set<String>>(
-        valueListenable: selectedLibrarySourcesFilter(_currentType),
-        builder: (context, selectedSources, _) =>
-            ValueListenableBuilder<Set<int>>(
-              valueListenable: selectedLibraryCategoriesFilter(_currentType),
-              builder: (context, selectedCategories, _) {
-                // `libraryFiltersActive` reads the source/category/rating
-                // selections imperatively, so the two builders above are what
-                // make the icon repaint when they change.
-                final active = filtersActive;
-                return Tooltip(
-                  message: l10n.filter,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: _kActionBtnSize,
-                    height: _kActionBtnSize,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: active
-                          ? cs.primary
-                          : (isDark
-                                ? cs.onSurface.withValues(alpha: 0.08)
-                                : cs.onSurface.withValues(alpha: 0.06)),
-                    ),
-                    child: Icon(
-                      Broken.filter,
-                      // Filled accent disc + contrasting glyph: an active
-                      // filter has to be obvious at a glance.
-                      color: active
-                          ? cs.onPrimary
-                          : (isDark
-                                ? cs.onSurface.withValues(alpha: 0.60)
-                                : cs.onSurface.withValues(alpha: 0.55)),
-                      size: _kActionBtnIconSize,
-                    ),
-                  ),
-                );
-              },
-            ),
-      ),
-      contentBuilder: _buildFilterOverlayContent,
-    );
-
-    final int? selectedCatId = _selectedCatIndex == 0
-        ? null
-        : (cats.length >= _selectedCatIndex
-              ? cats[_selectedCatIndex - 1].id
-              : null);
-    final int extCatId = selectedCatId ?? -1;
+    final type = _selectedType;
 
     return SafeArea(
       bottom: false,
       child: PopScope(
-        // Back first undoes search, then cancels a bulk selection, before it
-        // leaves the library.
-        canPop: !_showSearch && !isSelecting,
+        canPop: !isSelecting && _searchController.text.isEmpty,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
-          if (_showSearch) {
-            unawaited(_toggleSearch());
+          if (_searchController.text.isNotEmpty) {
+            _searchController.clear();
+            _searchFocus.unfocus();
+            setState(() {});
             return;
           }
           if (isSelecting) {
@@ -598,512 +446,23 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Row 1: arc type selector + action icons ────────────────
-            Padding(
-              // No leading gutter: the arc's left shoulder is a circle whose
-              // optical margin already reads as ~4 px, so any extra padding
-              // pushed the group away from the edge.
-              padding: const EdgeInsets.fromLTRB(0, 6, 12, 0),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final rowWidth = constraints.maxWidth;
-                  return SizedBox(
-                    width: rowWidth,
-                    height: 60,
-                    child: Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: [
-                        Positioned.fill(
-                          child: AnimatedOpacity(
-                            opacity: (_showSearch && !_searchClosing) ? 0 : 1,
-                            duration: const Duration(milliseconds: 200),
-                            child: IgnorePointer(
-                              ignoring: _showSearch && !_searchClosing,
-                              child: Row(
-                                children: [
-                                  _buildArcTypeSelector(cs, isDark),
-                                  const Spacer(),
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      bottom: _kActionRowBaselineLift,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        _iconBtn(
-                                          icon: Broken.search_normal_1,
-                                          onTap: () =>
-                                              unawaited(_toggleSearch()),
-                                          active: _showSearch,
-                                          tooltip: l10n.search,
-                                          rotationTurns: _searchIconRotated
-                                              ? 1
-                                              : 0,
-                                        ),
-                                        const SizedBox(width: _kActionBtnGap),
-                                        filterButton,
-                                        const SizedBox(width: _kActionBtnGap),
-                                        _buildThreeDotsBtn(
-                                          context,
-                                          l10n,
-                                          mangaList,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          right: 0,
-                          top: 7,
-                          child: ClipRect(
-                            child: AnimatedContainer(
-                              width: (_showSearch && !_searchClosing)
-                                  ? rowWidth
-                                  : 0,
-                              height: 46,
-                              duration: const Duration(milliseconds: 260),
-                              curve: Curves.easeInOutCubic,
-                              child: (_showSearch || _searchClosing)
-                                  ? SizedBox(
-                                      width: rowWidth,
-                                      height: 46,
-                                      child: _buildSearchBar(cs, isDark),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-              child: Container(
-                height: 1,
-                color: cs.outlineVariant.withValues(alpha: 0.42),
-              ),
-            ),
-
-            // ── Category bar ──────────────────────────────────────────────
-            if (showCategoryTabs)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-                child: _buildCategoryBar(
-                  context,
-                  cats,
-                  cs,
-                  isDark,
-                  mangaList,
-                  showItemCounts,
-                ),
-              ),
-
-            const SizedBox(height: 8),
-
-            // ── Library content ──────────────────────────────────────────
+            _buildHeader(l10n, cs, mangaList),
+            _buildTabs(l10n, cs, entries),
+            const SizedBox(height: 12),
+            _buildTools(l10n, cs, isDark, entries),
             Expanded(
-              // No horizontal-drag wrapper here: it stole the gesture from the
-              // per-cover swipe actions, so swiping a cover spun the type arc
-              // instead of running the configured action. The arc has its own
-              // drag handler.
-              child: LibraryScreen(
-                key: ValueKey('lib_${_typeIndex}_$extCatId'),
-                itemType: _currentType,
-                presetInput: null,
-                hideOwnAppBar: true,
-                // Keep the embedded library controller in sync when search
-                // closes, so the old query cannot stay applied.
-                externalSearchQuery: _showSearch ? _searchController.text : '',
-                externalCategoryId: extCatId,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ── Animated search bar with filter overlay ────────────────────────────────
-  Widget _buildSearchBar(ColorScheme cs, bool isDark) {
-    final l10n = l10nLocalizations(context)!;
-    final focused = _searchFocus.hasFocus;
-    final hasText = _searchController.text.isNotEmpty;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      height: 46,
-      decoration: BoxDecoration(
-        color: focused
-            ? (isDark ? cs.surfaceContainerHighest : cs.surface)
-            : (isDark ? cs.surfaceContainerHigh : cs.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: focused
-              ? cs.primary.withValues(alpha: 0.50)
-              : (isDark
-                    ? cs.onSurface.withValues(alpha: 0.06)
-                    : cs.outline.withValues(alpha: 0.12)),
-          width: focused ? 1.4 : 1.0,
-        ),
-        boxShadow: focused
-            ? [
-                BoxShadow(
-                  color: cs.primary.withValues(alpha: 0.14),
-                  blurRadius: 12,
-                  spreadRadius: -3,
-                ),
-              ]
-            : null,
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 14),
-
-          // Search icon
-          Icon(
-            Broken.search_normal_1,
-            color: focused ? cs.primary : cs.onSurface.withValues(alpha: 0.40),
-            size: 18,
-          ),
-          const SizedBox(width: 10),
-
-          // Text field
-          Expanded(
-            child: TextField(
-              controller: _searchController,
-              focusNode: _searchFocus,
-              autofocus: false,
-              style: TextStyle(
-                color: cs.onSurface,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w400,
-              ),
-              decoration: InputDecoration(
-                hintText: l10nLocalizations(context)!.search,
-                hintStyle: TextStyle(
-                  color: cs.onSurface.withValues(alpha: 0.35),
-                  fontSize: 14.5,
-                ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 10),
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-
-          // Clear button
-          AnimatedOpacity(
-            duration: const Duration(milliseconds: 120),
-            opacity: hasText ? 1.0 : 0.0,
-            child: GestureDetector(
-              onTap: () {
-                _searchController.clear();
-                setState(() {});
-              },
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Icon(
-                  Broken.close_circle,
-                  color: cs.onSurface.withValues(alpha: 0.38),
-                  size: 18,
-                ),
-              ),
-            ),
-          ),
-
-          // Multi-level filter overlay from the Sep 17 Library UI.
-          AdaptiveOverlayMenuButton(
-            menuWidth: 250,
-            trigger: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Icon(
-                Broken.filter,
-                size: 18,
-                color: focused
-                    ? cs.primary.withValues(alpha: 0.70)
-                    : cs.onSurface.withValues(alpha: 0.38),
-              ),
-            ),
-            contentBuilder: _buildFilterOverlayContent,
-          ),
-
-          IconButton(
-            tooltip: l10n.settings_close_search,
-            visualDensity: VisualDensity.compact,
-            onPressed: () => unawaited(_toggleSearch()),
-            icon: Icon(
-              Broken.close_circle,
-              color: cs.onSurface.withValues(alpha: 0.48),
-              size: 18,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ── Unified category bar (no double-band) ──────────────────────────────────
-  Widget _buildCategoryBar(
-    BuildContext context,
-    List<Category> cats,
-    ColorScheme cs,
-    bool isDark,
-    List<Manga> mangaList,
-    bool showItemCounts,
-  ) {
-    final l10n = l10nLocalizations(context)!;
-    final settings = _cachedSettings;
-
-    return ValueListenableBuilder<Set<String>>(
-      valueListenable: selectedLibrarySourcesFilter(_currentType),
-      builder: (context, selectedSources, _) =>
-          ValueListenableBuilder<Set<int>>(
-            valueListenable: selectedLibraryCategoriesFilter(_currentType),
-            builder: (context, selectedCategories, _) {
-              // Numbers follow every filter *except* the category one: each
-              // pill reports its own bucket, so scoping the count to the
-              // selected category made all the other pills read 0.
-              final filtered = _filteredForCounts(
-                settings,
-                mangaList,
-                selectedSources: selectedSources,
-              );
-
-              int? countFor(int? catId) {
-                if (!showItemCounts) return null;
-                if (catId == null) return filtered.length;
-                return filtered
-                    .where((m) => m.categories?.contains(catId) ?? false)
-                    .length;
-              }
-
-              return Row(
-                children: [
-                  Tooltip(
-                    message: l10n.manage_categories,
-                    child: Material(
-                      color: Colors.transparent,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => _showManageCategories(context, cats),
-                        child: Container(
-                          height: 36,
-                          width: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: isDark
-                                  ? cs.onSurface.withValues(alpha: 0.28)
-                                  : cs.outline.withValues(alpha: 0.42),
-                              width: 1,
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.grid_view_rounded,
-                            size: 17,
-                            color: cs.onSurface.withValues(alpha: 0.62),
-                          ),
-                        ),
-                      ),
+              child: type == null
+                  ? const _ShortsPlaceholder()
+                  : LibraryScreen(
+                      key: ValueKey('lib_${type.name}'),
+                      itemType: type,
+                      presetInput: null,
+                      hideOwnAppBar: true,
+                      externalSearchQuery: _searchController.text,
+                      externalCategoryId: -1,
+                      reotakuLayout: true,
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerHighest.withValues(
-                          alpha: isDark ? 0.24 : 0.45,
-                        ),
-                        borderRadius: BorderRadius.circular(22),
-                        border: Border.all(
-                          color: isDark
-                              ? cs.onSurface.withValues(alpha: 0.26)
-                              : cs.outline.withValues(alpha: 0.40),
-                          width: 1,
-                        ),
-                      ),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _pill(
-                              label: l10n.media_all,
-                              count: countFor(null),
-                              selected: _selectedCatIndex == 0,
-                              onTap: () =>
-                                  setState(() => _selectedCatIndex = 0),
-                              cs: cs,
-                              isDark: isDark,
-                            ),
-                            for (int i = 0; i < cats.length; i++)
-                              _pill(
-                                label: cats[i].name ?? '',
-                                count: countFor(cats[i].id),
-                                selected: _selectedCatIndex == i + 1,
-                                onTap: () =>
-                                    setState(() => _selectedCatIndex = i + 1),
-                                cs: cs,
-                                isDark: isDark,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-    );
-  }
-
-  /// Entries that the grid would display for the current filters, used by the
-  /// category pills so their numbers match the visible content.
-  List<Manga> _filteredForCounts(
-    Settings? settings,
-    List<Manga> mangaList, {
-    required Set<String> selectedSources,
-  }) {
-    if (settings == null) return mangaList;
-    final itemType = _currentType;
-    final downloadedOnly = ref.watch(downloadedOnlyStateProvider);
-    final base = ref.watch(
-      filteredLibraryMangaProvider(
-        data: mangaList,
-        downloadFilterType: ref.watch(
-          mangaFilterDownloadedStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        unreadFilterType: ref.watch(
-          mangaFilterUnreadStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        startedFilterType: ref.watch(
-          mangaFilterStartedStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        bookmarkedFilterType: ref.watch(
-          mangaFilterBookmarkedStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        completedFilterType: ref.watch(
-          mangaFilterCompletedStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        trackingFilterType: ref.watch(
-          mangaFilterTrackingStateProvider(
-            itemType: itemType,
-            mangaList: mangaList,
-            settings: settings,
-          ),
-        ),
-        sortType:
-            ref
-                .watch(
-                  sortLibraryMangaStateProvider(
-                    itemType: itemType,
-                    settings: settings,
-                  ),
-                )
-                .index ??
-            0,
-        downloadedOnly: downloadedOnly,
-        searchQuery: _showSearch ? _searchController.text : '',
-        ignoreFiltersOnSearch: false,
-      ),
-    );
-    final scoped = applyLibrarySourceAndCategoryFilters(
-      itemType,
-      base,
-      selectedSources: selectedSources,
-      selectedCategories: const <int>{},
-    );
-    return applyLibraryContentRatingFilter(
-      scoped,
-      ref.watch(libraryContentRatingFilterProvider),
-    );
-  }
-
-  Widget _pill({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-    required ColorScheme cs,
-    required bool isDark,
-    int? count,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 170),
-        margin: const EdgeInsets.only(right: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: isDark ? 0.20 : 0.12)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                color: selected
-                    ? cs.primary
-                    : cs.onSurfaceVariant.withValues(alpha: 0.65),
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                fontSize: 13,
-              ),
             ),
-            if (count != null) ...[
-              const SizedBox(width: 5),
-              // "Tous (751)" reads at a glance and needs no extra chrome, so
-              // the count is part of the label instead of a separate chip that
-              // crowded the pill on narrow screens.
-              Text(
-                '($count)',
-                style: TextStyle(
-                  color: selected
-                      ? cs.primary.withValues(alpha: 0.85)
-                      : cs.onSurfaceVariant.withValues(alpha: 0.55),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 11.5,
-                ),
-              ),
-            ],
           ],
         ),
       ),
@@ -1114,13 +473,15 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
   Widget _buildThreeDotsBtn(
     BuildContext context,
     dynamic l10n,
-    List<Manga> mangaList,
-  ) {
+    List<Manga> mangaList, {
+    double size = _kActionBtnSize,
+    double iconSize = _kActionBtnIconSize,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
     return SizedBox(
-      width: _kActionBtnSize,
-      height: _kActionBtnSize,
+      width: size,
+      height: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -1132,136 +493,152 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
           child: AdaptiveOverlayMenuButton(
             menuWidth: 288,
             trigger: Icon(
-              Broken.more_2,
+              Broken.more,
               color: isDark
                   ? cs.onSurface.withValues(alpha: 0.60)
                   : cs.onSurface.withValues(alpha: 0.55),
-              size: _kActionBtnIconSize,
+              size: iconSize,
             ),
-            contentBuilder: (close) => _LibraryOverflowPanel(
-              l10n: l10n,
-              showTorrent: _currentType == ItemType.anime,
-              onUpdateLibrary: () => updateLibrary(
-                ref: ref,
-                context: context,
-                mangaList: mangaList,
-                itemType: _currentType,
-              ),
-              onRandom: () => _openRandom(mangaList),
-              onImport: () => showImportLocalDialog(context, _currentType),
-              onTorrent: () => addTorrent(context),
-              onSettings: () => context.push('/librarySettings'),
-              activityItems: [
-                _LibraryMenuItem(
-                  icon: Broken.clock,
-                  label: l10n.history,
-                  onTap: () => context.push('/history'),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.notification,
-                  label: l10n.updates,
-                  onTap: () => context.push('/updates'),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.calendar,
-                  label: l10n.schedule,
-                  onTap: () => context.push('/schedule'),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.document_download,
-                  label: l10n.downloads,
-                  onTap: () => context.push('/downloads'),
-                ),
-              ],
-              maintenanceItems: [
-                _LibraryMenuItem(
-                  icon: Broken.refresh_left_square,
-                  label: l10n.settings_reindex_downloads,
-                  subtitle: l10n.settings_reindex_downloads_desc,
-                  onTap: () => _runMaintenance(
-                    context,
-                    notifTitle: l10n.settings_reindex_downloads,
-                    busyMessage: l10n.settings_reindexing,
-                    run: (onProgress) => reindexDownloads(
-                      onProgress: onProgress,
-                      itemType: _currentType,
+            contentBuilder: (close) {
+              if (_selectedType == null) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AdaptiveOverlayItem(
+                      icon: Broken.clock,
+                      label: l10n.media_soon,
+                      onTap: close,
                     ),
-                    message: (result) => reindexToastMessage(l10n, result),
-                  ),
+                  ],
+                );
+              }
+              return _LibraryOverflowPanel(
+                l10n: l10n,
+                showTorrent: _currentType == ItemType.anime,
+                onUpdateLibrary: () => updateLibrary(
+                  ref: ref,
+                  context: context,
+                  mangaList: mangaList,
+                  itemType: _currentType,
                 ),
-                _LibraryMenuItem(
-                  icon: Broken.folder_favorite,
-                  label: l10n.settings_downloads_not_in_library,
-                  subtitle: l10n.settings_downloads_not_in_library_desc,
-                  onTap: () => _runMaintenance(
-                    context,
-                    notifTitle: l10n.settings_downloads_not_in_library,
-                    busyMessage: l10n.settings_checking,
-                    run: (onProgress) => addDownloadedToLibrary(
-                      onProgress: onProgress,
-                      itemType: _currentType,
-                    ),
-                    message: (added) => addDownloadedToastMessage(l10n, added),
+                onRandom: () => _openRandom(mangaList),
+                onImport: () => showImportLocalDialog(context, _currentType),
+                onTorrent: () => addTorrent(context),
+                onSettings: () => context.push('/librarySettings'),
+                onSelect: _enterSelection,
+                activityItems: [
+                  _LibraryMenuItem(
+                    icon: Broken.clock,
+                    label: l10n.history,
+                    onTap: () => context.push('/history'),
                   ),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.link_2,
-                  label: l10n.local_link_action,
-                  subtitle: l10n.local_link_action_desc,
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => LocalSourceReassignmentScreen(
-                          itemType: _currentType,
-                        ),
+                  _LibraryMenuItem(
+                    icon: Broken.notification,
+                    label: l10n.updates,
+                    onTap: () => context.push('/updates'),
+                  ),
+                  _LibraryMenuItem(
+                    icon: Broken.calendar,
+                    label: l10n.schedule,
+                    onTap: () => context.push('/schedule'),
+                  ),
+                  _LibraryMenuItem(
+                    icon: Broken.document_download,
+                    label: l10n.downloads,
+                    onTap: () => context.push('/downloads'),
+                  ),
+                ],
+                maintenanceItems: [
+                  _LibraryMenuItem(
+                    icon: Broken.refresh_left_square,
+                    label: l10n.settings_reindex_downloads,
+                    subtitle: l10n.settings_reindex_downloads_desc,
+                    onTap: () => _runMaintenance(
+                      context,
+                      notifTitle: l10n.settings_reindex_downloads,
+                      busyMessage: l10n.settings_reindexing,
+                      run: (onProgress) => reindexDownloads(
+                        onProgress: onProgress,
+                        itemType: _currentType,
                       ),
-                    );
-                  },
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.trash,
-                  label: l10n.settings_purge_missing_downloads,
-                  subtitle: l10n.settings_purge_missing_downloads_desc,
-                  onTap: () => _runMaintenance(
-                    context,
-                    notifTitle: l10n.settings_purge_missing_downloads,
-                    busyMessage: l10n.settings_checking,
-                    run: (onProgress) => purgeMissingDownloads(
-                      onProgress: onProgress,
-                      itemType: _currentType,
+                      message: (result) => reindexToastMessage(l10n, result),
                     ),
-                    message: (purged) => purgeMissingToastMessage(l10n, purged),
                   ),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.image,
-                  label: l10n.settings_refresh_library_covers,
-                  subtitle: l10n.settings_refreshing_covers,
-                  onTap: () => _runMaintenance(
-                    context,
-                    notifTitle: l10n.settings_refresh_library_covers,
-                    busyMessage: l10n.settings_refreshing_covers,
-                    run: (onProgress) => refreshLibraryCovers(
-                      onProgress: onProgress,
-                      itemType: _currentType,
+                  _LibraryMenuItem(
+                    icon: Broken.folder_favorite,
+                    label: l10n.settings_downloads_not_in_library,
+                    subtitle: l10n.settings_downloads_not_in_library_desc,
+                    onTap: () => _runMaintenance(
+                      context,
+                      notifTitle: l10n.settings_downloads_not_in_library,
+                      busyMessage: l10n.settings_checking,
+                      run: (onProgress) => addDownloadedToLibrary(
+                        onProgress: onProgress,
+                        itemType: _currentType,
+                      ),
+                      message: (added) => addDownloadedToastMessage(l10n, added),
                     ),
-                    message: (_) => l10n.cover_updated,
                   ),
-                ),
-                _LibraryMenuItem(
-                  icon: Broken.gallery_slash,
-                  label: l10n.library_clear_image_cache,
-                  subtitle: l10n.library_clear_image_cache_desc,
-                  onTap: () {
-                    PaintingBinding.instance.imageCache
-                      ..clear()
-                      ..clearLiveImages();
-                    botToast(l10n.cache_cleared);
-                  },
-                ),
-              ],
-              onClose: close,
-            ),
+                  _LibraryMenuItem(
+                    icon: Broken.link_2,
+                    label: l10n.local_link_action,
+                    subtitle: l10n.local_link_action_desc,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => LocalSourceReassignmentScreen(
+                            itemType: _currentType,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  _LibraryMenuItem(
+                    icon: Broken.trash,
+                    label: l10n.settings_purge_missing_downloads,
+                    subtitle: l10n.settings_purge_missing_downloads_desc,
+                    onTap: () => _runMaintenance(
+                      context,
+                      notifTitle: l10n.settings_purge_missing_downloads,
+                      busyMessage: l10n.settings_checking,
+                      run: (onProgress) => purgeMissingDownloads(
+                        onProgress: onProgress,
+                        itemType: _currentType,
+                      ),
+                      message: (purged) => purgeMissingToastMessage(l10n, purged),
+                    ),
+                  ),
+                  _LibraryMenuItem(
+                    icon: Broken.image,
+                    label: l10n.settings_refresh_library_covers,
+                    subtitle: l10n.settings_refreshing_covers,
+                    onTap: () => _runMaintenance(
+                      context,
+                      notifTitle: l10n.settings_refresh_library_covers,
+                      busyMessage: l10n.settings_refreshing_covers,
+                      run: (onProgress) => refreshLibraryCovers(
+                        onProgress: onProgress,
+                        itemType: _currentType,
+                      ),
+                      message: (_) => l10n.cover_updated,
+                    ),
+                  ),
+                  _LibraryMenuItem(
+                    icon: Broken.gallery_slash,
+                    label: l10n.library_clear_image_cache,
+                    subtitle: l10n.library_clear_image_cache_desc,
+                    onTap: () {
+                      PaintingBinding.instance.imageCache
+                        ..clear()
+                        ..clearLiveImages();
+                      botToast(l10n.cache_cleared);
+                    },
+                  ),
+                ],
+                onClose: close,
+              );
+            },
           ),
         ),
       ),
@@ -1309,10 +686,10 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen>
     }
   }
 
-  void _showManageCategories(BuildContext context, List<Category> cats) {
+  void _showManageCategories(BuildContext context, ItemType itemType) {
     showDialog<void>(
       context: context,
-      builder: (_) => _ManageCategoriesSheet(itemType: _currentType),
+      builder: (_) => _ManageCategoriesSheet(itemType: itemType),
     );
   }
 }
@@ -1986,6 +1363,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
     required this.onImport,
     required this.onTorrent,
     required this.onSettings,
+    required this.onSelect,
     required this.onClose,
   });
 
@@ -1998,6 +1376,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
   final VoidCallback onImport;
   final VoidCallback onTorrent;
   final VoidCallback onSettings;
+  final VoidCallback onSelect;
   final VoidCallback onClose;
 
   @override
@@ -2034,6 +1413,11 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
           icon: Broken.folder_add,
           label: l10n.import,
           onTap: () => _run(widget.onImport),
+        ),
+        AdaptiveOverlayItem(
+          icon: Broken.tick_square,
+          label: l10n.common_select,
+          onTap: () => _run(widget.onSelect),
         ),
         if (widget.showTorrent)
           AdaptiveOverlayItem(
@@ -2111,6 +1495,49 @@ class _MaintenanceProgressDialog extends StatelessWidget {
             ),
             const SizedBox(width: 16),
             Expanded(child: Text(message)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Placeholder tab for the third media type the user is still designing.
+class _ShortsPlaceholder extends StatelessWidget {
+  const _ShortsPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = l10nLocalizations(context)!;
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Broken.video,
+              size: 44,
+              color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              l10n.library_tab_shorts,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l10n.media_soon,
+              style: TextStyle(
+                fontSize: 15,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+              ),
+            ),
           ],
         ),
       ),

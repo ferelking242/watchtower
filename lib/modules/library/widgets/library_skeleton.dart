@@ -7,13 +7,18 @@ import 'package:watchtower/modules/widgets/gridview_widget.dart';
 ///
 /// The library used to show a bare `CircularProgressIndicator`, which on a cold
 /// start sits on an empty white page for as long as Isar takes to emit. The
-/// skeleton mirrors the real layout — same column count, same landscape card
-/// ratio, same title slot — so the grid appears to fill in instead of jumping
+/// skeleton mirrors the real layout — same column count, same card ratio,
+/// same title slot — so the grid appears to fill in instead of jumping
 /// from a spinner to a full page.
 class LibrarySkeleton extends StatelessWidget {
-  const LibrarySkeleton({this.itemType = ItemType.manga, super.key});
+  const LibrarySkeleton({
+    this.itemType = ItemType.manga,
+    this.reotakuLayout = false,
+    super.key,
+  });
 
   final ItemType itemType;
+  final bool reotakuLayout;
 
   @override
   Widget build(BuildContext context) {
@@ -22,12 +27,13 @@ class LibrarySkeleton extends StatelessWidget {
       baseColor: colors.base,
       highlightColor: colors.highlight,
       child: GridViewWidget(
-        gridSize: 3,
-        childAspectRatio: 1.5,
-        maxTileWidth: 190,
+        gridSize: reotakuLayout ? 2 : 3,
+        childAspectRatio: reotakuLayout ? 0.55 : 1.5,
+        horizontalPadding: reotakuLayout ? 20 : 0,
+        maxTileWidth: reotakuLayout ? 240 : 190,
         itemCount: 12,
         itemBuilder: (context, _) => Padding(
-          padding: const EdgeInsets.all(2),
+          padding: EdgeInsets.all(reotakuLayout ? 0 : 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -35,15 +41,17 @@ class LibrarySkeleton extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: colors.block,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(
+                      reotakuLayout ? 18 : 12,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              SizedBox(height: reotakuLayout ? 10 : 8),
               FractionallySizedBox(
                 widthFactor: 0.82,
                 child: SizedBox(
-                  height: 11,
+                  height: reotakuLayout ? 14 : 11,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: colors.block,
@@ -52,6 +60,21 @@ class LibrarySkeleton extends StatelessWidget {
                   ),
                 ),
               ),
+              if (reotakuLayout) ...[
+                const SizedBox(height: 6),
+                FractionallySizedBox(
+                  widthFactor: 0.48,
+                  child: SizedBox(
+                    height: 10,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.block,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

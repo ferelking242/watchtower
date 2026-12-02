@@ -190,6 +190,27 @@ class AppLocalizationsFr extends AppLocalizations {
   String get empty_library => 'Votre bibliothèque est vide';
 
   @override
+  String get library_title => 'Ma liste';
+
+  @override
+  String get library_empty_title => 'Votre liste est vide';
+
+  @override
+  String get library_empty_hint => 'Touchez + sur une affiche pour l\'ajouter.';
+
+  @override
+  String get library_empty_cta => 'Explorer';
+
+  @override
+  String get library_search_hint => 'Chercher dans ma bibliothèque';
+
+  @override
+  String get library_tab_watch => 'Watch';
+
+  @override
+  String get library_tab_shorts => 'Shorts';
+
+  @override
   String get search => 'Rechercher...';
 
   @override

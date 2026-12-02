@@ -8,6 +8,10 @@ class GridViewWidget extends StatelessWidget {
   final Widget? Function(BuildContext, int) itemBuilder;
   final int? gridSize;
 
+  /// Extra horizontal gutter, on top of the safe-area insets. The unified
+  /// library page uses 20 px so its posters line up with the header/tabs.
+  final double horizontalPadding;
+
   /// Upper bound for a single tile's width. Without it, asking for one column
   /// on a phone stretches the lone cover across the whole screen — huge and
   /// "zoomed". Tiles are capped at this width and the grid is centered, so a
@@ -22,6 +26,7 @@ class GridViewWidget extends StatelessWidget {
     this.reverse = false,
     this.childAspectRatio = 0.69,
     this.gridSize,
+    this.horizontalPadding = 0,
     this.maxTileWidth = 200,
   });
 
@@ -29,7 +34,11 @@ class GridViewWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
     final isLandscape = mq.orientation == Orientation.landscape;
-    final available = mq.size.width - mq.padding.left - mq.padding.right;
+    final available =
+        mq.size.width -
+        mq.padding.left -
+        mq.padding.right -
+        horizontalPadding * 2;
 
     const spacing = 8.0;
     final hasExplicitColumns = gridSize != null && gridSize! > 0;
@@ -52,8 +61,8 @@ class GridViewWidget extends StatelessWidget {
         child: GridView.builder(
           padding: EdgeInsets.only(
             top: 13,
-            left: mq.padding.left + sidePad,
-            right: mq.padding.right + sidePad,
+            left: mq.padding.left + horizontalPadding + sidePad,
+            right: mq.padding.right + horizontalPadding + sidePad,
           ),
           controller: controller,
           reverse: reverse,

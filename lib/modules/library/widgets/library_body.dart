@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/settings.dart';
@@ -44,6 +45,11 @@ class LibraryBody extends ConsumerWidget {
   final String searchQuery;
   final bool ignoreFiltersOnSearch;
 
+  /// Renders the compact library empty state used by the unified Library page
+  /// (bold title, one-line hint, accent CTA) instead of the animated lottie
+  /// placeholder.
+  final bool reotakuLayout;
+
   const LibraryBody({
     super.key,
     required this.itemType,
@@ -65,6 +71,7 @@ class LibraryBody extends ConsumerWidget {
     required this.downloadedOnly,
     required this.searchQuery,
     required this.ignoreFiltersOnSearch,
+    this.reotakuLayout = false,
   });
 
   @override
@@ -125,6 +132,9 @@ class LibraryBody extends ConsumerWidget {
                   );
 
                   if (entries.isEmpty) {
+                    if (reotakuLayout) {
+                      return _UnifiedLibraryEmptyState(itemType: itemType);
+                    }
                     return Center(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 32),
@@ -172,7 +182,9 @@ class LibraryBody extends ConsumerWidget {
                       ? entries.reversed.toList()
                       : entries;
                   final showForYou =
-                      searchQuery.isEmpty && !ref.watch(isLongPressedStateProvider);
+                      !reotakuLayout &&
+                      searchQuery.isEmpty &&
+                      !ref.watch(isLongPressedStateProvider);
                   return RefreshIndicator(
                     onRefresh: () async {
                       await updateLibrary(
@@ -203,9 +215,12 @@ class LibraryBody extends ConsumerWidget {
                                 )
                               : LibraryGridViewWidget(
                                   entriesManga: entriesManga,
-                                  isCoverOnlyGrid:
-                                      !(displayType == DisplayType.compactGrid),
+                                  isCoverOnlyGrid: reotakuLayout
+                                      ? false
+                                      : !(displayType ==
+                                            DisplayType.compactGrid),
                                   isComfortableGrid:
+                                      reotakuLayout ||
                                       displayType == DisplayType.comfortableGrid,
                                   continueReaderBtn: continueReaderBtn,
                                   downloadedChapter: downloadedChapter,
@@ -213,6 +228,7 @@ class LibraryBody extends ConsumerWidget {
                                   mangaIdsList: mangaIdsList,
                                   localSource: localSource,
                                   itemType: itemType,
+                                  reotakuLayout: reotakuLayout,
                                 ),
                         ),
                       ],
@@ -224,7 +240,7 @@ class LibraryBody extends ConsumerWidget {
                 // the layout no longer jumps from a blank page to a full grid.
                 loading: () => displayType == DisplayType.list
                     ? const LibraryListSkeleton()
-                    : const LibrarySkeleton(),
+                    : LibrarySkeleton(reotakuLayout: reotakuLayout),
               );
             },
           ),
@@ -308,6 +324,81 @@ class CategoryBadge extends ConsumerWidget {
       },
       error: (error, _) => ErrorText(error),
       loading: () => const ProgressCenter(),
+    );
+  }
+}
+
+/// Empty state for the unified Library page: a bold title, one short hint and
+/// an accent CTA that opens the matching discovery screen.
+class _UnifiedLibraryEmptyState extends StatelessWidget {
+  const _UnifiedLibraryEmptyState({required this.itemType});
+
+  final ItemType itemType;
+
+  static String _exploreRoute(ItemType type) => switch (type) {
+    ItemType.anime => '/AnimeLibrary',
+    ItemType.manga => '/MangaLibrary',
+    ItemType.novel => '/NovelLibrary',
+    ItemType.music => '/MusicLibrary',
+    ItemType.game => '/GameLibrary',
+    ItemType.plugin => '/browse',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = l10nLocalizations(context)!;
+    final cs = Theme.of(context).colorScheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 56),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l10n.library_empty_title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                height: 1.2,
+                color: cs.onSurface,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l10n.library_empty_hint,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.35,
+                color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                onPressed: () => context.go(_exploreRoute(itemType)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.primary,
+                  foregroundColor: cs.onPrimary,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Text(l10n.library_empty_cta),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

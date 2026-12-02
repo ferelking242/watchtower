@@ -33,6 +33,8 @@ class LibraryFilterSortMenu extends ConsumerStatefulWidget {
     required this.entries,
     required this.close,
     required this.onSelect,
+    this.initialLevel = LibraryMenuLevel.root,
+    this.onManageCategories,
   });
 
   final ItemType itemType;
@@ -43,17 +45,34 @@ class LibraryFilterSortMenu extends ConsumerStatefulWidget {
   /// Enters bulk-selection mode ("Select").
   final VoidCallback onSelect;
 
+  /// Opens the panel on a given level instead of the root. Used by the library
+  /// sort button and by the long-press category box on the type tabs.
+  final LibraryMenuLevel initialLevel;
+
+  /// Optional shortcut to the category manager, shown inside the categories
+  /// level. The host closes the overlay before calling it.
+  final VoidCallback? onManageCategories;
+
   @override
   ConsumerState<LibraryFilterSortMenu> createState() =>
       _LibraryFilterSortMenuState();
 }
 
-enum _Level { root, sort, filter, display, contentRating, sources, categories }
+enum LibraryMenuLevel { root, sort, filter, display, contentRating, sources, categories }
 
 class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
-  _Level _level = _Level.root;
+  late LibraryMenuLevel _level = widget.initialLevel;
 
-  void _go(_Level level) => setState(() => _level = level);
+  void _go(LibraryMenuLevel level) => setState(() => _level = level);
+
+  /// When the panel was opened straight on the categories level, "back"
+  /// returns to the root so the user does not land on a filter page they
+  /// never opened.
+  void _leaveCategories() => _go(
+    widget.initialLevel == LibraryMenuLevel.categories
+        ? LibraryMenuLevel.root
+        : LibraryMenuLevel.filter,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -62,13 +81,13 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
       child: switch (_level) {
-        _Level.root => _buildRoot(context),
-        _Level.sort => _buildSort(context),
-        _Level.filter => _buildFilter(context),
-        _Level.display => _buildDisplay(context),
-        _Level.contentRating => _buildContentRating(context),
-        _Level.sources => _buildSources(context),
-        _Level.categories => _buildCategories(context),
+        LibraryMenuLevel.root => _buildRoot(context),
+        LibraryMenuLevel.sort => _buildSort(context),
+        LibraryMenuLevel.filter => _buildFilter(context),
+        LibraryMenuLevel.display => _buildDisplay(context),
+        LibraryMenuLevel.contentRating => _buildContentRating(context),
+        LibraryMenuLevel.sources => _buildSources(context),
+        LibraryMenuLevel.categories => _buildCategories(context),
       },
     );
   }
@@ -155,20 +174,20 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
           icon: Broken.sort,
           label: l10n.sort,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.sort),
+          onTap: () => _go(LibraryMenuLevel.sort),
         ),
         AdaptiveOverlayItem(
           icon: Broken.filter,
           label: l10n.filter,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.filter),
+          onTap: () => _go(LibraryMenuLevel.filter),
         ),
         const AdaptiveOverlayDivider(),
         AdaptiveOverlayItem(
           icon: Broken.element_3,
           label: l10n.display,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.display),
+          onTap: () => _go(LibraryMenuLevel.display),
         ),
         const AdaptiveOverlayDivider(),
         AdaptiveOverlayItem(
@@ -386,7 +405,7 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _backHeader(l10n.display, () => _go(_Level.root)),
+        _backHeader(l10n.display, () => _go(LibraryMenuLevel.root)),
 
         // Mode d'affichage
         _displaySection(l10n.display_mode),
@@ -642,7 +661,7 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _backHeader(l10n.sort, () => _go(_Level.root)),
+        _backHeader(l10n.sort, () => _go(LibraryMenuLevel.root)),
         sortItem(l10n.alphabetically, 0),
         sortItem(l10n.date_added, 6),
         sortItem(l10n.last_update_check, 2),
@@ -736,7 +755,7 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _backHeader(l10n.filter, () => _go(_Level.root)),
+        _backHeader(l10n.filter, () => _go(LibraryMenuLevel.root)),
         cycleItem(
           l10n.downloaded,
           downloaded,
@@ -809,19 +828,19 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
           icon: Broken.filter,
           label: context.l10n.common_classification,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.contentRating),
+          onTap: () => _go(LibraryMenuLevel.contentRating),
         ),
         AdaptiveOverlayItem(
           icon: Broken.discover_1,
           label: l10n.sources,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.sources),
+          onTap: () => _go(LibraryMenuLevel.sources),
         ),
         AdaptiveOverlayItem(
           icon: Broken.folder,
           label: l10n.categories,
           trailing: const Icon(Broken.arrow_right_3, size: 14),
-          onTap: () => _go(_Level.categories),
+          onTap: () => _go(LibraryMenuLevel.categories),
         ),
         const AdaptiveOverlayDivider(),
         AdaptiveOverlayItem(
@@ -941,7 +960,7 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _backHeader(l10n.common_classification, () => _go(_Level.filter)),
+        _backHeader(l10n.common_classification, () => _go(LibraryMenuLevel.filter)),
         // "All" clears the selection; an empty set already means "show every
         // rating", so it just needs to reset the buckets.
         AdaptiveOverlayItem(
@@ -1005,7 +1024,7 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
           children: [
             _backHeader(
               l10nLocalizations(context)!.sources,
-              () => _go(_Level.filter),
+              () => _go(LibraryMenuLevel.filter),
             ),
             if (sources.isEmpty)
               Padding(
@@ -1049,9 +1068,11 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _backHeader(
-              l10nLocalizations(context)!.categories,
-              () => _go(_Level.filter),
+            _backHeader(l10n.categories, _leaveCategories),
+            AdaptiveOverlayItem(
+              label: l10n.media_all,
+              selected: selected.isEmpty,
+              onTap: () => notifier.value = <int>{},
             ),
             ...categoriesAsync.maybeWhen(
               data: (cats) => cats.isEmpty
@@ -1081,6 +1102,17 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
                         .toList(),
               orElse: () => const <Widget>[],
             ),
+            if (widget.onManageCategories != null) ...[
+              const AdaptiveOverlayDivider(),
+              AdaptiveOverlayItem(
+                icon: Broken.setting_2,
+                label: l10n.manage_categories,
+                onTap: () {
+                  widget.close();
+                  widget.onManageCategories!();
+                },
+              ),
+            ],
           ],
         );
       },

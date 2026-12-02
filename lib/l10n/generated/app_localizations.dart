@@ -455,6 +455,48 @@ abstract class AppLocalizations {
   /// **'Empty library'**
   String get empty_library;
 
+  /// No description provided for @library_title.
+  ///
+  /// In en, this message translates to:
+  /// **'My list'**
+  String get library_title;
+
+  /// No description provided for @library_empty_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Your list is empty'**
+  String get library_empty_title;
+
+  /// No description provided for @library_empty_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap + on a poster to add it.'**
+  String get library_empty_hint;
+
+  /// No description provided for @library_empty_cta.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore'**
+  String get library_empty_cta;
+
+  /// No description provided for @library_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search my library'**
+  String get library_search_hint;
+
+  /// No description provided for @library_tab_watch.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch'**
+  String get library_tab_watch;
+
+  /// No description provided for @library_tab_shorts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shorts'**
+  String get library_tab_shorts;
+
   /// No description provided for @search.
   ///
   /// In en, this message translates to:

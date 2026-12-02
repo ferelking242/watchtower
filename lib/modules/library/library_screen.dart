@@ -48,12 +48,15 @@ class LibraryScreen extends ConsumerStatefulWidget {
   /// When set with hideOwnAppBar=true, skips category tabs and renders
   /// the given category directly. Use -1 for "All" (null categoryId).
   final int? externalCategoryId;
+  /// Uses the compact empty state of the unified Library page.
+  final bool reotakuLayout;
   const LibraryScreen({
     required this.itemType,
     required this.presetInput,
     this.hideOwnAppBar = false,
     this.externalSearchQuery,
     this.externalCategoryId,
+    this.reotakuLayout = false,
     super.key,
   });
 
@@ -232,6 +235,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         downloadedOnly: downloadedOnly,
         searchQuery: searchQuery,
         ignoreFiltersOnSearch: _ignoreFiltersOnSearch,
+        reotakuLayout: widget.reotakuLayout,
       );
     }
 

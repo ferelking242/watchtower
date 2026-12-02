@@ -17,6 +17,7 @@ import 'package:watchtower/modules/widgets/gridview_widget.dart';
 import 'package:watchtower/modules/library/widgets/library_swipe_wrapper.dart';
 import 'package:watchtower/modules/library/widgets/continue_reading_button.dart';
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
+import 'package:watchtower/providers/l10n_providers.dart';
 
 class LibraryGridViewWidget extends StatefulWidget {
   final bool isCoverOnlyGrid;
@@ -28,6 +29,7 @@ class LibraryGridViewWidget extends StatefulWidget {
   final bool continueReaderBtn;
   final bool localSource;
   final ItemType itemType;
+  final bool reotakuLayout;
   const LibraryGridViewWidget({
     super.key,
     required this.entriesManga,
@@ -39,6 +41,7 @@ class LibraryGridViewWidget extends StatefulWidget {
     required this.mangaIdsList,
     required this.localSource,
     required this.itemType,
+    this.reotakuLayout = false,
   });
 
   @override
@@ -50,9 +53,13 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
   Widget build(BuildContext context) {
     return Consumer(
       builder: (context, ref, child) {
+        final l10n = l10nLocalizations(context)!;
         final itemType = widget.itemType;
         final showUnread = ref.watch(libraryShowUnreadChaptersProvider);
         final overlay = ref.watch(libraryOverlayProvider);
+        final isPicking =
+            ref.watch(isLongPressedStateProvider) ||
+            widget.mangaIdsList.isNotEmpty;
 
         // Badge stats come from a provider that re-runs only when a chapter or
         // download row actually changes — not on every grid rebuild. The old
@@ -69,31 +76,56 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
           libraryGridSizeStateProvider(itemType: itemType),
         );
         // Default to 3 columns (matching the browse catalog) when the user
-        // hasn't set an explicit preference.
+        // hasn't set an explicit preference; the re:otaku library uses 2.
         final gridSize = (rawGridSize == null || rawGridSize == 0)
-            ? 3
+            ? (widget.reotakuLayout ? 2 : 3)
             : rawGridSize;
+        final maxTileWidth = gridSize == 1
+            ? 240.0
+            : (widget.isComfortableGrid ? 210.0 : 200.0);
+        // Portrait poster plus the two-line caption below it. Computing the
+        // ratio from the real tile width keeps the cover at 2:3 whether the
+        // grid is 2 or 3 columns wide.
+        final rawPosterTileWidth =
+            (MediaQuery.of(context).size.width - 40 - 8 * (gridSize - 1)) /
+            gridSize;
+        final posterTileWidth = rawPosterTileWidth > maxTileWidth
+            ? maxTileWidth
+            : rawPosterTileWidth;
+        final posterRatio = posterTileWidth / (posterTileWidth * 1.5 + 48);
         // Landscape thumbnails, like the video cards on a streaming site. The
         // comfortable grid is taller because it also carries the title strip;
         // cover-only has no strip, so it can stay a clean 16:9.
-        final ratio = widget.isCoverOnlyGrid
-            ? 1.78
-            : (widget.isComfortableGrid ? 1.38 : 1.66);
+        final ratio = widget.reotakuLayout
+            ? posterRatio
+            : (widget.isCoverOnlyGrid
+                  ? 1.78
+                  : (widget.isComfortableGrid ? 1.38 : 1.66));
         return GridViewWidget(
           gridSize: gridSize,
           childAspectRatio: ratio,
+          horizontalPadding: widget.reotakuLayout ? 20 : 0,
           // A single column must not blow one cover up to full screen: cap the
           // tile and let the grid centre itself. One column gets a roomier cap
           // so the lone card still reads as a card, not a postage stamp.
-          maxTileWidth: gridSize == 1
-              ? 240
-              : (widget.isComfortableGrid ? 210 : 200),
+          maxTileWidth: maxTileWidth,
           itemCount: widget.entriesManga.length,
           itemBuilder: (context, index) {
             final entry = widget.entriesManga[index];
             final entryStats =
                 statsByManga[entry.id] ??
                 const MangaChapterStats(total: 0, unread: 0, downloaded: 0);
+            final progress = entryStats.total > 0
+                ? '${entryStats.total - entryStats.unread}/${entryStats.total}'
+                : null;
+            final statusLabel = switch (entry.status) {
+              Status.completed => l10n.completed,
+              Status.ongoing => l10n.ongoing,
+              _ => null,
+            };
+            final subtitle = widget.reotakuLayout
+                ? [progress, statusLabel].whereType<String>().join(' · ')
+                : null;
 
             return Builder(
               builder: (context) {
@@ -101,12 +133,20 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                 return LibrarySwipeWrapper(
                   manga: entry,
                   child: Padding(
-                    padding: const EdgeInsets.all(2),
+                    padding: EdgeInsets.all(widget.reotakuLayout ? 0 : 2),
                     child: CoverViewWidget(
                       isLongPressed: widget.mangaIdsList.contains(entry.id),
+                      posterStyle: widget.reotakuLayout,
+                      showSelectionBadge:
+                          widget.reotakuLayout && isPicking,
+                      isSelected: widget.mangaIdsList.contains(entry.id),
                       bottomTextWidget: BottomTextWidget(
                         maxLines: 1,
                         text: entry.name!,
+                        subtitle: subtitle,
+                        fontSize: widget.reotakuLayout ? 15 : 12,
+                        titlePadding: widget.reotakuLayout ? 2 : 5,
+                        titleTopPadding: widget.reotakuLayout ? 10 : 0,
                         isComfortableGrid: widget.isComfortableGrid,
                       ),
                       isComfortableGrid: widget.isComfortableGrid,
