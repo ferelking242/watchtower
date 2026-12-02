@@ -121,6 +121,7 @@ class SocialSource {
       }
     }
     var stem = rawStem
+        .replaceAll(RegExp(r'\s*\(\d+\)$'), '')
         .replaceAll(RegExp(r'[_\.]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();

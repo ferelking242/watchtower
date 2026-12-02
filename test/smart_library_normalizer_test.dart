@@ -242,6 +242,7 @@ void main() {
 
       expect(result.kind, LocalMediaKind.social);
       expect(result.canonicalKey, 'social:tiktok');
+      expect(result.title, 'TikTok clip');
       expect(result.episode, isNull);
     });
 
