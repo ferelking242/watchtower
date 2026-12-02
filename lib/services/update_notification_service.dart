@@ -1083,10 +1083,14 @@ class WatchtowerNotificationService {
       // process and the transfer stalls on "0 %".
       unawaited(_openUpdatePage());
       final state = await AppUpdateService.instance.downloadNow();
-      // Nothing to fetch (state was stale): show the update page instead of
-      // leaving the user on a screen where the tap did nothing.
       if (state.phase == 'idle' || state.phase == 'upToDate') {
-        await _openUpdatePage();
+        // Nothing to fetch; the update page opened above is the answer.
+        AppLogger.log(
+          'app_updater: download action found nothing to fetch '
+          '(${state.phase})',
+          logLevel: LogLevel.debug,
+          tag: LogTag.network,
+        );
       }
     } catch (e) {
       AppLogger.log(
