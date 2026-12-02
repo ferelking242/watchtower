@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:watchtower/local_indexer/metadata/local_media_metadata.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_work.dart';
+import 'package:watchtower/local_indexer/normalizer/social_source.dart';
 
 /// Serialised formats the Smart Library can write.
 enum LocalExportFormat {
@@ -36,12 +37,19 @@ class _ExportWork {
     return catalogue != null && catalogue.isNotEmpty ? catalogue : work.title;
   }
 
+  SocialSource? get socialSource {
+    if (!work.isSocial) return null;
+    return SocialSource.fromKey(work.canonicalKey) ??
+        SocialSource.detect(work.files.first.filePath);
+  }
+
   Map<String, dynamic> toJson() => {
     'title': work.title,
     'displayTitle': displayTitle,
     'catalogueTitle': metadata?.title,
     'canonicalKey': work.canonicalKey,
     'kind': work.kind.name,
+    'socialSource': socialSource?.label,
     'isSeries': work.isSeries,
     'season': work.season,
     'fileCount': work.fileCount,
@@ -87,6 +95,7 @@ class LocalLibraryExporter {
     'catalogueTitle',
     'canonicalKey',
     'kind',
+    'socialSource',
     'season',
     'isSeries',
     'episodeKey',
@@ -157,6 +166,7 @@ class LocalLibraryExporter {
         'files': files,
         'series': records.where((r) => r.work.isSeries).length,
         'movies': records.where((r) => r.work.kind == LocalMediaKind.movie).length,
+        'social': records.where((r) => r.work.isSocial).length,
       },
       'works': [for (final record in records) record.toJson()],
     };
@@ -177,6 +187,7 @@ class LocalLibraryExporter {
         ..writeln('## ${record.displayTitle}');
       final facts = <String>[
         work.kind.name,
+        if (record.socialSource != null) record.socialSource!.label,
         if (work.season != null && work.isSeries) 'season ${work.season}',
         '${work.fileCount} files',
         if (work.missingEpisodes.isNotEmpty)
@@ -226,6 +237,7 @@ class LocalLibraryExporter {
             metadata?.title ?? '',
             work.canonicalKey,
             work.kind.name,
+            record.socialSource?.label ?? '',
             work.season?.toString() ?? '',
             work.isSeries.toString(),
             file.episodeKey,
@@ -260,6 +272,7 @@ class LocalLibraryExporter {
         ..writeln(record.displayTitle);
       buffer.writeln(
         '  ${work.kind.name}'
+        '${record.socialSource != null ? ' (${record.socialSource!.label})' : ''}'
         '${work.isSeries ? ' · season ${work.season ?? 1}' : ''}'
         ' · ${work.fileCount} files'
         '${work.missingEpisodes.isNotEmpty ? ' · missing ${_episodeList(work.missingEpisodes)}' : ''}',

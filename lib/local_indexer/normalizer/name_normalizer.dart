@@ -4,6 +4,7 @@ import 'package:watchtower/local_indexer/normalizer/episode_detector.dart';
 import 'package:watchtower/local_indexer/normalizer/language_detector.dart';
 import 'package:watchtower/local_indexer/normalizer/noise_remover.dart';
 import 'package:watchtower/local_indexer/normalizer/quality_detector.dart';
+import 'package:watchtower/local_indexer/normalizer/social_source.dart';
 import 'package:watchtower/local_indexer/normalizer/tokenizer.dart';
 
 /// Résultat complet de l'analyse d'un nom de fichier.
@@ -77,6 +78,11 @@ class NameNormalizer {
     r'^\[([A-Za-z0-9][A-Za-z0-9\-_]{1,24})\]$',
   );
 
+  static const videoExtensions = {
+    '.mkv', '.mp4', '.avi', '.mov', '.flv', '.wmv', '.mpeg', '.mpg', '.ts',
+    '.m2ts', '.mts', '.m4v', '.webm', '.3gp',
+  };
+
   /// Analyse un nom de fichier complet (basename avec extension) et retourne
   /// les métadonnées structurées.
   ///
@@ -90,6 +96,20 @@ class NameNormalizer {
     String? tagArtist,
     String? tagAlbum,
   }) {
+    // Social clips are not movies or episodes. Detect the source folder first:
+    // parsing "video_987.mp4" as an episode would put it in a fake series.
+    if (videoExtensions.contains(_extension(filename).toLowerCase())) {
+      final social = SocialSource.detect(filename);
+      if (social != null) {
+        return NormalizeResult(
+          title: SocialSource.clipTitle(social, filename),
+          canonicalKey: social.canonicalKey,
+          kind: LocalMediaKind.social,
+          confidence: 0.9,
+        );
+      }
+    }
+
     // ── 1. Tokenisation ────────────────────────────────────────────────────
     final tokens = Tokenizer.tokenize(filename);
 
@@ -546,10 +566,7 @@ class NameNormalizer {
     // Vidéo → anime, série ou film.  An episode is a series by default;
     // "anime" is reserved for an explicit anime directory signal so that
     // ordinary TV episodes are not misclassified.
-    if (const {
-      '.mkv', '.mp4', '.avi', '.mov', '.flv', '.wmv', '.mpeg', '.mpg', '.ts',
-      '.m2ts', '.mts', '.m4v', '.webm', '.3gp',
-    }.contains(ext)) {
+    if (videoExtensions.contains(ext)) {
       if (ep.episode != null || ep.season != null) {
         final pathParts = filename
             .split(RegExp(r'[/\\]'))

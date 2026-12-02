@@ -1,4 +1,5 @@
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
+import 'package:watchtower/local_indexer/normalizer/social_source.dart';
 
 /// A logical work assembled from the indexed files that share a canonical key
 /// and season. The Smart Library lists works, not raw files, so movies and
@@ -24,10 +25,13 @@ class LocalWork {
   bool get isSeries =>
       kind == LocalMediaKind.series || kind == LocalMediaKind.anime;
 
-  /// A single-file movie (or an unclassified one) has nothing to number.
-  bool get isMovie => !isSeries;
+  /// A movie has no episode numbering.
+  bool get isMovie => kind == LocalMediaKind.movie;
 
   bool get isMusic => kind == LocalMediaKind.music;
+
+  /// Clips downloaded from TikTok, Instagram, Facebook… grouped per app.
+  bool get isSocial => kind == LocalMediaKind.social;
 
   int get fileCount => files.length;
 
@@ -72,7 +76,15 @@ class LocalWork {
     final buckets = <String, List<LocalIndexedItem>>{};
     for (final item in items) {
       final String bucketKey;
-      if (item.kind == LocalMediaKind.music) {
+      if (item.kind == LocalMediaKind.social) {
+        // One card per app: all TikTok clips share "social:tiktok", all
+        // Instagram clips "social:instagram", and so on. A user-edited title
+        // replaces the canonical key, so recover the app from the path too.
+        bucketKey =
+            SocialSource.fromKey(item.canonicalKey)?.canonicalKey ??
+            SocialSource.detect(item.filePath)?.canonicalKey ??
+            item.canonicalKey;
+      } else if (item.kind == LocalMediaKind.music) {
         // A track is not a "work": group the whole album so the Smart Library
         // shows one card per album instead of one per song. Fall back to the
         // artist, then to the canonical key for a loose single.
@@ -107,15 +119,21 @@ class LocalWork {
       final first = files.first;
       works.add(
         LocalWork(
-          canonicalKey: first.canonicalKey,
+          canonicalKey: first.kind == LocalMediaKind.social
+              ? entry.key
+              : first.canonicalKey,
           title: first.kind == LocalMediaKind.music
               ? (first.album?.trim().isNotEmpty ?? false
                     ? first.album!.trim()
                     : first.title)
+              : first.kind == LocalMediaKind.social
+              ? _socialTitle(files)
               : _representativeTitle(files),
           kind: first.kind,
-          season: first.kind == LocalMediaKind.movie ||
-                  first.kind == LocalMediaKind.music
+          season:
+              first.kind == LocalMediaKind.movie ||
+                  first.kind == LocalMediaKind.music ||
+                  first.kind == LocalMediaKind.social
               ? null
               : (first.season ?? 1),
           files: files,
@@ -129,6 +147,16 @@ class LocalWork {
       return (a.season ?? 0).compareTo(b.season ?? 0);
     });
     return works;
+  }
+
+  /// The app name is the social work title; fall back to the file path when a
+  /// user edit replaced the `social:` canonical key with a plain title.
+  static String _socialTitle(List<LocalIndexedItem> files) {
+    final first = files.first;
+    final source =
+        SocialSource.fromKey(first.canonicalKey) ??
+        SocialSource.detect(first.filePath);
+    return source?.label ?? first.title;
   }
 
   /// Picks the title that best represents every file in the bucket.

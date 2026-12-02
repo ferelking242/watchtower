@@ -102,7 +102,8 @@ class EpisodeDetector {
           continue;
         }
       }
-      if (t.toLowerCase() == 'episode' && i + 1 < tokens.length) {
+      if ({'episode', 'épisode', 'ep', 'ép'}.contains(t.toLowerCase()) &&
+          i + 1 < tokens.length) {
         final episodeNumber = int.tryParse(tokens[i + 1]);
         if (episodeNumber != null) {
           episode ??= episodeNumber;

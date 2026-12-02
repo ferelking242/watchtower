@@ -13205,6 +13205,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get smart_filter_albums => 'Albums';
 
   @override
+  String get smart_filter_social => 'Social';
+
+  @override
   String get smart_filter_singles => 'Singles';
 
   @override

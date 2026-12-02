@@ -391,6 +391,7 @@ const _LocalIndexedItemkindEnumValueMap = {
   'novel': 4,
   'unknown': 5,
   'music': 6,
+  'social': 7,
 };
 const _LocalIndexedItemkindValueEnumMap = {
   0: LocalMediaKind.anime,
@@ -400,6 +401,7 @@ const _LocalIndexedItemkindValueEnumMap = {
   4: LocalMediaKind.novel,
   5: LocalMediaKind.unknown,
   6: LocalMediaKind.music,
+  7: LocalMediaKind.social,
 };
 
 Id _localIndexedItemGetId(LocalIndexedItem object) {

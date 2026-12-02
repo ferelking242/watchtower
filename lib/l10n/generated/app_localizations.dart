@@ -23516,6 +23516,12 @@ abstract class AppLocalizations {
   /// **'Albums'**
   String get smart_filter_albums;
 
+  /// No description provided for @smart_filter_social.
+  ///
+  /// In en, this message translates to:
+  /// **'Social'**
+  String get smart_filter_social;
+
   /// No description provided for @smart_filter_singles.
   ///
   /// In en, this message translates to:

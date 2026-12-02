@@ -161,6 +161,59 @@ void main() {
       expect(result.canonicalKey, 'breaking bad');
       expect(result.episode, 1);
     });
+
+    test('groups "Naruto ep 1" and "Naruto ep 4" under one work', () {
+      final first = NameNormalizer.normalize(
+        '/storage/emulated/0/Download/Naruto ep 1.mp4',
+      );
+      final fourth = NameNormalizer.normalize(
+        '/storage/emulated/0/Download/Naruto ep 4.mp4',
+      );
+
+      expect(first.title, 'Naruto');
+      expect(first.episode, 1);
+      expect(fourth.title, 'Naruto');
+      expect(fourth.episode, 4);
+      expect(first.canonicalKey, fourth.canonicalKey);
+    });
+
+    test('sets TikTok clips aside under the app, not as episodes', () {
+      final result = NameNormalizer.normalize(
+        '/storage/emulated/0/TikTok/funny_dance.mp4',
+      );
+
+      expect(result.kind, LocalMediaKind.social);
+      expect(result.canonicalKey, 'social:tiktok');
+      expect(result.title, 'Funny dance');
+      expect(result.episode, isNull);
+    });
+
+    test('keeps Instagram Reels under Instagram, not a generic bucket', () {
+      final result = NameNormalizer.normalize(
+        '/storage/emulated/0/Instagram/Reels/reel_12345.mp4',
+      );
+
+      expect(result.kind, LocalMediaKind.social);
+      expect(result.canonicalKey, 'social:instagram');
+    });
+
+    test('does not mistake a movie folder for a social app', () {
+      final result = NameNormalizer.normalize(
+        '/Movies/Interstellar.2014.1080p.BluRay.mkv',
+      );
+
+      expect(result.kind, LocalMediaKind.movie);
+      expect(result.title, 'Interstellar');
+    });
+
+    test('does not turn a movie whose title starts with an app name into a clip', () {
+      final result = NameNormalizer.normalize(
+        '/Movies/Threads.1984.1080p.BluRay.mkv',
+      );
+
+      expect(result.kind, isNot(LocalMediaKind.social));
+      expect(result.title, 'Threads');
+    });
   });
 
   group('Smart Library work grouping', () {
@@ -209,6 +262,38 @@ void main() {
       expect(works, hasLength(1));
       expect(works.single.title, 'Breaking Bad');
       expect(works.single.episodes, [1, 2, 3]);
+    });
+
+    test('groups social clips per app and keeps them out of the series', () {
+      final items = [
+        _item('/storage/emulated/0/TikTok/clip_one.mp4'),
+        _item('/storage/emulated/0/TikTok/clip_two.mp4'),
+        _item('/storage/emulated/0/Instagram/Reels/reel_1.mp4'),
+      ];
+
+      final works = LocalWork.group(items);
+
+      expect(works, hasLength(2));
+      final tiktok = works.firstWhere(
+        (work) => work.canonicalKey == 'social:tiktok',
+      );
+      expect(tiktok.isSocial, isTrue);
+      expect(tiktok.isSeries, isFalse);
+      expect(tiktok.title, 'TikTok');
+      expect(tiktok.fileCount, 2);
+      expect(tiktok.season, isNull);
+    });
+
+    test('keeps a social card tied to its app after a title edit', () {
+      final item = _item('/storage/emulated/0/TikTok/clip_one.mp4')
+        ..title = 'My clip'
+        ..canonicalKey = 'my clip';
+
+      final work = LocalWork.group([item]).single;
+
+      expect(work.isSocial, isTrue);
+      expect(work.canonicalKey, 'social:tiktok');
+      expect(work.title, 'TikTok');
     });
   });
 }

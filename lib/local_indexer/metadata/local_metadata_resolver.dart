@@ -18,6 +18,10 @@ class LocalMetadataResolver {
   static const _minimumFileConfidence = 0.45;
   static const _minimumMatchConfidence = 0.68;
 
+  /// A weaker AniList result must not replace a TMDB miss with a wrong anime:
+  /// only a near-exact title is accepted by the fallback.
+  static const _animeFallbackMatchConfidence = 0.82;
+
   /// Music files never carry an episode, quality or language token, so
   /// [NameNormalizer] caps their confidence at 0.45 — exactly the general
   /// floor. A bare "Track.mp3" scores 0.225 and would be skipped forever. A
@@ -61,32 +65,59 @@ class LocalMetadataResolver {
     if (query.isEmpty) return null;
     return switch (kind) {
       LocalMediaKind.music => await _resolveMusicBrainz(query, artist: artist),
-      LocalMediaKind.movie || LocalMediaKind.series => await _resolveTmdb(
+      LocalMediaKind.movie || LocalMediaKind.series => await _lookupVideo(
         query,
         kind: kind,
       ),
       LocalMediaKind.anime => await _resolveAniList(query, manga: false),
       LocalMediaKind.manga => await _resolveAniList(query, manga: true),
-      LocalMediaKind.novel || LocalMediaKind.unknown => null,
+      LocalMediaKind.novel ||
+      LocalMediaKind.unknown ||
+      LocalMediaKind.social => null,
     };
+  }
+
+  /// TMDB first, then AniList when TMDB has no match. An anime released only
+  /// on Japanese catalogues is often missing from TMDB's French search; the
+  /// AniList fallback keeps those works from staying as raw filenames.
+  Future<LocalMediaMetadata?> _lookupVideo(
+    String title, {
+    required LocalMediaKind kind,
+  }) async {
+    final tmdb = await _resolveTmdb(title, kind: kind);
+    if (tmdb != null) return tmdb;
+    final anilist = await _resolveAniList(title, manga: false);
+    return anilist != null &&
+            anilist.matchScore >= _animeFallbackMatchConfidence
+        ? anilist
+        : null;
+  }
+
+  /// One catalogue lookup for an indexed item, shared by the on-demand
+  /// re-query and the batch enrichment.
+  Future<LocalMediaMetadata?> _lookup(LocalIndexedItem item) {
+    switch (item.kind) {
+      case LocalMediaKind.music:
+        return _resolveMusicBrainz(item.title, artist: item.artist);
+      case LocalMediaKind.movie:
+      case LocalMediaKind.series:
+        return _lookupVideo(item.title, kind: item.kind);
+      case LocalMediaKind.anime:
+        return _resolveAniList(item.title, manga: false);
+      case LocalMediaKind.manga:
+        return _resolveAniList(item.title, manga: true);
+      case LocalMediaKind.novel:
+      case LocalMediaKind.unknown:
+      case LocalMediaKind.social:
+        return Future<LocalMediaMetadata?>.value();
+    }
   }
 
   /// Looks one item up on demand — used by the "re-query" action on an entry
   /// the user corrected. Unlike [enrich] it ignores the negative cache and the
   /// per-scan lookup cap, so the user always gets a fresh answer.
   Future<LocalMediaMetadata?> resolveOne(LocalIndexedItem item) async {
-    final metadata = switch (item.kind) {
-      LocalMediaKind.music => await _resolveMusicBrainz(
-        item.title,
-        artist: item.artist,
-      ),
-      _ when _usesTmdb(item) => await _resolveTmdb(item.title, kind: item.kind),
-      LocalMediaKind.anime || LocalMediaKind.manga => await _resolveAniList(
-        item.title,
-        manga: item.kind == LocalMediaKind.manga,
-      ),
-      _ => null,
-    };
+    final metadata = await _lookup(item);
     if (metadata != null &&
         metadata.matchScore >= _minimumMatchConfidence) {
       await LocalMediaMetadataStore.instance.put(item, metadata);
@@ -152,20 +183,7 @@ class LocalMetadataResolver {
 
     Future<void> resolve(LocalIndexedItem item) async {
       try {
-        final metadata = switch (item.kind) {
-          LocalMediaKind.music => await _resolveMusicBrainz(
-            item.title,
-            artist: item.artist,
-          ),
-          _ when _usesTmdb(item) => await _resolveTmdb(
-            item.title,
-            kind: item.kind,
-          ),
-          _ => await _resolveAniList(
-            item.title,
-            manga: item.kind == LocalMediaKind.manga,
-          ),
-        };
+        final metadata = await _lookup(item);
         if (metadata != null &&
             metadata.matchScore >= _minimumMatchConfidence) {
           await store.put(item, metadata);
@@ -235,7 +253,9 @@ class LocalMetadataResolver {
     LocalMediaKind.manga ||
     // Music is enriched by the dedicated MusicBrainz resolver, not here.
     LocalMediaKind.music => true,
-    LocalMediaKind.novel || LocalMediaKind.unknown => false,
+    LocalMediaKind.novel ||
+    LocalMediaKind.unknown ||
+    LocalMediaKind.social => false,
   };
 
   bool _usesTmdb(LocalIndexedItem item) =>

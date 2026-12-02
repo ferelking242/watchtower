@@ -248,6 +248,19 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
     if (updated == true) _refresh();
   }
 
+  String _countLabel(BuildContext context) {
+    final l10n = context.l10n;
+    if (_work.isMusic) return l10n.smart_track_count(_work.fileCount);
+    if (_work.isSocial) {
+      return '${_work.fileCount} ${l10n.media_unit_videos}';
+    }
+    if (_work.isSeries) return l10n.media_episode_count(_work.fileCount);
+    if (_work.kind == LocalMediaKind.unknown) {
+      return '${_work.fileCount} ${l10n.media_unit_videos}';
+    }
+    return l10n.media_movie;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -264,33 +277,70 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
                   ? Future<LocalMediaMetadata?>.value()
                   : LocalMediaMetadataStore.instance.get(_work.files.first),
               builder: (context, snapshot) {
+                final metadata = snapshot.data;
                 // A music work is an album: show the album name, not the
                 // first track's title carried by the metadata record.
                 final catalogue = _work.isMusic
-                    ? snapshot.data?.album?.trim()
-                    : snapshot.data?.title.trim();
+                    ? metadata?.album?.trim()
+                    : metadata?.title.trim();
                 final title = catalogue != null && catalogue.isNotEmpty
                     ? catalogue
                     : _work.title;
-                return Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
-                  ),
+                final overview = metadata?.overview?.trim();
+                final facts = <String>[
+                  if (metadata?.year != null) '${metadata!.year}',
+                  if (metadata != null && metadata.genres.isNotEmpty)
+                    metadata.genres.take(3).join(', '),
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    if (facts.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          facts.join(' · '),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onSurface.withValues(alpha: 0.55),
+                          ),
+                        ),
+                      ),
+                    if (overview != null && overview.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          overview,
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: cs.onSurface.withValues(alpha: 0.75),
+                          ),
+                        ),
+                      ),
+                  ],
                 );
               },
             ),
             const SizedBox(height: 4),
             Text(
-              l10n.smart_track_count(_work.fileCount),
+              _countLabel(context),
               style: TextStyle(
                 fontSize: 12,
                 color: cs.onSurface.withValues(alpha: 0.6),
               ),
             ),
-            if (_work.files.length > 1)
+            if (_work.files.length > 1 && !_work.isSocial)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: OutlinedButton.icon(
@@ -299,7 +349,7 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
                   label: Text(l10n.smart_rename_all),
                 ),
               ),
-            if (_work.kind == LocalMediaKind.unknown)
+            if (_work.kind == LocalMediaKind.unknown && !_work.isSocial)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
@@ -349,11 +399,12 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          tooltip: l10n.smart_requery,
-                          onPressed: _busy ? null : () => _requery(item),
-                          icon: const Icon(Broken.search_zoom_in, size: 20),
-                        ),
+                        if (!_work.isSocial)
+                          IconButton(
+                            tooltip: l10n.smart_requery,
+                            onPressed: _busy ? null : () => _requery(item),
+                            icon: const Icon(Broken.search_zoom_in, size: 20),
+                          ),
                         IconButton(
                           tooltip: l10n.smart_rename,
                           onPressed: _busy ? null : () => _rename(item),
@@ -409,6 +460,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     LocalMediaKind.anime,
     LocalMediaKind.music,
     LocalMediaKind.manga,
+    LocalMediaKind.social,
     LocalMediaKind.unknown,
   ];
 

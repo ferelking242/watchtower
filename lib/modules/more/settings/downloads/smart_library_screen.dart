@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:simple_icons/simple_icons.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/local_indexer/engine/pipeline/discovery_stage.dart';
 import 'package:watchtower/local_indexer/engine/watcher/android_media_store.dart';
@@ -14,6 +15,7 @@ import 'package:watchtower/local_indexer/export/local_library_exporter.dart';
 import 'package:watchtower/local_indexer/metadata/local_media_metadata.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_work.dart';
+import 'package:watchtower/local_indexer/normalizer/social_source.dart';
 import 'package:watchtower/local_indexer/providers/local_indexer_provider.dart';
 import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
@@ -39,7 +41,7 @@ class SmartLibraryScreen extends ConsumerStatefulWidget {
 }
 
 /// Filter applied to the library grid.
-enum _SmartLibraryFilter { all, movies, series, review }
+enum _SmartLibraryFilter { all, movies, series, social, review }
 
 /// Well-known shared-storage folders that hold media. Used as a fallback when
 /// the storage root itself cannot be listed.
@@ -275,6 +277,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     return kind == LocalMediaKind.anime ||
         kind == LocalMediaKind.series ||
         kind == LocalMediaKind.movie ||
+        kind == LocalMediaKind.social ||
         kind == LocalMediaKind.unknown;
   }
 
@@ -283,18 +286,23 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       if (!_kindAllowed(work.kind)) return false;
       switch (_filter) {
         case _SmartLibraryFilter.all:
-          return true;
+          // Social clips are set aside in their own tab, not mixed with the
+          // movies and series grid.
+          return !work.isSocial;
         case _SmartLibraryFilter.movies:
           // Music reuses this slot for "Albums": a multi-track release.
           if (_isMusic) return work.fileCount > 1;
-          return work.kind == LocalMediaKind.movie;
+          return !work.isSocial && work.kind == LocalMediaKind.movie;
         case _SmartLibraryFilter.series:
           // Music reuses this slot for "Singles": a lone track.
           if (_isMusic) return work.fileCount == 1;
-          return work.isSeries;
+          return !work.isSocial && work.isSeries;
+        case _SmartLibraryFilter.social:
+          return work.isSocial;
         case _SmartLibraryFilter.review:
-          return work.kind == LocalMediaKind.unknown ||
-              work.missingEpisodes.isNotEmpty;
+          return !work.isSocial &&
+              (work.kind == LocalMediaKind.unknown ||
+                  work.missingEpisodes.isNotEmpty);
       }
     }).toList();
   }
@@ -553,7 +561,9 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     final metadata = await LocalMediaMetadataStore.instance.get(item);
     if (!mounted) return;
     final catalogueTitle = metadata?.title.trim();
-    final baseTitle = catalogueTitle != null && catalogueTitle.isNotEmpty
+    final baseTitle = work.isSocial
+        ? item.title
+        : catalogueTitle != null && catalogueTitle.isNotEmpty
         ? catalogueTitle
         : work.title;
 
@@ -589,6 +599,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   }
 
   String _episodeTitle(String base, LocalIndexedItem item, LocalWork work) {
+    if (work.isSocial) return item.title;
     if (!work.isSeries) return base;
     final key = item.episodeKey;
     return key.isEmpty ? base : '$base · $key';
@@ -949,6 +960,7 @@ class _FilterBar extends StatelessWidget {
       if (!isManga && !isMusic) ...[
         (_SmartLibraryFilter.movies, l10n.home_movies, Broken.video),
         (_SmartLibraryFilter.series, l10n.home_series, Broken.monitor),
+        (_SmartLibraryFilter.social, l10n.smart_filter_social, Broken.instagram),
       ],
       if (isMusic) ...[
         (_SmartLibraryFilter.movies, l10n.smart_filter_albums, Broken.music),
@@ -1055,9 +1067,9 @@ class _WorkSliverGrid extends StatelessWidget {
           (context, i) => _WorkCard(
             work: works[i],
             // A series has many files: tapping it must open the episode list
-            // instead of silently playing episode 1. A movie or a track has a
-            // single obvious action, so it plays straight away.
-            onTap: () => works[i].isSeries
+            // instead of silently playing episode 1. A social card stands for
+            // a whole app folder, so it opens its clip list too.
+            onTap: () => works[i].isSeries || works[i].isSocial
                 ? onOpen(works[i])
                 : onPlay(works[i]),
             onLongPress: () => onOpen(works[i]),
@@ -1177,6 +1189,10 @@ class _WorkCard extends StatelessWidget {
   }
 
   String _subtitle(BuildContext context, LocalMediaMetadata? metadata) {
+    if (work.isSocial) {
+      final count = work.fileCount;
+      return '$count ${context.l10n.media_unit_videos}';
+    }
     if (work.isMusic) {
       final artist = work.files.first.artist;
       final parts = <String>[
@@ -1199,20 +1215,61 @@ class _WorkCard extends StatelessWidget {
     return parts.join(' · ');
   }
 
-  Widget _fallback(ColorScheme cs) => Center(
-    child: Icon(
-      switch (work.kind) {
-        LocalMediaKind.movie => Broken.video,
-        LocalMediaKind.series || LocalMediaKind.anime => Broken.monitor,
-        LocalMediaKind.manga => Broken.book,
-        LocalMediaKind.music => Broken.music,
-        LocalMediaKind.novel => Broken.document_text,
-        LocalMediaKind.unknown => Broken.warning_2,
-      },
-      size: 30,
-      color: cs.onSurface.withValues(alpha: 0.35),
-    ),
-  );
+  Widget _fallback(ColorScheme cs) {
+    if (work.isSocial) {
+      final style = _SocialStyle.of(work.canonicalKey, cs);
+      return Center(
+        child: Icon(style.icon, size: 48, color: style.color),
+      );
+    }
+    return Center(
+      child: Icon(
+        switch (work.kind) {
+          LocalMediaKind.movie => Broken.video,
+          LocalMediaKind.series || LocalMediaKind.anime => Broken.monitor,
+          LocalMediaKind.manga => Broken.book,
+          LocalMediaKind.music => Broken.music,
+          LocalMediaKind.novel => Broken.document_text,
+          LocalMediaKind.social || LocalMediaKind.unknown => Broken.warning_2,
+        },
+        size: 30,
+        color: cs.onSurface.withValues(alpha: 0.35),
+      ),
+    );
+  }
+}
+
+/// Brand icon and accent for a social source card.
+class _SocialStyle {
+  final IconData icon;
+  final Color color;
+
+  const _SocialStyle(this.icon, this.color);
+
+  static _SocialStyle of(String canonicalKey, ColorScheme cs) {
+    return switch (SocialSource.fromKey(canonicalKey)?.id) {
+      'tiktok' => _SocialStyle(SimpleIcons.tiktok, cs.onSurface),
+      'instagram' => const _SocialStyle(SimpleIcons.instagram, Color(0xFFE4405F)),
+      'facebook' => const _SocialStyle(SimpleIcons.facebook, Color(0xFF1877F2)),
+      'reels' => const _SocialStyle(SimpleIcons.instagram, Color(0xFFE4405F)),
+      'snapchat' => const _SocialStyle(SimpleIcons.snapchat, Color(0xFFFFC400)),
+      'youtube' => const _SocialStyle(SimpleIcons.youtube, Color(0xFFFF0000)),
+      'twitter' => _SocialStyle(SimpleIcons.x, cs.onSurface),
+      'threads' => _SocialStyle(SimpleIcons.threads, cs.onSurface),
+      'pinterest' => const _SocialStyle(SimpleIcons.pinterest, Color(0xFFBD081C)),
+      'reddit' => const _SocialStyle(SimpleIcons.reddit, Color(0xFFFF4500)),
+      'likee' => _SocialStyle(Broken.video_play, const Color(0xFF1D1D1D)),
+      'kwai' => _SocialStyle(Broken.video_play, const Color(0xFFFF7300)),
+      'vimeo' => const _SocialStyle(SimpleIcons.vimeo, Color(0xFF1AB7EA)),
+      'dailymotion' => const _SocialStyle(
+        SimpleIcons.dailymotion,
+        Color(0xFF0066DC),
+      ),
+      'whatsapp' => const _SocialStyle(SimpleIcons.whatsapp, Color(0xFF25D366)),
+      'telegram' => const _SocialStyle(SimpleIcons.telegram, Color(0xFF26A5E4)),
+      _ => _SocialStyle(Broken.video_play, cs.onSurface),
+    };
+  }
 }
 
 class _Pill extends StatelessWidget {
