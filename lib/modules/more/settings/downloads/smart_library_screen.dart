@@ -10,17 +10,20 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/local_indexer/engine/pipeline/discovery_stage.dart';
 import 'package:watchtower/local_indexer/engine/watcher/android_media_store.dart';
 import 'package:watchtower/local_indexer/engine/watcher/ios_media_library.dart';
+import 'package:watchtower/local_indexer/export/local_library_exporter.dart';
 import 'package:watchtower/local_indexer/metadata/local_media_metadata.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/local_indexer/providers/local_indexer_provider.dart';
 import 'package:watchtower/models/manga.dart' show ItemType;
+import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/audio_player/audio_player_screen.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/video_player/video_player_screen.dart';
 import 'package:watchtower/modules/more/settings/downloads/local_work_detail_sheet.dart';
 import 'package:watchtower/modules/widgets/animated_empty_state.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/providers/storage_provider.dart';
+import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 
 /// The global, non-destructive media index.
 ///
@@ -70,6 +73,12 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   _SmartLibraryFilter _filter = _SmartLibraryFilter.all;
   bool _starting = false;
 
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _isSearch = false;
+  String _searchQuery = '';
+  bool _exporting = false;
+
   /// Which scanner this screen drives. The route may pin it (opened from the
   /// Music tab), otherwise the user picks between Watch, Manga and Music here
   /// — previously the screen was always in Watch mode, so music and manga
@@ -86,6 +95,13 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_scan(fullRescan: false));
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
   }
 
   bool get _isManga => _itemType == ItemType.manga;
@@ -283,6 +299,103 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
     }).toList();
   }
 
+  /// Applies the text filter on top of the segmented filter.
+  ///
+  /// Searching matches the work title, the canonical key and any file name,
+  /// artist or album, so an episode whose display title differs from the card
+  /// still surfaces the right work.
+  List<LocalWork> _searchWorks(List<LocalWork> works) {
+    final query = _searchQuery.trim().toLowerCase();
+    if (query.isEmpty) return works;
+    return works.where((work) {
+      if (work.title.toLowerCase().contains(query) ||
+          work.canonicalKey.contains(query)) {
+        return true;
+      }
+      for (final file in work.files) {
+        if (file.title.toLowerCase().contains(query) ||
+            file.rawFilename.toLowerCase().contains(query) ||
+            (file.artist?.toLowerCase().contains(query) ?? false) ||
+            (file.album?.toLowerCase().contains(query) ?? false)) {
+          return true;
+        }
+      }
+      return false;
+    }).toList();
+  }
+
+  void _openSearch() {
+    setState(() {
+      _isSearch = true;
+      _searchQuery = '';
+    });
+  }
+
+  void _closeSearch() {
+    _searchFocus.unfocus();
+    _searchController.clear();
+    setState(() {
+      _isSearch = false;
+      _searchQuery = '';
+    });
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+  }
+
+  /// Writes the current scanner's works to the app's backup folder.
+  Future<void> _export(Set<LocalExportFormat> formats) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final l10n = context.l10n;
+    try {
+      final all = await ref.read(localWorksProvider.future);
+      // Export the whole scanner, not just the chip currently selected: the
+      // action is meant to hand the complete library to another tool.
+      final works = all.where((work) => _kindAllowed(work.kind)).toList();
+      if (works.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.smart_no_media_indexed)),
+          );
+        }
+        return;
+      }
+      final base = await StorageProvider().getDefaultDirectory();
+      if (base == null) throw StateError(l10n.smart_no_storage_root);
+      final directory = Directory(p.join(base.path, 'backup'));
+      final prefix = switch (_itemType) {
+        ItemType.manga => 'smart-library-manga',
+        ItemType.music => 'smart-library-music',
+        _ => 'smart-library-watch',
+      };
+      final files = await LocalLibraryExporter.export(
+        works: works,
+        formats: formats,
+        directory: directory,
+        prefix: prefix,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${l10n.exported} · ${files.map((f) => p.basename(f.path)).join(', ')}',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   String get _libraryTitle {
     if (_isMusic) return context.l10n.smart_library_music_title;
     if (_isManga) return context.l10n.smart_library_manga_title;
@@ -328,12 +441,22 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
               isManga: _isManga,
               isMusic: _isMusic,
               isScanning: isScanning,
+              isExporting: _exporting,
               discovered: scan.discovered > 0
                   ? scan.discovered
                   : (status?.discovered ?? 0),
               progress: scan.progress,
+              isSearch: _isSearch,
+              searchController: _searchController,
+              searchFocus: _searchFocus,
+              onSearchOpen: _openSearch,
+              onSearchClose: _closeSearch,
+              onSearchChanged: (value) =>
+                  setState(() => _searchQuery = value),
+              onSearchClear: _clearSearch,
               onScan: () => _scan(fullRescan: false),
               onFullRescan: () => _scan(fullRescan: true),
+              onExport: _export,
             ),
             if (widget.itemType == null)
               _TypeSelector(
@@ -365,7 +488,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
                     ],
                   ),
                   data: (allWorks) {
-                    final visible = _filterWorks(allWorks);
+                    final visible = _searchWorks(_filterWorks(allWorks));
                     return CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
@@ -409,15 +532,31 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   }
 
   void _openWork(LocalWork work) {
-    LocalWorkDetailSheet.show(context, work);
+    LocalWorkDetailSheet.show(
+      context,
+      work,
+      onPlay: (work, item) => unawaited(_playWork(work, file: item)),
+    );
   }
 
   /// Plays a work straight from its card, the way a media player behaves: a
-  /// track opens the audio player, a film or episode the video player. Without
-  /// this the Smart Library was a catalogue you could browse but not use.
-  void _playWork(LocalWork work) {
-    final item = work.files.isEmpty ? null : work.files.first;
+  /// track opens the audio player, a film or episode the video player.
+  ///
+  /// The title shown by the player is resolved from the same catalogue match
+  /// the card uses, so the overlay never falls back to the raw filename while
+  /// the card shows a nice title. For a series, each playlist entry carries its
+  /// own "Title · S01E03" label so skipping to the next episode keeps the two
+  /// views in sync.
+  Future<void> _playWork(LocalWork work, {LocalIndexedItem? file}) async {
+    final item = file ?? (work.files.isEmpty ? null : work.files.first);
     if (item == null) return;
+    final metadata = await LocalMediaMetadataStore.instance.get(item);
+    if (!mounted) return;
+    final catalogueTitle = metadata?.title.trim();
+    final baseTitle = catalogueTitle != null && catalogueTitle.isNotEmpty
+        ? catalogueTitle
+        : work.title;
+
     if (work.isMusic) {
       Navigator.of(context).push(
         MaterialPageRoute(
@@ -430,14 +569,29 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       );
       return;
     }
+
+    final titles = [
+      for (final entry in work.files) _episodeTitle(baseTitle, entry, work),
+    ];
+    final index = work.files.indexOf(item);
+    final selected = index >= 0 ? index : 0;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => VideoPlayerScreen(
           videoPath: item.filePath,
-          playlist: [for (final file in work.files) file.filePath],
+          playlist: [for (final entry in work.files) entry.filePath],
+          playlistTitles: titles,
+          initialIndex: selected,
+          title: titles[selected],
         ),
       ),
     );
+  }
+
+  String _episodeTitle(String base, LocalIndexedItem item, LocalWork work) {
+    if (!work.isSeries) return base;
+    final key = item.episodeKey;
+    return key.isEmpty ? base : '$base · $key';
   }
 }
 
@@ -493,87 +647,210 @@ class _Header extends StatelessWidget {
   final bool isManga;
   final bool isMusic;
   final bool isScanning;
+  final bool isExporting;
   final int discovered;
   final double? progress;
+  final bool isSearch;
+  final TextEditingController searchController;
+  final FocusNode searchFocus;
+  final VoidCallback onSearchOpen;
+  final VoidCallback onSearchClose;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClear;
   final VoidCallback onScan;
   final VoidCallback onFullRescan;
+  final ValueChanged<Set<LocalExportFormat>> onExport;
 
   const _Header({
     required this.title,
     required this.isManga,
     required this.isMusic,
     required this.isScanning,
+    required this.isExporting,
     required this.discovered,
     required this.progress,
+    required this.isSearch,
+    required this.searchController,
+    required this.searchFocus,
+    required this.onSearchOpen,
+    required this.onSearchClose,
+    required this.onSearchChanged,
+    required this.onSearchClear,
     required this.onScan,
     required this.onFullRescan,
+    required this.onExport,
   });
+
+  Widget _menuRow(IconData icon, String label) => Row(
+    children: [
+      Icon(icon, size: 18),
+      const SizedBox(width: 10),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ],
+  );
+
+  Widget _titleBlock(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      key: const ValueKey('smart-library-title'),
+      children: [
+        Icon(
+          isMusic
+              ? Broken.musicnote
+              : isManga
+              ? Broken.book
+              : Broken.video_play,
+          size: 22,
+          color: cs.primary,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  color: cs.onSurface,
+                ),
+              ),
+              if (isScanning)
+                Text(
+                  progress != null
+                      ? context.l10n.smart_scanning_storage_percent(
+                          (progress! * 100).clamp(0, 100).floor(),
+                        )
+                      : context.l10n.smart_scanning_storage_count(discovered),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 6),
       child: Row(
         children: [
-          Icon(
-            isMusic
-                ? Broken.musicnote
-                : isManga
-                ? Broken.book
-                : Broken.video_play,
-            size: 22,
-            color: cs.primary,
-          ),
-          const SizedBox(width: 10),
+          // Search opens with the same fade + horizontal reveal the Library
+          // app bar uses, and the same glyph, so both surfaces feel identical.
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                    color: cs.onSurface,
-                  ),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: SizeTransition(
+                  sizeFactor: animation,
+                  axis: Axis.horizontal,
+                  alignment: Alignment.centerLeft,
+                  child: child,
                 ),
-                if (isScanning)
-                  Text(
-                    progress != null
-                        ? context.l10n.smart_scanning_storage_percent(
-                            (progress! * 100).clamp(0, 100).floor(),
-                          )
-                        : context.l10n.smart_scanning_storage_count(discovered),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: cs.onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-              ],
+              ),
+              child: isSearch
+                  ? SeachFormTextField(
+                      key: const ValueKey('smart-library-search-field'),
+                      controller: searchController,
+                      focusNode: searchFocus,
+                      autofocus: true,
+                      onChanged: onSearchChanged,
+                      onPressed: onSearchClose,
+                      onSuffixPressed: onSearchClear,
+                    )
+                  : _titleBlock(context),
             ),
           ),
           if (isScanning)
             const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14),
+              padding: EdgeInsets.symmetric(horizontal: 10),
               child: SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2.4),
               ),
             )
-          else
+          else if (!isSearch)
             IconButton(
-              tooltip: context.l10n.smart_search_changes,
-              onPressed: onScan,
-              icon: const Icon(Broken.refresh_2),
+              tooltip: l10n.search,
+              onPressed: onSearchOpen,
+              icon: const Icon(Broken.search_normal_1),
             ),
-          IconButton(
-            tooltip: context.l10n.smart_verify_storage,
-            onPressed: isScanning ? null : onFullRescan,
-            icon: const Icon(Broken.search_zoom_in),
+          AdaptiveOverlayMenu<int>(
+            tooltip: l10n.more,
+            icon: const Icon(Broken.more_2),
+            menuWidth: 270,
+            itemBuilder: (context) => [
+              PopupMenuItem<int>(
+                value: 0,
+                enabled: !isScanning,
+                child: _menuRow(
+                  Broken.refresh_left_square,
+                  l10n.smart_search_changes,
+                ),
+              ),
+              PopupMenuItem<int>(
+                value: 1,
+                enabled: !isScanning,
+                child: _menuRow(
+                  Broken.search_zoom_in,
+                  l10n.smart_verify_storage,
+                ),
+              ),
+              const PopupMenuDivider(),
+              for (final (value, format) in [
+                (2, LocalExportFormat.json),
+                (3, LocalExportFormat.markdown),
+                (4, LocalExportFormat.csv),
+                (5, LocalExportFormat.text),
+              ])
+                PopupMenuItem<int>(
+                  value: value,
+                  enabled: !isExporting,
+                  child: _menuRow(
+                    Broken.document_text,
+                    '${l10n.export_metadata} · ${format.label}',
+                  ),
+                ),
+              PopupMenuItem<int>(
+                value: 6,
+                enabled: !isExporting,
+                child: _menuRow(
+                  Broken.folder_open,
+                  '${l10n.export_metadata} · ${l10n.home_tab_all}',
+                ),
+              ),
+            ],
+            onSelected: (value) {
+              final formats = switch (value) {
+                2 => {LocalExportFormat.json},
+                3 => {LocalExportFormat.markdown},
+                4 => {LocalExportFormat.csv},
+                5 => {LocalExportFormat.text},
+                6 => LocalExportFormat.values.toSet(),
+                _ => null,
+              };
+              if (value == 0) {
+                onScan();
+              } else if (value == 1) {
+                onFullRescan();
+              } else if (formats != null) {
+                onExport(formats);
+              }
+            },
           ),
         ],
       ),
@@ -615,7 +892,7 @@ class _ScanProgressBar extends StatelessWidget {
         processed,
         total,
       ),
-      // Enrichment is one lookup at a time with a rate-limit pause between
+      // Enrichment runs a small concurrent pool with rate-limit pauses between
       // calls, so a fixed label looks frozen. Show the real counter.
       SmartLibraryScanPhase.enriching =>
         total > 0
@@ -777,7 +1054,12 @@ class _WorkSliverGrid extends StatelessWidget {
         delegate: SliverChildBuilderDelegate(
           (context, i) => _WorkCard(
             work: works[i],
-            onTap: () => onPlay(works[i]),
+            // A series has many files: tapping it must open the episode list
+            // instead of silently playing episode 1. A movie or a track has a
+            // single obvious action, so it plays straight away.
+            onTap: () => works[i].isSeries
+                ? onOpen(works[i])
+                : onPlay(works[i]),
             onLongPress: () => onOpen(works[i]),
           ),
           childCount: works.length,
@@ -791,9 +1073,9 @@ class _WorkCard extends StatelessWidget {
   final LocalWork work;
   final VoidCallback onTap;
 
-  /// Opens the detail sheet. Tapping the card plays the work, the way a media
-  /// player behaves; the sheet is where the user fixes a wrong entry, so it
-  /// sits behind a long press instead of competing with playback.
+  /// Opens the detail sheet. For a series this is also the tap action, because
+  /// the card stands for a whole season and the user must pick an episode. The
+  /// sheet is where a wrong entry is fixed too.
   final VoidCallback onLongPress;
 
   const _WorkCard({
@@ -810,6 +1092,12 @@ class _WorkCard extends StatelessWidget {
       builder: (context, snapshot) {
         final metadata = snapshot.data;
         final poster = metadata?.posterUrl;
+        // A music work is an album, so its card title is the album name, not
+        // the first track's title the metadata record carries.
+        final album = metadata?.album?.trim();
+        final displayTitle = work.isMusic
+            ? (album != null && album.isNotEmpty ? album : work.title)
+            : (metadata?.title ?? work.title);
         return InkWell(
           onTap: onTap,
           onLongPress: onLongPress,
@@ -861,7 +1149,7 @@ class _WorkCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                metadata?.title ?? work.title,
+                displayTitle,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

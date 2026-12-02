@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
+import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/local_indexer/normalizer/name_normalizer.dart';
 
 void main() {
@@ -119,5 +120,111 @@ void main() {
         );
       }
     });
+
+    test('episode titles do not split a season into separate works', () {
+      final first = NameNormalizer.normalize(
+        '/Shows/Breaking.Bad.S01E01.1080p.WEB-DL.mkv',
+      );
+      final second = NameNormalizer.normalize(
+        '/Shows/Breaking.Bad.S01E02.1080p.WEB-DL.mkv',
+      );
+
+      expect(first.title, 'Breaking Bad');
+      expect(second.title, 'Breaking Bad');
+      expect(first.canonicalKey, second.canonicalKey);
+    });
+
+    test('drops the episode name that follows a bare episode number', () {
+      final result = NameNormalizer.normalize(
+        '/Shows/The.Walking.Dead.-.01.-.Days.Gone.Bye.mkv',
+      );
+
+      expect(result.title, 'The Walking Dead');
+      expect(result.episode, 1);
+    });
+
+    test('keeps a work name that follows an episode marker', () {
+      final result = NameNormalizer.normalize(
+        '/Shows/S01E01 - Pilot.mkv',
+      );
+
+      expect(result.title, 'Pilot');
+      expect(result.episode, 1);
+    });
+
+    test('uses the show folder when the filename only has the episode name', () {
+      final result = NameNormalizer.normalize(
+        '/Shows/Breaking Bad/Season 1/S01E01 - Pilot.mkv',
+      );
+
+      expect(result.title, 'Breaking Bad');
+      expect(result.canonicalKey, 'breaking bad');
+      expect(result.episode, 1);
+    });
   });
+
+  group('Smart Library work grouping', () {
+    test('groups every episode of a season under one work', () {
+      final items = [
+        _item('/Shows/Breaking.Bad.S01E01.mkv'),
+        _item('/Shows/Breaking.Bad.S01E02.mkv'),
+        _item('/Shows/Breaking.Bad.S01E03.mkv'),
+      ];
+
+      final works = LocalWork.group(items);
+
+      expect(works, hasLength(1));
+      expect(works.single.title, 'Breaking Bad');
+      expect(works.single.files, hasLength(3));
+      expect(works.single.episodes, [1, 2, 3]);
+      expect(works.single.missingEpisodes, isEmpty);
+    });
+
+    test('keeps seasons apart and reports the missing episode', () {
+      final items = [
+        _item('/Shows/Breaking.Bad.S01E01.mkv'),
+        _item('/Shows/Breaking.Bad.S01E03.mkv'),
+        _item('/Shows/Breaking.Bad.S02E01.mkv'),
+      ];
+
+      final works = LocalWork.group(items);
+
+      expect(works, hasLength(2));
+      final seasonOne = works.firstWhere((work) => work.season == 1);
+      expect(seasonOne.missingEpisodes, [2]);
+      final seasonTwo = works.firstWhere((work) => work.season == 2);
+      expect(seasonTwo.episodes, [1]);
+    });
+
+    test('groups an episode named after its title with the rest of the season',
+        () {
+      final items = [
+        _item('/Shows/Breaking Bad/Season 1/S01E01 - Pilot.mkv'),
+        _item('/Shows/Breaking Bad/Season 1/Breaking.Bad.S01E02.mkv'),
+        _item('/Shows/Breaking Bad/Season 1/S01E03.mkv'),
+      ];
+
+      final works = LocalWork.group(items);
+
+      expect(works, hasLength(1));
+      expect(works.single.title, 'Breaking Bad');
+      expect(works.single.episodes, [1, 2, 3]);
+    });
+  });
+}
+
+LocalIndexedItem _item(String path) {
+  final parsed = NameNormalizer.normalize(path);
+  return LocalIndexedItem()
+    ..canonicalKey = parsed.canonicalKey
+    ..title = parsed.title
+    ..kind = parsed.kind
+    ..season = parsed.season
+    ..episode = parsed.episode
+    ..filePath = path
+    ..fileSize = 1024
+    ..modifiedAt = 0
+    ..rawFilename = path.split('/').last
+    ..confidence = parsed.confidence
+    ..indexedAt = 0;
 }

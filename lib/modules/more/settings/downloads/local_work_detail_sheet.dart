@@ -21,14 +21,23 @@ import 'package:watchtower/providers/l10n_providers.dart';
 class LocalWorkDetailSheet extends ConsumerStatefulWidget {
   final LocalWork work;
 
-  const LocalWorkDetailSheet({required this.work, super.key});
+  /// Plays one file of the work. Supplying it adds a play action to every row,
+  /// which is the only way to open episode 2..N of a series: tapping the card
+  /// opens this list, and the card's quick action can only start episode 1.
+  final void Function(LocalWork work, LocalIndexedItem item)? onPlay;
 
-  static Future<void> show(BuildContext context, LocalWork work) {
+  const LocalWorkDetailSheet({required this.work, this.onPlay, super.key});
+
+  static Future<void> show(
+    BuildContext context,
+    LocalWork work, {
+    void Function(LocalWork work, LocalIndexedItem item)? onPlay,
+  }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => LocalWorkDetailSheet(work: work),
+      builder: (_) => LocalWorkDetailSheet(work: work, onPlay: onPlay),
     );
   }
 
@@ -250,13 +259,28 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              _work.title,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
+            FutureBuilder<LocalMediaMetadata?>(
+              future: _work.files.isEmpty
+                  ? Future<LocalMediaMetadata?>.value()
+                  : LocalMediaMetadataStore.instance.get(_work.files.first),
+              builder: (context, snapshot) {
+                // A music work is an album: show the album name, not the
+                // first track's title carried by the metadata record.
+                final catalogue = _work.isMusic
+                    ? snapshot.data?.album?.trim()
+                    : snapshot.data?.title.trim();
+                final title = catalogue != null && catalogue.isNotEmpty
+                    ? catalogue
+                    : _work.title;
+                return Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 4),
             Text(
@@ -293,13 +317,31 @@ class _LocalWorkDetailSheetState extends ConsumerState<LocalWorkDetailSheet> {
                   return ListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
+                    leading: widget.onPlay == null
+                        ? null
+                        : IconButton(
+                            tooltip: l10n.player,
+                            onPressed: _busy
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onPlay!(_work, item);
+                                  },
+                            icon: Icon(
+                              _work.isMusic ? Broken.play : Broken.video_play,
+                              size: 20,
+                            ),
+                          ),
                     title: Text(
                       item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      p.basename(item.filePath),
+                      [
+                        if (item.episodeKey.isNotEmpty) item.episodeKey,
+                        p.basename(item.filePath),
+                      ].join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 11),

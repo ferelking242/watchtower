@@ -30,6 +30,11 @@ class LocalMetadataResolver {
   /// when this starts, so it must never hold the scan hostage.
   static const _enrichmentDeadline = Duration(minutes: 2);
   static const _requestSpacing = Duration(milliseconds: 250);
+
+  /// Simultaneous TMDB/AniList lookups. MusicBrainz is excluded because it
+  /// rate-limits per client; three keeps a scan fast without a request burst
+  /// that a catalogue would answer with 429.
+  static const _maximumConcurrentLookups = 3;
   // MusicBrainz allows one request per second per client and answers 503 when
   // it is exceeded; TMDB/AniList tolerate the tighter [_requestSpacing].
   static const _musicBrainzSpacing = Duration(milliseconds: 1100);
@@ -92,12 +97,18 @@ class LocalMetadataResolver {
   }
 
   /// [onProgress] is called after every lookup with the number of entries
-  /// already looked up and the size of the work list. Enrichment is strictly
-  /// sequential (MusicBrainz requires ~1 s between calls), so without it the
-  /// UI shows an unchanging "enriching" label for minutes on a real library.
+  /// already looked up and the size of the work list. Without it the UI shows
+  /// an unchanging "enriching" label while a real library is being resolved.
+  ///
+  /// Video lookups (TMDB/AniList) run concurrently: they are independent HTTP
+  /// requests, and doing them one by one was what made a scan linger for tens
+  /// of seconds after the library was already usable. MusicBrainz stays
+  /// sequential because it throttles per client, and the whole pass keeps its
+  /// lookup ceiling and deadline.
   Future<LocalMetadataEnrichmentSummary> enrich(
     Iterable<LocalIndexedItem> items, {
     void Function(int done, int total)? onProgress,
+    bool force = false,
   }) async {
     final store = LocalMediaMetadataStore.instance;
     final unique = <String, LocalIndexedItem>{};
@@ -125,17 +136,21 @@ class LocalMetadataResolver {
     // "enriching" for minutes after the library itself was already usable.
     final deadline = DateTime.now().add(_enrichmentDeadline);
 
-    for (final item in candidates) {
-      if (lookedUp >= _maximumLookupsPerScan) break;
-      if (DateTime.now().isAfter(deadline)) break;
-      if (!await store.shouldRetry(item)) continue;
+    bool canContinue() =>
+        lookedUp < _maximumLookupsPerScan && !DateTime.now().isAfter(deadline);
 
+    Future<bool> prepare(LocalIndexedItem item) async {
+      if (!canContinue()) return false;
+      if (!await store.shouldRetry(item, force: force)) return false;
       if (_usesTmdb(item) && tmdbReadToken.isEmpty) {
         tmdbUnavailable = true;
-        continue;
+        return false;
       }
-
       lookedUp++;
+      return true;
+    }
+
+    Future<void> resolve(LocalIndexedItem item) async {
       try {
         final metadata = switch (item.kind) {
           LocalMediaKind.music => await _resolveMusicBrainz(
@@ -164,7 +179,36 @@ class LocalMetadataResolver {
         failed++;
       }
       onProgress?.call(lookedUp, candidates.length);
-      await Future<void>.delayed(_spacingFor(item));
+    }
+
+    // Video/anime/manga: independent requests, run them side by side.
+    final concurrent = candidates
+        .where((item) => item.kind != LocalMediaKind.music)
+        .toList(growable: false);
+    var cursor = 0;
+    Future<void> worker() async {
+      while (canContinue()) {
+        final index = cursor++;
+        if (index >= concurrent.length) return;
+        final item = concurrent[index];
+        if (!await prepare(item)) continue;
+        await resolve(item);
+        await Future<void>.delayed(_requestSpacing);
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < _maximumConcurrentLookups; i++) worker(),
+    ]);
+
+    // MusicBrainz allows one request per second per client, so tracks keep the
+    // old sequential path.
+    for (final item in candidates.where(
+      (item) => item.kind == LocalMediaKind.music,
+    )) {
+      if (!await prepare(item)) continue;
+      await resolve(item);
+      await Future<void>.delayed(_musicBrainzSpacing);
     }
 
     return LocalMetadataEnrichmentSummary(
@@ -183,11 +227,6 @@ class LocalMetadataResolver {
       kind == LocalMediaKind.music
       ? _minimumMusicConfidence
       : _minimumFileConfidence;
-
-  /// MusicBrainz throttles harder than the other providers, so a music lookup
-  /// waits longer before the next request.
-  Duration _spacingFor(LocalIndexedItem item) =>
-      item.kind == LocalMediaKind.music ? _musicBrainzSpacing : _requestSpacing;
 
   bool _isSupported(LocalIndexedItem item) => switch (item.kind) {
     LocalMediaKind.movie ||

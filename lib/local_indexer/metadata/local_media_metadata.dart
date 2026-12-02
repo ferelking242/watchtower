@@ -95,11 +95,18 @@ class LocalMediaMetadataStore {
     return LocalMediaMetadata.fromJson(record);
   }
 
-  Future<bool> shouldRetry(LocalIndexedItem item) async {
+  /// Whether a lookup should run for [item].
+  ///
+  /// [force] ignores the negative-cache age for entries that previously
+  /// failed, but a positive match is never re-fetched: "check all storage" is
+  /// about re-reading files, not about hitting the providers again for works
+  /// that are already resolved.
+  Future<bool> shouldRetry(LocalIndexedItem item, {bool force = false}) async {
     await _ensureLoaded();
     final record = _records![keyFor(item)];
     if (record == null) return true;
     if (record['status'] == 'found') return false;
+    if (force) return true;
     final updatedAt = (record['updatedAt'] as num?)?.toInt() ?? 0;
     return DateTime.now().millisecondsSinceEpoch - updatedAt >
         _negativeCacheDuration.inMilliseconds;

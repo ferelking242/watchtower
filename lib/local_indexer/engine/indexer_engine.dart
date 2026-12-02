@@ -105,9 +105,15 @@ class IndexerEngine {
   ///
   /// Grâce au cache intelligent, les fichiers non modifiés sont ignorés.
   /// Seuls les nouveaux fichiers ou les fichiers modifiés sont analysés.
+  ///
+  /// [forceReanalyze] bypasses that cache. It is what the explicit "check all
+  /// storage" action needs: a parser or grouping change must be applied to
+  /// files that were indexed by an older build, and their size/mtime did not
+  /// change. It costs one name analysis per file, never a file read.
   Future<IndexerStats> scan(
     List<String> roots, {
     LocalScanMode mode = LocalScanMode.videos,
+    bool forceReanalyze = false,
   }) async {
     if (!_initialized) await initialize();
     if (_scanning) return IndexerStats.empty();
@@ -170,11 +176,13 @@ class IndexerEngine {
 
           // Batch cache check: one Isar query for the whole chunk instead of
           // one awaited query per file.
-          final unchanged = await _cache.unchangedPaths(
-            paths: [for (final f in chunk) f.path],
-            sizes: [for (final f in chunk) f.size],
-            modifiedAts: [for (final f in chunk) f.modifiedAt],
-          );
+          final unchanged = forceReanalyze
+              ? const <String>{}
+              : await _cache.unchangedPaths(
+                  paths: [for (final f in chunk) f.path],
+                  sizes: [for (final f in chunk) f.size],
+                  modifiedAts: [for (final f in chunk) f.modifiedAt],
+                );
 
           final toAnalyze = <DiscoveredFile>[];
           for (final file in chunk) {
@@ -512,14 +520,24 @@ class IndexerEngine {
     }
     if (candidates.isEmpty) return 0;
 
-    // Await each existence check: a synchronous existsSync per indexed item
-    // blocked the UI isolate for the whole library and Android killed the app
-    // before the scan could finish.
+    // Probe the filesystem in small concurrent batches: a sequential
+    // `await exists()` per indexed item made the tail of every scan wait on
+    // one stat syscall at a time, while a synchronous `existsSync` blocked the
+    // UI isolate for the whole library.
     final missing = <LocalIndexedItem>[];
-    for (final item in candidates) {
-      if (item.filePath.startsWith('content://') ||
-          !await File(item.filePath).exists()) {
-        missing.add(item);
+    const probeBatch = 32;
+    for (var start = 0; start < candidates.length; start += probeBatch) {
+      final next = start + probeBatch;
+      final end = next < candidates.length ? next : candidates.length;
+      final slice = candidates.sublist(start, end);
+      final results = await Future.wait([
+        for (final item in slice)
+          item.filePath.startsWith('content://')
+              ? Future<bool>.value(true)
+              : File(item.filePath).exists(),
+      ]);
+      for (var i = 0; i < slice.length; i++) {
+        if (results[i]) missing.add(slice[i]);
       }
     }
     if (missing.isEmpty) return 0;

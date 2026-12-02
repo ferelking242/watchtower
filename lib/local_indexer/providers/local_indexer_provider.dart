@@ -147,10 +147,15 @@ class LocalIndexerScan extends _$LocalIndexerScan {
 
   /// Runs a scan over [roots] and enriches the result, mirroring progress into
   /// a system notification so it is visible with the app in the background.
+  ///
+  /// [verifyAll] is set by the explicit "check all storage" action: the
+  /// enrichment then ignores its negative cache and retries entries that were
+  /// previously left unmatched.
   Future<void> scan(
     List<String> roots, {
     LocalScanMode mode = LocalScanMode.videos,
     Locale locale = const Locale('en'),
+    bool verifyAll = false,
   }) async {
     if (state.isBusy) return;
     final notifications = LocalIndexerNotificationService.instance;
@@ -212,12 +217,16 @@ class LocalIndexerScan extends _$LocalIndexerScan {
 
     try {
       await engine.initialize();
-      await engine.scan(roots, mode: mode);
+      await engine.scan(
+        roots,
+        mode: mode,
+        forceReanalyze: verifyAll,
+      );
       await engine.startWatching(roots, mode: mode);
       _invalidate();
 
       state = state.copyWith(phase: SmartLibraryScanPhase.enriching);
-      final summary = await _enrich();
+      final summary = await _enrich(force: verifyAll);
 
       state = state.copyWith(
         phase: SmartLibraryScanPhase.done,
@@ -267,12 +276,13 @@ class LocalIndexerScan extends _$LocalIndexerScan {
     Locale locale = const Locale('en'),
   }) => scan(roots, mode: mode, locale: locale);
 
-  /// A deliberate full verification still reuses unchanged file signatures.
+  /// A deliberate full verification still reuses unchanged file signatures,
+  /// but asks the metadata providers again for entries that failed before.
   Future<void> fullRescan(
     List<String> roots, {
     LocalScanMode mode = LocalScanMode.videos,
     Locale locale = const Locale('en'),
-  }) => scan(roots, mode: mode, locale: locale);
+  }) => scan(roots, mode: mode, locale: locale, verifyAll: true);
 
   /// Démarre la surveillance temps réel après un premier scan.
   Future<void> startWatching(
@@ -295,12 +305,14 @@ class LocalIndexerScan extends _$LocalIndexerScan {
     ref.invalidate(localWorksProvider);
   }
 
-  Future<LocalMetadataEnrichmentSummary?> _enrich() async {
+  Future<LocalMetadataEnrichmentSummary?> _enrich({bool force = false}) async {
     try {
       final works = await ref.read(localWorksProvider.future);
       final items = [for (final work in works) work.files.first];
+      DateTime? lastRefresh;
       final summary = await LocalMetadataResolver.instance.enrich(
         items,
+        force: force,
         onProgress: (done, total) {
           if (total <= 0) return;
           state = state.copyWith(
@@ -308,7 +320,15 @@ class LocalIndexerScan extends _$LocalIndexerScan {
             processed: done,
             total: total,
           );
-          ref.invalidate(localWorksProvider);
+          // Rebuilding the whole grid on every lookup made a 30-entry pass
+          // reload the index 30 times. Once a second is enough for the cards
+          // to fill in while the pass runs.
+          final now = DateTime.now();
+          if (lastRefresh == null ||
+              now.difference(lastRefresh!) > const Duration(seconds: 1)) {
+            lastRefresh = now;
+            ref.invalidate(localWorksProvider);
+          }
         },
       );
       ref.invalidate(localWorksProvider);

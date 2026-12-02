@@ -20,12 +20,23 @@ class VideoPlayerScreen extends StatefulWidget {
   final List<AssetEntity>? assetPlaylist;
   final int? initialIndex;
 
+  /// Human title for the overlay. Smart Library passes the catalogue/series
+  /// title here so the player shows the same name as the card the user tapped
+  /// instead of the raw filename.
+  final String? title;
+
+  /// Optional per-entry titles, parallel to [playlist]. Used when the player
+  /// moves to the next episode so the overlay follows the current file.
+  final List<String>? playlistTitles;
+
   const VideoPlayerScreen({
     super.key,
     required this.videoPath,
     this.playlist,
     this.assetPlaylist,
     this.initialIndex,
+    this.title,
+    this.playlistTitles,
   });
 
   @override
@@ -389,6 +400,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
   }
 
   String get _fileName {
+    final titles = widget.playlistTitles;
+    if (titles != null && _currentIndex < titles.length) {
+      final title = titles[_currentIndex].trim();
+      if (title.isNotEmpty) return title;
+    }
+    final explicit = widget.title?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
     String currentPath = widget.videoPath;
     if (widget.playlist != null && _currentIndex < widget.playlist!.length) {
       final item = widget.playlist![_currentIndex];

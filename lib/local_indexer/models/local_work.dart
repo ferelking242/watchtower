@@ -112,7 +112,7 @@ class LocalWork {
               ? (first.album?.trim().isNotEmpty ?? false
                     ? first.album!.trim()
                     : first.title)
-              : first.title,
+              : _representativeTitle(files),
           kind: first.kind,
           season: first.kind == LocalMediaKind.movie ||
                   first.kind == LocalMediaKind.music
@@ -129,5 +129,36 @@ class LocalWork {
       return (a.season ?? 0).compareTo(b.season ?? 0);
     });
     return works;
+  }
+
+  /// Picks the title that best represents every file in the bucket.
+  ///
+  /// Files of one work usually share the same parsed title, but a season can
+  /// contain an odd filename ("Show - 01 - Pilot") whose parse differs. Using
+  /// `files.first` made the displayed title depend on episode order; the most
+  /// frequent title (then the most confident one) is stable across rescans and
+  /// matches what the player shows.
+  static String _representativeTitle(List<LocalIndexedItem> files) {
+    final counts = <String, int>{};
+    final display = <String, String>{};
+    final confidence = <String, double>{};
+    for (final file in files) {
+      final title = file.title.trim();
+      if (title.isEmpty) continue;
+      final key = title.toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+      display.putIfAbsent(key, () => title);
+      final previous = confidence[key] ?? 0;
+      if (file.confidence > previous) confidence[key] = file.confidence;
+    }
+    if (counts.isEmpty) return files.first.title;
+    final best = counts.keys.reduce((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      if (byCount != 0) return byCount > 0 ? b : a;
+      final byConfidence = (confidence[b] ?? 0).compareTo(confidence[a] ?? 0);
+      if (byConfidence != 0) return byConfidence > 0 ? b : a;
+      return b.length > a.length ? b : a;
+    });
+    return display[best]!;
   }
 }

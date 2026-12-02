@@ -124,9 +124,10 @@ class NameNormalizer {
       final lastIndex = tokens.length - 1;
       final prevIndex = lastIndex - 1;
       final last = tokens[lastIndex];
+      // A title after an episode marker ("S01E01 - Pilot") is not a release
+      // group: only a token that follows a quality/language/noise tag is.
       final precededByMetadata =
           quality.consumedIndices.contains(prevIndex) ||
-          episode.consumedIndices.contains(prevIndex) ||
           lang.consumedIndices.contains(prevIndex) ||
           NoiseRemover.isNoise(tokens[prevIndex]);
       if (_stem(filename).contains('-') &&
@@ -149,14 +150,40 @@ class NameNormalizer {
     };
 
     // ── 7. Tokens restants → candidats titre ──────────────────────────────
-    final titleTokens = <String>[];
-    for (var i = 0; i < tokens.length; i++) {
-      if (excluded.contains(i)) continue;
-      final t = tokens[i];
-      if (NoiseRemover.isNoise(t)) continue;
-      // Ignorer les tokens purement numériques résiduels
-      if (RegExp(r'^\d+$').hasMatch(t)) continue;
-      titleTokens.add(t);
+    // When an episode marker is present, everything after it is the episode
+    // title, not the series title. Keeping those tokens gave every episode of
+    // a show its own title ("Show Episode Name") and therefore its own
+    // canonical key: the Smart Library split the season into one work per
+    // episode and looked each one up separately. Only the tokens before the
+    // first marker identify the work.
+    final markerStart = episode.consumedIndices.isEmpty
+        ? null
+        : episode.consumedIndices.reduce((a, b) => a < b ? a : b);
+
+    List<String> collectTitleTokens({required bool beforeMarker}) {
+      final result = <String>[];
+      for (var i = 0; i < tokens.length; i++) {
+        if (excluded.contains(i)) continue;
+        if (markerStart != null &&
+            (beforeMarker ? i >= markerStart : i < markerStart)) {
+          continue;
+        }
+        final t = tokens[i];
+        if (NoiseRemover.isNoise(t)) continue;
+        // Ignorer les tokens purement numériques résiduels
+        if (RegExp(r'^\d+$').hasMatch(t)) continue;
+        result.add(t);
+      }
+      return result;
+    }
+
+    var titleTokens = collectTitleTokens(beforeMarker: true);
+    // "S01E01 - The Title" puts the work name after the marker; fall back to
+    // those tokens only when nothing usable precedes it.
+    var titleFromMarker = false;
+    if (titleTokens.isEmpty && markerStart != null) {
+      titleTokens = collectTitleTokens(beforeMarker: false);
+      titleFromMarker = titleTokens.isNotEmpty;
     }
 
     // ── 8. Reconstitution du titre ────────────────────────────────────────
@@ -206,6 +233,16 @@ class NameNormalizer {
       album = tagAlbum?.trim().isNotEmpty == true
           ? tagAlbum!.trim()
           : musicMeta.album;
+    } else if (kind == LocalMediaKind.series || kind == LocalMediaKind.anime) {
+      // "Breaking Bad/Season 1/S01E01 - Pilot.mkv" carries no work name in
+      // the filename: the episode title must not become the work title, or
+      // the season splits into one work per episode. The show folder is the
+      // only reliable source, so use it when the parse had to fall back to
+      // the post-marker tokens (or found nothing at all).
+      if (titleFromMarker || title.isEmpty) {
+        final parentTitle = _seriesParentTitle(filename);
+        if (parentTitle != null) title = parentTitle;
+      }
     }
 
     // ── 10. Clé canonique ────────────────────────────────────────────────
@@ -396,6 +433,79 @@ class NameNormalizer {
           i + 1 < parts.length - 1) {
         return _cleanTitle(parts[i + 1]);
       }
+    }
+    return null;
+  }
+
+  /// The show folder for an episode file whose own name carries no work title.
+  ///
+  /// Walks up from the file until a folder that is not a generic container
+  /// ("Shows", "Downloads", "Season 2", "Disc 1", …) is found. The year in
+  /// "Breaking Bad (2008)" is dropped so the key matches the filenames that
+  /// carry the show name.
+  static String? _seriesParentTitle(String filename) {
+    final parts = filename
+        .split(RegExp(r'[/\\]'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.length < 2) return null;
+    const generic = {
+      'shows',
+      'show',
+      'series',
+      'serie',
+      'séries',
+      'tv',
+      'television',
+      'anime',
+      'animes',
+      'anime series',
+      'downloads',
+      'download',
+      'videos',
+      'video',
+      'movies',
+      'movie',
+      'films',
+      'film',
+      'media',
+      'sdcard',
+      'storage',
+      'emulated',
+      'specials',
+      'extras',
+      'featurettes',
+      'bonus',
+      'samples',
+      '0',
+    };
+    final season = RegExp(
+      r'^(?:season|saison|staffel|temporada)[ ._-]*\d{1,3}\b',
+      caseSensitive: false,
+    );
+    final shortSeason = RegExp(r'^s\d{1,3}$', caseSensitive: false);
+    final disc = RegExp(
+      r'^(?:disc|disk|cd|dvd)[ ._-]*\d{1,3}\b',
+      caseSensitive: false,
+    );
+    final year = RegExp(r'^(?:19|20)\d{2}$');
+    for (var i = parts.length - 2; i >= 0; i--) {
+      final raw = parts[i].trim();
+      if (raw.isEmpty) continue;
+      final lower = raw.toLowerCase();
+      if (generic.contains(lower) ||
+          season.hasMatch(lower) ||
+          shortSeason.hasMatch(lower) ||
+          disc.hasMatch(lower) ||
+          year.hasMatch(lower)) {
+        continue;
+      }
+      final cleaned = _cleanTitle(
+        raw
+            .replaceAll(RegExp(r'[._]+'), ' ')
+            .replaceAll(RegExp(r'[\[\(]\s*(?:19|20)\d{2}\s*[\]\)]'), ' '),
+      );
+      return cleaned.isEmpty ? null : cleaned;
     }
     return null;
   }
