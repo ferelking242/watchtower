@@ -230,6 +230,40 @@ import 'dart:isolate';
       );
     }
 
+    /// The package deduplicates streams by tag, so a single manifest call with
+    /// several clients keeps only the first client's URLs. Query each client
+    /// separately to keep every client's CDN URL as a playback fallback.
+    static Future<StreamManifest> _fetchManifestPerClient(
+      String videoId,
+    ) async {
+      final streams = <AudioOnlyStreamInfo>[];
+      Object? lastError;
+      StackTrace? lastStack;
+
+      for (final client in _manifestClients) {
+        try {
+          final manifest = await _youtubeExplode.manifest(
+            videoId,
+            requireWatchPage: false,
+            ytClients: [client],
+          );
+          streams.addAll(_mapAudioStreams(manifest).audioOnly);
+        } catch (error, stack) {
+          lastError = error;
+          lastStack = stack;
+          debugPrint(
+            '[Music] YouTube manifest failed for $videoId with '
+            '${client.payload['context']?['client']?['clientName']}: $error',
+          );
+        }
+      }
+
+      if (streams.isEmpty && lastError != null) {
+        Error.throwWithStackTrace(lastError, lastStack!);
+      }
+      return StreamManifest(streams);
+    }
+
     @override
     Future<StreamManifest> getStreamManifest(String videoId) async {
       await IsolatedYoutubeExplode.initialize();
@@ -237,12 +271,7 @@ import 'dart:isolate';
       Object? lastError;
       StackTrace? lastStack;
       try {
-        final streamManifest = await _youtubeExplode.manifest(
-          videoId,
-          requireWatchPage: false,
-          ytClients: _manifestClients,
-        );
-        final mapped = _mapAudioStreams(streamManifest);
+        final mapped = await _fetchManifestPerClient(videoId);
         if (mapped.audioOnly.isNotEmpty) return mapped;
         debugPrint(
           '[Music] YouTube manifest for $videoId had no audio streams; '
