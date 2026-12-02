@@ -507,18 +507,6 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                   mangaList: mangaList,
                   itemType: _currentType,
                 ),
-                onReindexDownloads: () => _runMaintenance(
-                  context,
-                  notifTitle: l10n.settings_reindex_downloads,
-                  busyMessage: l10n.settings_reindexing,
-                  run: (onProgress) => reindexDownloadsFromExtensions(
-                    ref: ref,
-                    onProgress: onProgress,
-                    itemType: _currentType,
-                  ),
-                  message: (result) =>
-                      extensionRelinkToastMessage(l10n, result),
-                ),
                 onRandom: () => _openRandom(mangaList),
                 onImport: () => showImportLocalDialog(context, _currentType),
                 onTorrent: () => addTorrent(context),
@@ -577,6 +565,23 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                     },
                   ),
                   _LibraryMenuItem(
+                    icon: Broken.refresh_left_square,
+                    label: l10n.settings_reindex_downloads,
+                    subtitle: l10n.settings_reindex_downloads_desc,
+                    onTap: () => _runMaintenance(
+                      context,
+                      notifTitle: l10n.settings_reindex_downloads,
+                      busyMessage: l10n.settings_reindexing,
+                      run: (onProgress) => reindexDownloadsFromExtensions(
+                        ref: ref,
+                        onProgress: onProgress,
+                        itemType: _currentType,
+                      ),
+                      message: (result) =>
+                          extensionRelinkToastMessage(l10n, result),
+                    ),
+                  ),
+                  _LibraryMenuItem(
                     icon: Broken.trash,
                     label: l10n.settings_purge_missing_downloads,
                     subtitle: l10n.settings_purge_missing_downloads_desc,
@@ -628,16 +633,11 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     );
   }
 
-  /// Runs one maintenance action behind a blocking progress dialog and a system
-  /// progress notification.
+  /// Runs one maintenance action with progress in the system notification.
   ///
-  /// These scans walk every download record and hit the filesystem, so they can
-  /// take a few seconds on a large library. The old code fired a toast and
-  /// returned immediately, which is why the action looked like it did nothing
-  /// and the final toast often never appeared (the toast was posted, then the
-  /// screen moved on). A modal barrier keeps the UI honest, a real progress bar
-  /// in the notification keeps the user informed when they background the app,
-  /// and the final toast lands on the screen the user is still looking at.
+  /// No modal dialog: the scan keeps running when the user backgrounds the app
+  /// or navigates away, and a late `Navigator.pop` can no longer close the
+  /// library route when a fast scan finishes before its dialog is mounted.
   Future<void> _runMaintenance<T>(
     BuildContext context, {
     required String notifTitle,
@@ -649,22 +649,15 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     final locale = Localizations.localeOf(context);
     final notif = MaintenanceNotificationService.instance;
     await notif.start(notifTitle, locale);
-    if (!context.mounted) return;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _MaintenanceProgressDialog(message: busyMessage),
-    );
+    if (context.mounted) botToast(busyMessage);
     try {
       final result = await run(
         (done, total) => notif.update(notifTitle, done, total),
       );
       await notif.finish(notifTitle, message(result));
-      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       if (context.mounted) botToast(message(result));
     } catch (_) {
       await notif.cancel();
-      if (context.mounted) Navigator.of(context, rootNavigator: true).pop();
       if (context.mounted) botToast(l10n.settings_error);
     }
   }
@@ -1342,7 +1335,6 @@ class _LibraryOverflowPanel extends StatefulWidget {
     required this.activityItems,
     required this.maintenanceItems,
     required this.onUpdateLibrary,
-    required this.onReindexDownloads,
     required this.onRandom,
     required this.onImport,
     required this.onTorrent,
@@ -1356,7 +1348,6 @@ class _LibraryOverflowPanel extends StatefulWidget {
   final List<_LibraryMenuItem> activityItems;
   final List<_LibraryMenuItem> maintenanceItems;
   final VoidCallback onUpdateLibrary;
-  final VoidCallback onReindexDownloads;
   final VoidCallback onRandom;
   final VoidCallback onImport;
   final VoidCallback onTorrent;
@@ -1403,12 +1394,6 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
           icon: Broken.tick_square,
           label: l10n.common_select,
           onTap: () => _run(widget.onSelect),
-        ),
-        AdaptiveOverlayItem(
-          icon: Broken.refresh_left_square,
-          label: l10n.settings_reindex_downloads,
-          subtitle: l10n.settings_reindex_downloads_desc,
-          onTap: () => _run(widget.onReindexDownloads),
         ),
         if (widget.showTorrent)
           AdaptiveOverlayItem(
@@ -1462,33 +1447,6 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
-    );
-  }
-}
-
-/// Blocking progress dialog shown while a maintenance scan runs.
-class _MaintenanceProgressDialog extends StatelessWidget {
-  const _MaintenanceProgressDialog({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
-            ),
-            const SizedBox(width: 16),
-            Expanded(child: Text(message)),
-          ],
-        ),
-      ),
     );
   }
 }
