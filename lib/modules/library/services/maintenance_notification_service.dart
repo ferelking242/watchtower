@@ -98,13 +98,25 @@ class MaintenanceNotificationService {
     await _post(title: title, body: '', progress: null, force: true);
   }
 
-  /// Throttled determinate update.
+  /// Throttled progress update.
+  ///
+  /// A non-positive [total] means the scan has not counted the entries yet.
+  /// Keep the bar indeterminate and show the running scan count instead of
+  /// freezing on a bogus `0 / 1` while the folder walk is still running.
   Future<void> update(String title, int done, int total) async {
     await _init();
-    if (!_supported || total <= 0) return;
+    if (!_supported) return;
     final now = DateTime.now();
     if (_lastPost != null && now.difference(_lastPost!) < _kMinInterval) return;
     _lastPost = now;
+    if (total <= 0) {
+      await _post(
+        title: title,
+        body: done > 0 ? '$done / ?' : '',
+        progress: null,
+      );
+      return;
+    }
     await _post(title: title, body: '$done / $total', progress: (done, total));
   }
 

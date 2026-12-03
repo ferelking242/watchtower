@@ -26,6 +26,7 @@ import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/services/video_cover_extractor.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/intelligent_search.dart';
+import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/utils.dart';
 
 typedef MaintenanceProgress = void Function(int done, int total);
@@ -326,11 +327,24 @@ Future<int> addDownloadedToLibrary({
   MaintenanceProgress? onProgress,
   ItemType? itemType,
 }) async {
-  onProgress?.call(0, 1);
-  var added = await _promoteDownloadedRecords(itemType);
+  AppLogger.log(
+    'addDownloadedToLibrary: start itemType=$itemType',
+    tag: kLogTagMaint,
+  );
+  var added = await _promoteDownloadedRecords(
+    itemType,
+    onProgress: onProgress,
+  );
 
   final root = await _downloadRoot();
-  if (root == null || !await root.exists()) return added;
+  if (root == null || !await root.exists()) {
+    AppLogger.log(
+      'addDownloadedToLibrary: download folder missing (root=$root)',
+      logLevel: LogLevel.warning,
+      tag: kLogTagMaint,
+    );
+    return added;
+  }
 
   final tracked = <String>[];
   for (final dl in await isar.downloads.where().findAll()) {
@@ -358,8 +372,15 @@ Future<int> addDownloadedToLibrary({
     if (dir != null) existingByFolder[p.normalize(dir.path)] = manga;
   }
 
-  final folders = await _collectSeriesFolders(root);
+  final folders = await _collectSeriesFolders(
+    root,
+    onScan: (scanned) => onProgress?.call(scanned, 0),
+  );
   final total = folders.length;
+  AppLogger.log(
+    'addDownloadedToLibrary: found $total series folder(s), promoted=$added',
+    tag: kLogTagMaint,
+  );
   onProgress?.call(0, total);
 
   var processed = 0;
@@ -464,19 +485,37 @@ Future<int> addDownloadedToLibrary({
         folderPath: folderPath,
         coverBytes: coverBytes,
       );
-    } catch (_) {}
+    } catch (e, stackTrace) {
+      AppLogger.log(
+        'addDownloadedToLibrary: failed folder $folderPath',
+        logLevel: LogLevel.warning,
+        tag: kLogTagMaint,
+        error: e,
+        stackTrace: stackTrace,
+      );
+    }
   }
+  AppLogger.log(
+    'addDownloadedToLibrary: done added=$added processed=$processed/$total',
+    tag: kLogTagMaint,
+  );
   return added;
 }
 
 /// A series folder contains either media files directly (episodes, archives,
 /// novels) or chapter folders full of images. Walking stops at the first
 /// folder that matches, so a chapter folder is never imported as a series.
-Future<List<Directory>> _collectSeriesFolders(Directory root) async {
+Future<List<Directory>> _collectSeriesFolders(
+  Directory root, {
+  void Function(int scanned)? onScan,
+}) async {
   final result = <Directory>[];
+  var scanned = 0;
 
   Future<void> walk(Directory dir, int depth) async {
     if (depth > 4) return;
+    scanned++;
+    onScan?.call(scanned);
     final List<FileSystemEntity> children;
     try {
       children = await dir.list(followLinks: false).toList();
@@ -508,6 +547,10 @@ Future<List<Directory>> _collectSeriesFolders(Directory root) async {
   }
 
   await walk(root, 0);
+  AppLogger.log(
+    'collectSeriesFolders: scanned=$scanned found=${result.length}',
+    tag: kLogTagMaint,
+  );
   return result;
 }
 
@@ -878,22 +921,38 @@ Future<String> _posterFromDownloads(int mangaId) async {
 /// Promotes every downloaded chapter whose parent series is not yet a
 /// favourite. Metadata is repaired on the way, so a local rebuild recovers the
 /// original extension and cover instead of showing "Local" on a white card.
-Future<int> _promoteDownloadedRecords(ItemType? itemType) async {
+Future<int> _promoteDownloadedRecords(
+  ItemType? itemType, {
+  MaintenanceProgress? onProgress,
+}) async {
   final allDownloads = await isar.downloads.where().findAll();
   _loadDownloadLinks(allDownloads);
   final downloads = allDownloads
       .where((download) => download.isDownload == true)
       .where((download) => _matchesType(download, itemType))
       .toList();
+  final total = downloads.length;
+  var done = 0;
+  onProgress?.call(0, total);
+  AppLogger.log(
+    'promoteDownloadedRecords: inspecting $total download row(s)',
+    tag: kLogTagMaint,
+  );
 
   var added = 0;
   for (final dl in downloads) {
+    done++;
+    onProgress?.call(done, total);
     dl.chapter.loadSync();
     final chapter = dl.chapter.value;
     if (chapter == null) continue;
     chapter.manga.loadSync();
     final manga = chapter.manga.value;
     if (manga == null || manga.id == null) continue;
+    // Already in the library: the folder pass repairs its cover/origin.
+    // Locating every chapter of every favourite made this "missing" action
+    // walk the whole download table before it reported the first folder.
+    if (manga.favorite == true) continue;
 
     final found = await _locateChapterFile(chapter, manga, quality: dl.quality);
     if (found != null) {
@@ -915,7 +974,6 @@ Future<int> _promoteDownloadedRecords(ItemType? itemType) async {
           chapter.updatedAt ?? DateTime.now().millisecondsSinceEpoch;
       await isar.writeTxn(() => isar.mangas.put(manga));
     }
-    if (manga.favorite == true) continue;
     await isar.writeTxn(() async {
       final m = await isar.mangas.get(manga.id!);
       if (m != null && m.favorite != true) {

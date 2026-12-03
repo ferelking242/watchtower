@@ -25,6 +25,7 @@ import 'package:watchtower/modules/more/categories/providers/isar_providers.dart
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/library_updater.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
+import 'package:watchtower/utils/log/logger.dart';
 
 // ─── Type tabs ───────────────────────────────────────────────────────────────
 // Two pages of three tabs, including vertical short dramas.
@@ -648,6 +649,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     final l10n = l10nLocalizations(context)!;
     final locale = Localizations.localeOf(context);
     final notif = MaintenanceNotificationService.instance;
+    AppLogger.log('maintenance: start $notifTitle', tag: kLogTagMaint);
     await notif.start(notifTitle, locale);
     if (context.mounted) botToast(busyMessage);
     try {
@@ -655,8 +657,16 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         (done, total) => notif.update(notifTitle, done, total),
       );
       await notif.finish(notifTitle, message(result));
+      AppLogger.log('maintenance: done $notifTitle', tag: kLogTagMaint);
       if (context.mounted) botToast(message(result));
-    } catch (_) {
+    } catch (e, stackTrace) {
+      AppLogger.log(
+        'maintenance failed: $notifTitle',
+        logLevel: LogLevel.warning,
+        tag: kLogTagMaint,
+        error: e,
+        stackTrace: stackTrace,
+      );
       await notif.cancel();
       if (context.mounted) botToast(l10n.settings_error);
     }
