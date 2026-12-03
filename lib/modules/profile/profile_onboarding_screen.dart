@@ -37,13 +37,8 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
     'Sport',
     'Surnaturel',
   ];
-  static const _rhythms = [
-    'Tous les jours',
-    'Quelques fois par semaine',
-    'Occasionnellement',
-  ];
-
   final _nameController = TextEditingController();
+  final _avatarQuery = TextEditingController();
   final _genres = <String>{};
   _AvatarTab _tab = _AvatarTab.popular;
   String _avatarEmoji = '🐰';
@@ -51,6 +46,9 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
   String? _photoBase64;
   String _rhythm = '';
   String _handle = '';
+  String _query = '';
+  String _frame = 'none';
+  int? _colorValue;
   int _step = 0;
   String? _error;
   bool _saving = false;
@@ -65,6 +63,8 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
     _avatarEmoji = profile.avatarEmoji.isEmpty ? '🐰' : profile.avatarEmoji;
     _genres.addAll(profile.genres);
     _rhythm = profile.rhythm;
+    _frame = profile.avatarFrame;
+    _colorValue = profile.profileColor;
     _photoBase64 = profile.avatarBase64;
     if (_photoBase64 != null && _photoBase64!.isNotEmpty) {
       try {
@@ -74,12 +74,16 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
       }
     }
     _nameController.addListener(_syncHandle);
+    _avatarQuery.addListener(_syncQuery);
   }
 
   @override
   void dispose() {
     _nameController
       ..removeListener(_syncHandle)
+      ..dispose();
+    _avatarQuery
+      ..removeListener(_syncQuery)
       ..dispose();
     super.dispose();
   }
@@ -94,6 +98,10 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
       _handle = cleaned.isEmpty ? '' : cleaned;
       _error = null;
     });
+  }
+
+  void _syncQuery() {
+    setState(() => _query = _avatarQuery.text.trim().toLowerCase());
   }
 
   Future<void> _pickPhoto() async {
@@ -133,33 +141,35 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
         setState(() => _error = 'Choisis un nom pour continuer.');
         return;
       }
+      setState(() {
+        _error = null;
+        _step = 1;
+      });
       await AccountStore.instance.updateProfile(
         name: name,
         handle: _handle,
         avatarEmoji: _avatarEmoji,
         avatarBase64: _photoBase64 ?? '',
+        avatarFrame: _frame,
+        profileColor: _colorValue,
         clearAvatarBase64: _photoBase64 == null,
       );
-      setState(() {
-        _error = null;
-        _step = 1;
-      });
       return;
     }
     if (_step == 1) {
-      if (_genres.isEmpty) {
-        setState(() => _error = 'Choisis au moins un genre.');
-        return;
-      }
       setState(() {
         _error = null;
         _step = 2;
       });
+      await AccountStore.instance.updateProfile(
+        avatarFrame: _frame,
+        profileColor: _colorValue,
+      );
       return;
     }
     if (_step == 2) {
-      if (_rhythm.isEmpty) {
-        setState(() => _error = 'Choisis ton rythme de visionnage.');
+      if (_genres.length < 3) {
+        setState(() => _error = 'Choisis au moins trois genres.');
         return;
       }
       setState(() {
@@ -172,7 +182,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
     setState(() => _saving = true);
     await AccountStore.instance.completeOnboarding(
       genres: _genres.toList(growable: false),
-      rhythm: _rhythm,
+      rhythm: _rhythm.isEmpty ? 'Occasionnellement' : _rhythm,
     );
     if (!mounted) return;
     Navigator.of(context).pop();
@@ -199,9 +209,12 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 12, 4),
-              child: Row(
-                children: [
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Row(
+                    children: [
                   GestureDetector(
                     onTap: _back,
                     child: Container(
@@ -221,14 +234,16 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
                   const Spacer(),
                   _StepDots(step: _step, color: cs.primary),
                   const Spacer(),
-                  TextButton(
-                    onPressed: _skip,
-                    style: TextButton.styleFrom(
-                      foregroundColor: cs.onSurface.withValues(alpha: 0.6),
-                    ),
-                    child: const Text('Plus tard'),
+                      TextButton(
+                        onPressed: _skip,
+                        style: TextButton.styleFrom(
+                          foregroundColor: cs.onSurface.withValues(alpha: 0.6),
+                        ),
+                        child: const Text('Plus tard'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             Expanded(
@@ -239,14 +254,22 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
                 child: SingleChildScrollView(
                   key: ValueKey(_step),
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                  child: _buildStep(context, cs),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: _buildStep(context, cs),
+                    ),
+                  ),
                 ),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Column(
-                children: [
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    children: [
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -284,8 +307,10 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
                               ),
                             ),
                     ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ],
@@ -299,9 +324,9 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
       case 0:
         return _buildProfileStep(cs);
       case 1:
-        return _buildGenresStep(cs);
+        return _buildStyleStep(cs);
       case 2:
-        return _buildRhythmStep(cs);
+        return _buildGenresStep(cs);
       default:
         return _buildSummaryStep(cs);
     }
@@ -309,12 +334,22 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
 
   Widget _buildProfileStep(ColorScheme cs) {
     final name = _nameController.text.trim();
+    final accent = Color(_colorValue ?? cs.primary.toARGB32());
     final avatars = switch (_tab) {
       _AvatarTab.popular => _popular,
       _AvatarTab.series => _series,
       _AvatarTab.originals => _originals,
       _AvatarTab.photo => const <String>[],
     };
+    final visible = _query.isEmpty
+        ? avatars
+        : avatars
+              .where(
+                (e) =>
+                    e.contains(_query) ||
+                    _avatarLabel(e).toLowerCase().contains(_query),
+              )
+              .toList(growable: false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -330,48 +365,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
           ),
         ),
         const SizedBox(height: 18),
-        Container(
-          padding: const EdgeInsets.fromLTRB(18, 26, 18, 24),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                cs.primary.withValues(alpha: 0.16),
-                cs.surfaceContainerHigh,
-              ],
-            ),
-          ),
-          child: Column(
-            children: [
-              _AvatarPreview(
-                size: 96,
-                emoji: _avatarEmoji,
-                bytes: _photoBytes,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                name.isEmpty ? 'Votre nom' : name,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: name.isEmpty
-                      ? cs.onSurface.withValues(alpha: 0.4)
-                      : cs.onSurface,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                _handle.isEmpty ? '@votre.nom' : '@$_handle',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: cs.onSurface.withValues(alpha: 0.55),
-                ),
-              ),
-            ],
-          ),
-        ),
+        _profileCard(cs, name, accent),
         const SizedBox(height: 16),
         Container(
           height: 56,
@@ -400,7 +394,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
                   decoration: InputDecoration(
                     isCollapsed: true,
                     border: InputBorder.none,
-                    hintText: 'Ton nom',
+                    hintText: 'Comment on vous appelle ?',
                     hintStyle: TextStyle(
                       fontSize: 15.5,
                       color: cs.onSurface.withValues(alpha: 0.3),
@@ -418,7 +412,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
               (_AvatarTab.popular, 'Populaires'),
               (_AvatarTab.series, 'Par série'),
               (_AvatarTab.originals, 'Originaux'),
-              (_AvatarTab.photo, 'Votre photo'),
+              (_AvatarTab.photo, 'Ma photo'),
             ])
               Expanded(
                 child: _AvatarTabButton(
@@ -429,7 +423,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
               ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         if (_tab == _AvatarTab.photo)
           _PhotoPicker(
             bytes: _photoBytes,
@@ -439,40 +433,161 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
               _photoBase64 = null;
             }),
           )
-        else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: avatars.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 6,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-            ),
-            itemBuilder: (context, index) {
-              final emoji = avatars[index];
-              final selected = _photoBase64 == null && _avatarEmoji == emoji;
-              return _AvatarChoice(
-                emoji: emoji,
-                selected: selected,
-                onTap: () => setState(() {
-                  _avatarEmoji = emoji;
-                  _photoBytes = null;
-                  _photoBase64 = null;
-                }),
-              );
-            },
+        else ...[
+          _AvatarSearchField(
+            controller: _avatarQuery,
+            hint: 'Rechercher un avatar',
+            onChanged: (_) {},
           ),
+          const SizedBox(height: 12),
+          if (visible.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                'Aucun avatar trouvé.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: cs.onSurface.withValues(alpha: 0.45),
+                ),
+              ),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 500 ? 6 : 5;
+                return GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: visible.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                  ),
+                  itemBuilder: (context, index) {
+                    final emoji = visible[index];
+                    final selected =
+                        _photoBase64 == null && _avatarEmoji == emoji;
+                    return _AvatarChoice(
+                      emoji: emoji,
+                      selected: selected,
+                      onTap: () => setState(() {
+                        _avatarEmoji = emoji;
+                        _photoBytes = null;
+                        _photoBase64 = null;
+                      }),
+                    );
+                  },
+                );
+              },
+            ),
+        ],
       ],
     );
   }
 
-  Widget _buildGenresStep(ColorScheme cs) {
+  Widget _profileCard(ColorScheme cs, String name, Color accent) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Column(
+        children: [
+          SizedBox(
+            height: 166,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  bottom: 44,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          accent.withValues(alpha: 0.72),
+                          accent.withValues(alpha: 0.10),
+                          cs.surfaceContainerHigh,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 74,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: _FramedAvatar(
+                      size: 92,
+                      emoji: _avatarEmoji,
+                      bytes: _photoBytes,
+                      frame: _frame,
+                      accent: accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            name.isEmpty ? 'Votre nom' : name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: name.isEmpty
+                  ? cs.onSurface.withValues(alpha: 0.4)
+                  : cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            _handle.isEmpty ? '@votre.nom' : '@$_handle',
+            style: TextStyle(
+              fontSize: 14,
+              color: cs.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+          const SizedBox(height: 18),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStyleStep(ColorScheme cs) {
+    final name = _nameController.text.trim();
+    final accent = Color(_colorValue ?? cs.primary.toARGB32());
+    const frames = <(String, String)>[
+      ('none', 'Aucun'),
+      ('halo', 'Halo'),
+      ('orbit', 'Orbite'),
+      ('gold', 'Or'),
+      ('sakura', 'Sakura'),
+      ('neon', 'Néon'),
+      ('crown', 'Couronne'),
+      ('stars', 'Étoiles'),
+    ];
+    const palette = <Color>[
+      Color(0xFFFF6B00),
+      Color(0xFF9D4EDD),
+      Color(0xFF06D6A0),
+      Color(0xFF3A86FF),
+      Color(0xFFE63946),
+      Color(0xFFFFD60A),
+      Color(0xFFFF8FBF),
+      Color(0xFF64D2FF),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Vos genres',
+          'Faites-le vôtre',
           style: TextStyle(
             fontSize: 32,
             height: 1.05,
@@ -481,31 +596,60 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
             color: cs.onSurface,
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 18),
+        _profileCard(cs, name, accent),
+        const SizedBox(height: 24),
         Text(
-          'Choisis ce que tu aimes regarder et lire. Tu pourras changer plus tard.',
+          'Cadre',
           style: TextStyle(
-            fontSize: 14,
-            height: 1.4,
-            color: cs.onSurface.withValues(alpha: 0.55),
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: frames.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 0.86,
+          ),
+          itemBuilder: (context, index) {
+            final frame = frames[index];
+            return _FrameChoice(
+              frame: frame.$1,
+              label: frame.$2,
+              emoji: _avatarEmoji,
+              accent: accent,
+              selected: _frame == frame.$1,
+              onTap: () => setState(() => _frame = frame.$1),
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'Couleur',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
+        ),
+        const SizedBox(height: 12),
         Wrap(
-          spacing: 9,
-          runSpacing: 9,
+          spacing: 14,
+          runSpacing: 14,
           children: [
-            for (final genre in _genreOptions)
-              _ChoiceChip(
-                label: genre,
-                selected: _genres.contains(genre),
-                onTap: () => setState(() {
-                  if (_genres.contains(genre)) {
-                    _genres.remove(genre);
-                  } else {
-                    _genres.add(genre);
-                  }
-                }),
+            for (final color in palette)
+              _ColorChoice(
+                color: color,
+                selected: (_colorValue ?? cs.primary.toARGB32()) ==
+                    color.toARGB32(),
+                onTap: () => setState(() => _colorValue = color.toARGB32()),
               ),
           ],
         ),
@@ -513,12 +657,13 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
     );
   }
 
-  Widget _buildRhythmStep(ColorScheme cs) {
+  Widget _buildGenresStep(ColorScheme cs) {
+    final accent = Color(_colorValue ?? cs.primary.toARGB32());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Votre rythme',
+          'Qu’aimez-vous regarder ?',
           style: TextStyle(
             fontSize: 32,
             height: 1.05,
@@ -529,7 +674,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'À quelle fréquence regardes-tu des animés ou lis-tu des mangas ?',
+          'Choisissez au moins trois genres pour affiner vos recommandations.',
           style: TextStyle(
             fontSize: 14,
             height: 1.4,
@@ -537,16 +682,69 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        for (final rhythm in _rhythms) ...[
-          _RhythmCard(
-            label: rhythm,
-            selected: _rhythm == rhythm,
-            onTap: () => setState(() => _rhythm = rhythm),
-          ),
-          const SizedBox(height: 10),
-        ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = (constraints.maxWidth - 12) / 2;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final genre in _genreOptions)
+                  SizedBox(
+                    width: width,
+                    child: _GenreCard(
+                      label: genre,
+                      selected: _genres.contains(genre),
+                      accent: accent,
+                      onTap: () => setState(() {
+                        if (_genres.contains(genre)) {
+                          _genres.remove(genre);
+                        } else {
+                          _genres.add(genre);
+                        }
+                      }),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ],
     );
+  }
+
+  static String _avatarLabel(String emoji) {
+    const labels = {
+      '🐰': 'lapin',
+      '🐼': 'panda',
+      '🦊': 'renard',
+      '🐸': 'grenouille',
+      '🐯': 'tigre',
+      '🐨': 'koala',
+      '🐷': 'cochon',
+      '🐵': 'singe',
+      '🦄': 'licorne',
+      '🐙': 'pieuvre',
+      '🐳': 'baleine',
+      '🐲': 'dragon',
+      '⚔️': 'sabre',
+      '🦸': 'héros',
+      '🧙': 'mage',
+      '👒': 'chapeau',
+      '🍥': 'ramen',
+      '🐉': 'dragon',
+      '🧛': 'vampire',
+      '🧝': 'elfe',
+      '👾': 'alien',
+      '🤖': 'robot',
+      '👽': 'extraterrestre',
+      '🎃': 'citrouille',
+      '💀': 'crâne',
+      '🦉': 'hibou',
+      '🐺': 'loup',
+      '🦋': 'papillon',
+    };
+    return labels[emoji] ?? '';
   }
 
   Widget _buildSummaryStep(ColorScheme cs) {
@@ -582,10 +780,12 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
           ),
           child: Column(
             children: [
-              _AvatarPreview(
+              _FramedAvatar(
                 size: 86,
                 emoji: _avatarEmoji,
                 bytes: _photoBytes,
+                frame: _frame,
+                accent: Color(_colorValue ?? cs.primary.toARGB32()),
               ),
               const SizedBox(height: 12),
               Text(
@@ -628,7 +828,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final genre in _genreOptions)
+                  for (final genre in _genres)
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 9,
@@ -653,6 +853,289 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+
+class _FramedAvatar extends StatelessWidget {
+  const _FramedAvatar({
+    required this.size,
+    required this.emoji,
+    required this.bytes,
+    required this.frame,
+    required this.accent,
+  });
+
+  final double size;
+  final String emoji;
+  final Uint8List? bytes;
+  final String frame;
+  final Color accent;
+
+  Color get _ring => switch (frame) {
+    'gold' => const Color(0xFFFFD60A),
+    'neon' => const Color(0xFF64D2FF),
+    'sakura' => const Color(0xFFFF8FBF),
+    'crown' => const Color(0xFFFFC857),
+    'stars' => const Color(0xFFB8C0FF),
+    _ => accent,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hasFrame = frame != 'none';
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: cs.surfaceContainerHigh,
+        border: hasFrame
+            ? Border.all(color: _ring, width: size * 0.045)
+            : null,
+        boxShadow: hasFrame
+            ? [
+                BoxShadow(
+                  color: _ring.withValues(alpha: 0.35),
+                  blurRadius: size * 0.28,
+                  spreadRadius: frame == 'halo' ? size * 0.04 : 0,
+                ),
+              ]
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: bytes != null
+          ? Image.memory(bytes!, fit: BoxFit.cover)
+          : Center(
+              child: Text(
+                emoji,
+                style: TextStyle(fontSize: size * 0.48, height: 1),
+              ),
+            ),
+    );
+  }
+}
+
+class _AvatarSearchField extends StatelessWidget {
+  const _AvatarSearchField({
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search_rounded,
+            size: 19,
+            color: cs.onSurface.withValues(alpha: 0.45),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              style: TextStyle(fontSize: 14.5, color: cs.onSurface),
+              cursorColor: cs.primary,
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: hint,
+                hintStyle: TextStyle(
+                  fontSize: 14.5,
+                  color: cs.onSurface.withValues(alpha: 0.32),
+                ),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            IconButton(
+              onPressed: () {
+                controller.clear();
+                onChanged('');
+              },
+              icon: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: cs.onSurface.withValues(alpha: 0.45),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FrameChoice extends StatelessWidget {
+  const _FrameChoice({
+    required this.frame,
+    required this.label,
+    required this.emoji,
+    required this.accent,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String frame;
+  final String label;
+  final String emoji;
+  final Color accent;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: 0.12)
+              : cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected
+                ? accent
+                : cs.outlineVariant.withValues(alpha: 0.18),
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _FramedAvatar(
+              size: 38,
+              emoji: emoji,
+              bytes: null,
+              frame: frame,
+              accent: accent,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? accent : cs.onSurface.withValues(alpha: 0.6),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorChoice extends StatelessWidget {
+  const _ColorChoice({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: selected ? cs.onSurface : Colors.transparent,
+            width: 3,
+          ),
+        ),
+        child: selected
+            ? const Icon(Icons.check_rounded, size: 20, color: Colors.white)
+            : null,
+      ),
+    );
+  }
+}
+
+class _GenreCard extends StatelessWidget {
+  const _GenreCard({
+    required this.label,
+    required this.selected,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        height: 112,
+        padding: const EdgeInsets.all(16),
+        alignment: Alignment.bottomLeft,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected
+                ? accent
+                : cs.outlineVariant.withValues(alpha: 0.16),
+            width: selected ? 2 : 1,
+          ),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: selected
+                ? [accent.withValues(alpha: 0.55), accent.withValues(alpha: 0.12)]
+                : [
+                    cs.surfaceContainerHigh,
+                    cs.surfaceContainerHigh.withValues(alpha: 0.65),
+                  ],
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : cs.onSurface,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -684,44 +1167,6 @@ class _StepDots extends StatelessWidget {
           if (i != 3) const SizedBox(width: 5),
         ],
       ],
-    );
-  }
-}
-
-class _AvatarPreview extends StatelessWidget {
-  const _AvatarPreview({
-    required this.size,
-    required this.emoji,
-    required this.bytes,
-  });
-
-  final double size;
-  final String emoji;
-  final Uint8List? bytes;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: cs.primary.withValues(alpha: 0.15),
-        border: Border.all(
-          color: cs.primary.withValues(alpha: 0.5),
-          width: 2,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: bytes != null
-          ? Image.memory(bytes!, fit: BoxFit.cover)
-          : Center(
-              child: Text(
-                emoji,
-                style: TextStyle(fontSize: size * 0.48, height: 1),
-              ),
-            ),
     );
   }
 }
@@ -862,104 +1307,6 @@ class _PhotoPicker extends StatelessWidget {
             child: Text(bytes == null ? 'Choisir' : 'Retirer'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ChoiceChip extends StatelessWidget {
-  const _ChoiceChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.16)
-              : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(
-            color: selected
-                ? cs.primary
-                : cs.outlineVariant.withValues(alpha: 0.15),
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? cs.primary : cs.onSurface,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RhythmCard extends StatelessWidget {
-  const _RhythmCard({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.12)
-              : cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected
-                ? cs.primary
-                : cs.outlineVariant.withValues(alpha: 0.15),
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              selected
-                  ? Icons.radio_button_checked_rounded
-                  : Icons.radio_button_off_rounded,
-              size: 20,
-              color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.3),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: cs.onSurface,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

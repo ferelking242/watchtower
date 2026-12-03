@@ -17,6 +17,8 @@ class AccountProfile {
     this.email = '',
     this.avatarEmoji = '🐰',
     this.avatarBase64,
+    this.avatarFrame = 'none',
+    this.profileColor,
     this.totalXp = 0,
     this.signedIn = false,
     this.onboardingDone = false,
@@ -42,6 +44,8 @@ class AccountProfile {
       email: json['email'] as String? ?? '',
       avatarEmoji: json['avatarEmoji'] as String? ?? '🐰',
       avatarBase64: json['avatarBase64'] as String?,
+      avatarFrame: json['avatarFrame'] as String? ?? 'none',
+      profileColor: (json['profileColor'] as num?)?.toInt(),
       totalXp: (json['totalXp'] as num?)?.toInt() ?? 0,
       signedIn: json['signedIn'] as bool? ?? false,
       onboardingDone: json['onboardingDone'] as bool? ?? false,
@@ -58,6 +62,8 @@ class AccountProfile {
   final String email;
   final String avatarEmoji;
   final String? avatarBase64;
+  final String avatarFrame;
+  final int? profileColor;
   final int totalXp;
   final bool signedIn;
   final bool onboardingDone;
@@ -75,6 +81,8 @@ class AccountProfile {
     String? email,
     String? avatarEmoji,
     String? avatarBase64,
+    String? avatarFrame,
+    int? profileColor,
     int? totalXp,
     bool? signedIn,
     bool? onboardingDone,
@@ -93,6 +101,8 @@ class AccountProfile {
       avatarBase64: clearAvatarBase64
           ? null
           : (avatarBase64 ?? this.avatarBase64),
+      avatarFrame: avatarFrame ?? this.avatarFrame,
+      profileColor: profileColor ?? this.profileColor,
       totalXp: totalXp ?? this.totalXp,
       signedIn: signedIn ?? this.signedIn,
       onboardingDone: onboardingDone ?? this.onboardingDone,
@@ -110,6 +120,8 @@ class AccountProfile {
     'email': email,
     'avatarEmoji': avatarEmoji,
     'avatarBase64': avatarBase64,
+    'avatarFrame': avatarFrame,
+    'profileColor': profileColor,
     'totalXp': totalXp,
     'signedIn': signedIn,
     'onboardingDone': onboardingDone,
@@ -245,6 +257,8 @@ class AccountStore extends ChangeNotifier {
     String? handle,
     String? avatarEmoji,
     String? avatarBase64,
+    String? avatarFrame,
+    int? profileColor,
     bool clearAvatarBase64 = false,
   }) async {
     final nextName = (name ?? _profile.name).trim();
@@ -255,6 +269,8 @@ class AccountStore extends ChangeNotifier {
       handle: nextHandle.isEmpty ? _handleFromName(safeName) : _normalizeHandle(nextHandle),
       avatarEmoji: avatarEmoji,
       avatarBase64: avatarBase64,
+      avatarFrame: avatarFrame,
+      profileColor: profileColor,
       clearAvatarBase64: clearAvatarBase64,
     );
     notifyListeners();

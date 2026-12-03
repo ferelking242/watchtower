@@ -512,6 +512,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
                 ),
                 onRandom: () => _openRandom(mangaList),
                 onImport: () => showImportLocalDialog(context, _currentType),
+                onMigrate: () => context.push('/migrationImport'),
                 onTorrent: () => addTorrent(context),
                 onSettings: () => context.push('/librarySettings'),
                 onSelect: _enterSelection,
@@ -1349,6 +1350,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
     required this.onUpdateLibrary,
     required this.onRandom,
     required this.onImport,
+    required this.onMigrate,
     required this.onTorrent,
     required this.onSettings,
     required this.onSelect,
@@ -1362,6 +1364,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
   final VoidCallback onUpdateLibrary;
   final VoidCallback onRandom;
   final VoidCallback onImport;
+  final VoidCallback onMigrate;
   final VoidCallback onTorrent;
   final VoidCallback onSettings;
   final VoidCallback onSelect;
@@ -1371,7 +1374,7 @@ class _LibraryOverflowPanel extends StatefulWidget {
   State<_LibraryOverflowPanel> createState() => _LibraryOverflowPanelState();
 }
 
-enum _LibraryOverflowPage { root, activity, maintenance }
+enum _LibraryOverflowPage { root, activity, maintenance, import }
 
 class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
   _LibraryOverflowPage _page = _LibraryOverflowPage.root;
@@ -1400,7 +1403,8 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
         AdaptiveOverlayItem(
           icon: Broken.folder_add,
           label: l10n.import,
-          onTap: () => _run(widget.onImport),
+          trailing: const Icon(Broken.arrow_right_3, size: 14),
+          onTap: () => setState(() => _page = _LibraryOverflowPage.import),
         ),
         AdaptiveOverlayItem(
           icon: Broken.tick_square,
@@ -1431,6 +1435,27 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
           icon: Broken.setting_2,
           label: l10n.library_settings_title,
           onTap: () => _run(widget.onSettings),
+        ),
+      ]);
+    } else if (_page == _LibraryOverflowPage.import) {
+      children.addAll([
+        AdaptiveOverlayItem(
+          icon: Broken.arrow_left_2,
+          label: l10n.import,
+          onTap: () => setState(() => _page = _LibraryOverflowPage.root),
+        ),
+        const AdaptiveOverlayDivider(),
+        AdaptiveOverlayItem(
+          icon: Broken.folder_add,
+          label: 'Fichier local',
+          subtitle: 'Importer un fichier ou un dossier',
+          onTap: () => _run(widget.onImport),
+        ),
+        AdaptiveOverlayItem(
+          icon: Broken.refresh_left_square,
+          label: 'Depuis Mihon, Aniyomi…',
+          subtitle: 'Emportez votre bibliothèque avec vous',
+          onTap: () => _run(widget.onMigrate),
         ),
       ]);
     } else {

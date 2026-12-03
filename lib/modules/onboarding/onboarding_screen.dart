@@ -1,20 +1,21 @@
 import 'dart:async';
 import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
-import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:watchtower/l10n/generated/app_localizations.dart';
-import 'package:watchtower/modules/onboarding/migration/migration_page.dart';
+import 'package:watchtower/modules/more/settings/appearance/providers/display_prefs_provider.dart';
 import 'package:watchtower/modules/onboarding/onboarding_fallback_catalog.dart';
 import 'package:watchtower/modules/onboarding/onboarding_media_service.dart';
-import 'package:watchtower/modules/onboarding/onboarding_showcase_config.dart';
+import 'package:watchtower/modules/profile/account_store.dart';
+import 'package:watchtower/modules/profile/auth_flow.dart';
+import 'package:watchtower/modules/profile/profile_onboarding_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/providers/storage_provider.dart';
-import 'package:watchtower/services/device_capabilities.dart';
-import 'package:watchtower/services/onboarding_dependency_service.dart';
 import 'package:watchtower/utils/cached_network.dart';
 
 const String _onboardingMarkerFileName = '.onboarding_complete';
@@ -41,12 +42,11 @@ Future<void> markOnboardingComplete() async {
   } catch (_) {}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// OnboardingScreen (showcase → slogan → automatic language → dependencies → permissions)
-// ─────────────────────────────────────────────────────────────────────────────
-
+/// RE:OTAKU-style first run:
+/// welcome → language → preparation → profile studio → permissions.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
+
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
@@ -55,20 +55,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
   final _page = PageController();
   int _currentPage = 0;
+  bool _openingProfile = false;
 
-  // ── Required permissions ──────────────────────────────────────────────────
   bool _storageGranted = false;
   bool _notifGranted = false;
   bool _installGranted = false;
+  bool _overlayGranted = false;
+  bool _batteryGranted = false;
   bool _busyStorage = false;
   bool _busyNotif = false;
   bool _busyInstall = false;
-
-  // ── Optional permissions ──────────────────────────────────────────────────
-  bool _overlayGranted  = false; // PiP / draw-over-other-apps
-  bool _busyOverlay     = false;
-  bool _batteryGranted  = false; // Exempt from battery optimisation (Android)
-  bool _busyBattery     = false;
+  bool _busyOverlay = false;
+  bool _busyBattery = false;
 
   @override
   void initState() {
@@ -83,22 +81,18 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _refresh() async {
-    if (kIsWeb) {
-      return;
-    }
+    if (kIsWeb) return;
     if (!Platform.isAndroid && !Platform.isIOS) {
-      if (mounted) {
-        setState(() {
-          _storageGranted = true;
-          _notifGranted = true;
-          _installGranted = true;
-          _overlayGranted = true;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _storageGranted = true;
+        _notifGranted = true;
+        _installGranted = true;
+        _overlayGranted = true;
+      });
       return;
     }
     if (Platform.isIOS) {
-      // iOS: storage is always accessible via sandbox; install & overlay are N/A.
       final n = await Permission.notification.status;
       if (!mounted) return;
       setState(() {
@@ -109,7 +103,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       });
       return;
     }
-    // Android
     final s = await Permission.manageExternalStorage.status;
     final legacyStorage = await Permission.storage.status;
     final n = await Permission.notification.status;
@@ -119,14 +112,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     if (!mounted) return;
     setState(() {
       _storageGranted = s.isGranted || legacyStorage.isGranted;
-      _notifGranted   = n.isGranted;
+      _notifGranted = n.isGranted;
       _installGranted = i.isGranted;
       _overlayGranted = o.isGranted;
       _batteryGranted = b.isGranted;
     });
   }
-
-  // ── Permission requests ──────────────────────────────────────────────────
 
   Future<void> _reqStorage() async {
     if (_busyStorage) return;
@@ -147,22 +138,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     setState(() => _busyNotif = true);
     bool granted = false;
     try {
-      if (kIsWeb) {
-        granted = true;
+      final status = await Permission.notification.status;
+      if (status.isPermanentlyDenied) {
+        await openAppSettings();
+        granted = (await Permission.notification.status).isGranted;
       } else {
-        final status = await Permission.notification.status;
-        if (status.isPermanentlyDenied) {
-          await openAppSettings();
-          final updated = await Permission.notification.status;
-          granted = updated.isGranted;
-        } else {
-          final result = await Permission.notification.request();
-          granted = result.isGranted;
-        }
+        granted = (await Permission.notification.request()).isGranted;
       }
-    } catch (_) {
-      granted = kIsWeb;
-    }
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _notifGranted = granted;
@@ -175,24 +158,20 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     setState(() => _busyInstall = true);
     bool granted = false;
     try {
-      if (kIsWeb) {
-        granted = true;
-      } else if (!kIsWeb && Platform.isAndroid) {
+      if (!kIsWeb && Platform.isAndroid) {
         final status = await Permission.requestInstallPackages.status;
         if (status.isPermanentlyDenied) {
           await openAppSettings();
-          final updated = await Permission.requestInstallPackages.status;
-          granted = updated.isGranted;
+          granted =
+              (await Permission.requestInstallPackages.status).isGranted;
         } else {
-          final result = await Permission.requestInstallPackages.request();
-          granted = result.isGranted;
+          granted =
+              (await Permission.requestInstallPackages.request()).isGranted;
         }
       } else {
         granted = true;
       }
-    } catch (_) {
-      granted = kIsWeb;
-    }
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _installGranted = granted;
@@ -211,8 +190,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           await openAppSettings();
           granted = (await Permission.systemAlertWindow.status).isGranted;
         } else {
-          final result = await Permission.systemAlertWindow.request();
-          granted = result.isGranted;
+          granted = (await Permission.systemAlertWindow.request()).isGranted;
         }
       } else {
         granted = true;
@@ -234,11 +212,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         final status = await Permission.ignoreBatteryOptimizations.status;
         if (status.isPermanentlyDenied) {
           await openAppSettings();
-          final updated = await Permission.ignoreBatteryOptimizations.status;
-          granted = updated.isGranted;
+          granted =
+              (await Permission.ignoreBatteryOptimizations.status).isGranted;
         } else {
-          final result = await Permission.ignoreBatteryOptimizations.request();
-          granted = result.isGranted;
+          granted =
+              (await Permission.ignoreBatteryOptimizations.request()).isGranted;
         }
       } else {
         granted = true;
@@ -251,15 +229,28 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     });
   }
 
-  // ── Navigation ───────────────────────────────────────────────────────────
+  void _goTo(int index) {
+    _page.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeInOut,
+    );
+  }
 
-  void _next() {
-    if (_currentPage < 3) {
-      _page.nextPage(
-        duration: const Duration(milliseconds: 420),
-        curve: Curves.easeInOut,
-      );
-    }
+  Future<void> _openProfile() async {
+    if (_openingProfile) return;
+    _openingProfile = true;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProfileOnboardingScreen()),
+    );
+    _openingProfile = false;
+    if (mounted) _goTo(3);
+  }
+
+  Future<void> _login() async {
+    await showLoginSheet(context);
+    if (!mounted) return;
+    if (AccountStore.instance.profile.signedIn) await _finish();
   }
 
   Future<void> _finish() async {
@@ -280,76 +271,46 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       canPop: false,
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
+        body: PageView(
+          controller: _page,
+          physics: const NeverScrollableScrollPhysics(),
+          onPageChanged: (i) => setState(() => _currentPage = i),
           children: [
-            PageView(
-              controller: _page,
-              onPageChanged: (i) => setState(() => _currentPage = i),
-              children: [
-                // Only the visible page animates. A `PageView` builds and keeps
-                // its neighbours, so without this the slogan backdrop kept
-                // ticking behind the showcase (and vice versa), doubling the
-                // per-frame cost of a screen that only ever shows one page.
-                TickerMode(
-                  enabled: _currentPage == 0,
-                  child: _ShowcasePage(onNext: _next),
-                ),
-                TickerMode(
-                  enabled: _currentPage == 1,
-                  child: _SloganPage(onNext: _next),
-                ),
-                TickerMode(
-                  enabled: _currentPage == 2,
-                  child: MigrationPage(onNext: _next),
-                ),
-                _PermissionsPage(
-                  storageGranted: _storageGranted,
-                  notifGranted: _notifGranted,
-                  installGranted: _installGranted,
-                  overlayGranted: _overlayGranted,
-                  batteryGranted: _batteryGranted,
-                  busyStorage: _busyStorage,
-                  busyNotif: _busyNotif,
-                  busyInstall: _busyInstall,
-                  busyOverlay: _busyOverlay,
-                  busyBattery: _busyBattery,
-                  onStorage: _reqStorage,
-                  onNotif: _reqNotif,
-                  onInstall: _reqInstall,
-                  onOverlay: _reqOverlay,
-                  onBattery: _reqBattery,
-                  onFinish: _finish,
-                ),
-              ],
-            ),
-            // Page indicator dots
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(4, (i) {
-                      final active = i == _currentPage;
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: active ? 22 : 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: active
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.28),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      );
-                    }),
-                  ),
-                ),
+            TickerMode(
+              enabled: _currentPage == 0,
+              child: _WelcomePage(
+                onStart: () => _goTo(1),
+                onLogin: _login,
               ),
+            ),
+            TickerMode(
+              enabled: _currentPage == 1,
+              child: _LanguagePage(
+                onBack: () => _goTo(0),
+                onContinue: () => _goTo(2),
+              ),
+            ),
+            TickerMode(
+              enabled: _currentPage == 2,
+              child: _PreparationPage(onDone: _openProfile),
+            ),
+            _PermissionsPage(
+              storageGranted: _storageGranted,
+              notifGranted: _notifGranted,
+              installGranted: _installGranted,
+              overlayGranted: _overlayGranted,
+              batteryGranted: _batteryGranted,
+              busyStorage: _busyStorage,
+              busyNotif: _busyNotif,
+              busyInstall: _busyInstall,
+              busyOverlay: _busyOverlay,
+              busyBattery: _busyBattery,
+              onStorage: _reqStorage,
+              onNotif: _reqNotif,
+              onInstall: _reqInstall,
+              onOverlay: _reqOverlay,
+              onBattery: _reqBattery,
+              onFinish: _finish,
             ),
           ],
         ),
@@ -358,1011 +319,1088 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Data — the lanes below are filled by `OnboardingMediaService` from the real
-// catalogues (AniList, TMDB, Apple Music, Steam) and fall back to
-// `OnboardingFallbackCatalog` posters until — or if — a source answers. Every
-// card therefore shows a real cover and the real figure the source publishes.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// One category lane: its id, its accent colour, its icon and its content.
-///
-/// The display name is resolved from [id] at render time so it follows the app
-/// language instead of being frozen at first build.
-class ShowcaseLaneSpec {
-  const ShowcaseLaneSpec({
-    required this.id,
-    required this.icon,
-    required this.color,
-    required this.items,
+class _OnboardingCopy {
+  const _OnboardingCopy({
+    required this.start,
+    required this.haveAccount,
+    required this.tagline,
+    required this.languageTitle,
+    required this.languageSubtitle,
+    required this.searchLanguage,
+    required this.continueLabel,
+    required this.preparationTitle,
+    required this.preparationSubtitle,
+    required this.preparing,
   });
 
-  final String id;
-  final IconData icon;
-  final Color color;
-  final List<ShowcaseItem> items;
+  final String start;
+  final String haveAccount;
+  final String tagline;
+  final String languageTitle;
+  final String languageSubtitle;
+  final String searchLanguage;
+  final String continueLabel;
+  final String preparationTitle;
+  final String preparationSubtitle;
+  final String preparing;
 
-  ShowcaseLaneSpec withItems(List<ShowcaseItem> value) => ShowcaseLaneSpec(
-    id: id,
-    icon: icon,
-    color: color,
-    items: value,
-  );
-}
-
-/// Localised display name for a lane id.
-String laneLabel(AppLocalizations l10n, String id) {
-  switch (id) {
-    case 'anime':
-      return l10n.anime_word;
-    case 'manga':
-      return l10n.manga;
-    case 'novels':
-      return l10n.novels_word;
-    case 'music':
-      return l10n.nav_music;
-    case 'series':
-      return l10n.nav_series;
-    case 'films':
-      return l10n.nav_movies;
-    case 'games':
-      return l10n.nav_games;
+  static _OnboardingCopy of(BuildContext context) {
+    return switch (Localizations.localeOf(context).languageCode) {
+      'en' => const _OnboardingCopy(
+          start: 'Get started',
+          haveAccount: 'I have an account',
+          tagline: 'All your anime, manga and music, in one place.',
+          languageTitle: 'Choose your language',
+          languageSubtitle:
+              'It will be used in the app and for subtitles. You can change it later in Settings.',
+          searchLanguage: 'Search a language',
+          continueLabel: 'Continue',
+          preparationTitle: 'Setting things up',
+          preparationSubtitle: 'Hold still, it won’t take long.',
+          preparing: 'Almost ready',
+        ),
+      'es' => const _OnboardingCopy(
+          start: 'Empezar',
+          haveAccount: 'Ya tengo cuenta',
+          tagline: 'Todo tu anime, manga y música, en un solo lugar.',
+          languageTitle: 'Elige tu idioma',
+          languageSubtitle:
+              'Se usará en la app y en los subtítulos. Puedes cambiarlo en Ajustes.',
+          searchLanguage: 'Buscar un idioma',
+          continueLabel: 'Continuar',
+          preparationTitle: 'Preparándolo todo',
+          preparationSubtitle: 'Espera un momento, no tardará mucho.',
+          preparing: 'Casi listo',
+        ),
+      _ => const _OnboardingCopy(
+          start: 'Commencer',
+          haveAccount: 'J’ai déjà un compte',
+          tagline: 'Tout ton anime, manga et musique, au même endroit.',
+          languageTitle: 'Choisissez votre langue',
+          languageSubtitle:
+              'Elle servira dans l’app et pour les sous-titres. Modifiable plus tard dans les réglages.',
+          searchLanguage: 'Rechercher une langue',
+          continueLabel: 'Continuer',
+          preparationTitle: 'On prépare tout',
+          preparationSubtitle: 'Un instant, ça ne va pas tarder.',
+          preparing: 'Presque prêt',
+        ),
+    };
   }
-  return id;
-}
-
-/// The seven lanes, wired to the live catalogues.
-///
-/// Built once: the label, icon and colour are fixed, only [items] changes when
-/// a source lands.
-final List<ShowcaseLaneSpec> _laneSpecs = [
-  ShowcaseLaneSpec(
-    id: 'anime',
-    icon: Icons.live_tv_rounded,
-    color: const Color(0xFFFF6B00),
-    items: OnboardingFallbackCatalog.anime,
-  ),
-  ShowcaseLaneSpec(
-    id: 'manga',
-    icon: Icons.menu_book_rounded,
-    color: const Color(0xFF9D4EDD),
-    items: OnboardingFallbackCatalog.manga,
-  ),
-  ShowcaseLaneSpec(
-    id: 'novels',
-    icon: Icons.auto_stories_rounded,
-    color: const Color(0xFF06D6A0),
-    items: OnboardingFallbackCatalog.novels,
-  ),
-  ShowcaseLaneSpec(
-    id: 'music',
-    icon: Icons.music_note_rounded,
-    color: const Color(0xFF3A86FF),
-    items: OnboardingFallbackCatalog.music,
-  ),
-  ShowcaseLaneSpec(
-    id: 'series',
-    icon: Icons.theaters_rounded,
-    color: const Color(0xFFE63946),
-    items: OnboardingFallbackCatalog.series,
-  ),
-  ShowcaseLaneSpec(
-    id: 'films',
-    icon: Icons.movie_rounded,
-    color: const Color(0xFFFF9F1C),
-    items: OnboardingFallbackCatalog.films,
-  ),
-  ShowcaseLaneSpec(
-    id: 'games',
-    icon: Icons.sports_esports_rounded,
-    color: const Color(0xFF00C2A8),
-    items: OnboardingFallbackCatalog.games,
-  ),
-];
-
-/// The lanes the media service is asked to fill.
-List<ShowcaseLane> get _laneRequests => [
-  for (final spec in _laneSpecs)
-    ShowcaseLane(id: spec.id, fallback: spec.items),
-];
-
-/// The content a lane currently has: the live result once cached, else the
-/// curated posters.
-List<ShowcaseItem> _itemsFor(ShowcaseLaneSpec spec) =>
-    OnboardingMediaService.cached(spec.id) ?? spec.items;
-
-/// Flat pool for the slogan page, capped so the diagonal backdrop never builds
-/// more than the configured budget of cards.
-List<ShowcaseItem> _poolFor(int limit) {
-  final out = <ShowcaseItem>[];
-  // Interleave categories so a capped pool still shows every kind of content
-  // instead of eight anime posters.
-  for (var i = 0; out.length < limit; i++) {
-    var added = false;
-    for (final spec in _laneSpecs) {
-      final items = _itemsFor(spec);
-      if (i < items.length) {
-        out.add(items[i]);
-        added = true;
-        if (out.length >= limit) break;
-      }
-    }
-    if (!added) break;
-  }
-  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Page 1 — Showcase
-// Three columns of poster cards drift continuously; the window slides one lane
-// at a time so all seven categories pass through. ONE shared AnimationController
-// keeps all three lanes frame-perfectly in sync.
+// Page 1 — Welcome
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ShowcasePage extends StatefulWidget {
-  final VoidCallback onNext;
-  const _ShowcasePage({required this.onNext});
+class _WelcomePage extends StatefulWidget {
+  const _WelcomePage({required this.onStart, required this.onLogin});
+
+  final VoidCallback onStart;
+  final VoidCallback onLogin;
+
   @override
-  State<_ShowcasePage> createState() => _ShowcasePageState();
+  State<_WelcomePage> createState() => _WelcomePageState();
 }
 
-class _ShowcasePageState extends State<_ShowcasePage>
-    with TickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  final _service = OnboardingMediaService();
-  Timer? _rotate;
-  int _window = 0;
+class _WelcomePageState extends State<_WelcomePage> {
+  static const _greetings = [
+    'Bonjour',
+    'Hello',
+    'Hola',
+    'Olá',
+    'Ciao',
+    'Hallo',
+    'こんにちは',
+    'Привет',
+  ];
 
-  /// Live lane content, keyed by lane id. Falls back to the curated posters
-  /// for any lane the catalogues have not answered for yet.
-  late List<ShowcaseLaneSpec> _lanes;
+  Timer? _timer;
+  int _index = 0;
 
   @override
   void initState() {
     super.initState();
-    _lanes = _laneSpecs;
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: OnboardingShowcaseConfig.laneCycle,
-    );
-    _ctrl.repeat();
-    _loadLiveContent();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Honour the platform's "reduce motion" setting: a user who asked for
-    // stillness gets a still showcase, and a slow phone gets a page that stops
-    // driving frames instead of one that keeps a ticker alive forever.
-    final reduce = showcaseMotionDisabled(context);
-    if (reduce) {
-      _rotate?.cancel();
-      if (_ctrl.isAnimating) _ctrl.stop();
-    } else {
-      if (!_ctrl.isAnimating) _ctrl.repeat();
-      _rotate ??= Timer.periodic(OnboardingShowcaseConfig.windowRotate, (_) {
-        if (!mounted) return;
-        setState(() => _window = (_window + 1) % _lanes.length);
-      });
-    }
-  }
-
-  Future<void> _loadLiveContent() async {
-    await _service.loadAll(
-      _laneRequests,
-      onLane: (laneId, items) {
-        if (!mounted) return;
-        setState(() {
-          _lanes = [
-            for (final spec in _lanes)
-              spec.id == laneId ? spec.withItems(items) : spec,
-          ];
-        });
-      },
-    );
+    _timer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
+      if (!mounted) return;
+      setState(() => _index = (_index + 1) % _greetings.length);
+    });
   }
 
   @override
   void dispose() {
-    _rotate?.cancel();
-    _ctrl.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
-  List<ShowcaseLaneSpec> _visible() => [
-    for (var i = 0; i < _lanesOnScreen; i++)
-      _lanes[(_window + i) % _lanes.length],
-  ];
-
-  /// How many lanes fit the current screen. Computed from the width so a
-  /// tablet or a desktop window shows more columns instead of stretching
-  /// three of them across the whole window.
-  int get _lanesOnScreen =>
-      OnboardingShowcaseConfig.laneCountFor(MediaQuery.sizeOf(context).width);
-
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final lanes = _visible();
-    final laneWidth = OnboardingShowcaseConfig.laneWidthFor(width);
-    final contentWidth = OnboardingShowcaseConfig.contentWidthFor(width);
-    final cardHeight = OnboardingShowcaseConfig.cardHeightFor(laneWidth);
-
-    // A low-RAM phone builds fewer cards, and shadows are dropped there and on
-    // the slogan page where the gradient hides them anyway.
-    final ramTier = deviceRamTierFromMB(DeviceCapabilities.physicalMemoryMB);
-    final constrained = ramTier == DeviceRamTier.low;
-    final itemsPerLane = OnboardingShowcaseConfig.itemsPerLaneFor(ramTier);
-    final shadows = OnboardingShowcaseConfig.shadowsEnabled(
-      ramConstrained: constrained,
-      covered: false,
-    );
-
-    return Stack(
-      children: [
-        // ── Card lanes, ALL sharing _ctrl → strictly synchronized ───────
-        Positioned.fill(
-          child: Center(
-            child: SizedBox(
-              width: contentWidth,
-              child: AnimatedSwitcher(
-                duration: OnboardingShowcaseConfig.windowSwitch,
-                child: Row(
-                  key: ValueKey(_window),
-                  children: [
-                    for (var i = 0; i < lanes.length; i++)
-                      RepaintBoundary(
-                        child: _Lane(
-                          animation: _ctrl,
-                          lane: lanes[i],
-                          goUp: i.isEven,
-                          width: laneWidth,
-                          cardHeight: cardHeight,
-                          maxItems: itemsPerLane,
-                          shadows: shadows,
+    final cs = Theme.of(context).colorScheme;
+    final copy = _OnboardingCopy.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 700;
+        final logoWidth = compact ? 142.0 : 196.0;
+        final greetingSize = compact ? 38.0 : 52.0;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            const _PosterWall(),
+            const _WelcomeScrim(),
+            SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(24, 24, 24, compact ? 20 : 32),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SvgPicture.asset(
+                          'assets/app_icons/watchtower_wordmark.svg',
+                          width: logoWidth,
+                          colorFilter: const ColorFilter.mode(
+                            Colors.white,
+                            BlendMode.srcIn,
+                          ),
+                          semanticsLabel: 'Watchtower',
                         ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // ── Gradient vignette — top & bottom fade ───────────────────────
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black,
-                    Colors.black.withValues(alpha: 0),
-                    Colors.black.withValues(alpha: 0),
-                    Colors.black.withValues(alpha: 0.88),
-                    Colors.black,
-                  ],
-                  stops: const [0.0, 0.15, 0.52, 0.80, 1.0],
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // ── Bottom text + button ────────────────────────────────────────
-        Positioned(
-          left: 0, right: 0, bottom: 0,
-          child: SafeArea(
-            child: Align(
-              // On a wide desktop window the hero copy anchors to the left
-              // margin, under the first lane, instead of floating centred over
-              // the middle of the poster wall.
-              alignment: OnboardingShowcaseConfig.laneCountFor(width) > 5
-                  ? Alignment.bottomLeft
-                  : Alignment.bottomCenter,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: OnboardingShowcaseConfig.maxContentWidth,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 60),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Watchtower',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 40,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -1.8,
-                          height: 1.0,
+                        SizedBox(height: compact ? 8 : 14),
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 500),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                            opacity: animation,
+                            child: SlideTransition(
+                              position: Tween<Offset>(
+                                begin: const Offset(0, 0.18),
+                                end: Offset.zero,
+                              ).animate(animation),
+                              child: child,
+                            ),
+                          ),
+                          child: Text(
+                            _greetings[_index],
+                            key: ValueKey(_index),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: greetingSize,
+                              height: 1.05,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -1.4,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      // Category chips — the whole point: the app is not only
-                      // films and series, every category below lives in it.
-                      _CategoryChips(active: lanes.map((l) => l.id).toSet()),
-                      const SizedBox(height: 12),
-                      Text(
-                        context.l10n.onboarding_tagline,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.82),
-                          fontSize: 16,
-                          height: 1.55,
+                        SizedBox(height: compact ? 8 : 10),
+                        Text(
+                          copy.tagline,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: compact ? 15 : 17,
+                            height: 1.35,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 28),
-                      _WhiteButton(
-                        label: context.l10n.onboarding_next,
-                        onTap: widget.onNext,
-                      ),
-                    ],
+                        SizedBox(height: compact ? 18 : 28),
+                        _PrimaryPill(
+                          label: copy.start,
+                          accent: cs.primary,
+                          onTap: widget.onStart,
+                          autofocus: true,
+                        ),
+                        const SizedBox(height: 6),
+                        TextButton(
+                          onPressed: widget.onLogin,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 48),
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            textStyle: TextStyle(
+                              fontSize: compact ? 15 : 17,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          child: Text(copy.haveAccount),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
-/// Row of pills for every category, highlighting the ones currently on screen.
-class _CategoryChips extends StatelessWidget {
-  final Set<String> active;
-  const _CategoryChips({required this.active});
+class _WelcomeScrim extends StatelessWidget {
+  const _WelcomeScrim();
 
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Wrap(
-      spacing: 7,
-      runSpacing: 7,
-      children: _laneSpecs.map((lane) {
-        final on = active.contains(lane.id);
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOut,
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: on
-                ? lane.color.withValues(alpha: 0.22)
-                : Colors.white.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: on
-                  ? lane.color.withValues(alpha: 0.85)
-                  : Colors.white.withValues(alpha: 0.12),
-              width: 1,
-            ),
+    return const IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0x8C000000),
+              Color(0x0D000000),
+              Color(0x33000000),
+              Color(0xDB000000),
+              Colors.black,
+            ],
+            stops: [0, 0.18, 0.38, 0.62, 0.76],
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryPill extends StatelessWidget {
+  const _PrimaryPill({
+    required this.label,
+    required this.accent,
+    required this.onTap,
+    this.autofocus = false,
+  });
+
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton(
+        onPressed: onTap,
+        autofocus: autofocus,
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+          minimumSize: const Size.fromHeight(54),
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          side: BorderSide(color: accent.withValues(alpha: 0.0), width: 2),
+        ),
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Poster wall — full-bleed, slowly drifting real covers.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PosterWall extends StatefulWidget {
+  const _PosterWall();
+
+  @override
+  State<_PosterWall> createState() => _PosterWallState();
+}
+
+class _PosterWallState extends State<_PosterWall>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _drift = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 64),
+  )..repeat();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations) {
+      _drift.stop();
+    } else if (!_drift.isAnimating) {
+      _drift.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _drift.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pool = _posterPool();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final count = constraints.maxWidth >= 1000
+            ? 8
+            : constraints.maxWidth >= 700
+                ? 6
+                : 4;
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
             children: [
-              Icon(
-                lane.icon,
-                size: 13,
-                color: on ? lane.color : Colors.white.withValues(alpha: 0.45),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(0, -0.9),
+                    radius: 1.15,
+                    colors: [Color(0xFF1A2C4D), Color(0xFF05070C), Colors.black],
+                  ),
+                ),
               ),
-              const SizedBox(width: 5),
-              Text(
-                laneLabel(l10n, lane.id),
-                style: TextStyle(
-                  color: on ? Colors.white : Colors.white.withValues(alpha: 0.45),
-                  fontSize: 11.5,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-                  letterSpacing: 0.2,
+              Positioned.fill(
+                child: Transform.rotate(
+                  angle: -0.12,
+                  child: Transform.scale(
+                    scale: 1.08,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < count; i++)
+                          Expanded(
+                            child: _PosterColumn(
+                              images: [
+                                for (var j = 0; j < 6; j++)
+                                  pool[(i + j * count) % pool.length],
+                              ],
+                              controller: _drift,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
         );
-      }).toList(),
+      },
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 2 — Slogan
-// Diagonal lanes (top-right → bottom-left) with slogan text overlay. Lanes are
-// taken from `_lanes` with a per-column offset so a column keeps one category
-// while its content differs from its neighbour.
-// ─────────────────────────────────────────────────────────────────────────────
+class _PosterColumn extends StatelessWidget {
+  const _PosterColumn({required this.images, required this.controller});
 
-class _SloganPage extends StatefulWidget {
-  final VoidCallback onNext;
-  const _SloganPage({required this.onNext});
+  final List<ShowcaseItem> images;
+  final AnimationController controller;
+
   @override
-  State<_SloganPage> createState() => _SloganPageState();
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final itemHeight = constraints.maxWidth * 1.5;
+        final groupHeight = images.length * (itemHeight + 10);
+        final doubled = [...images, ...images];
+        return ClipRect(
+          child: AnimatedBuilder(
+            animation: controller,
+            builder: (context, child) => Transform.translate(
+              offset: Offset(0, -controller.value * groupHeight),
+              child: child,
+            ),
+            child: OverflowBox(
+              minHeight: 0,
+              maxHeight: double.infinity,
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                height: groupHeight * 2,
+                child: Column(
+                  children: [
+                    for (final item in doubled)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: AspectRatio(
+                          aspectRatio: 2 / 3,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: cachedNetworkImage(
+                              imageUrl: item.imageUrl,
+                              width: constraints.maxWidth,
+                              height: itemHeight,
+                              fit: BoxFit.cover,
+                              loadingWidget: const ColoredBox(
+                                color: Color(0xFF14161B),
+                              ),
+                              errorWidget: const ColoredBox(
+                                color: Color(0xFF14161B),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
-class _SloganPageState extends State<_SloganPage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+List<ShowcaseItem> _posterPool() {
+  final pool = <ShowcaseItem>[];
+  for (final spec in [
+    OnboardingFallbackCatalog.anime,
+    OnboardingFallbackCatalog.manga,
+    OnboardingFallbackCatalog.novels,
+    OnboardingFallbackCatalog.series,
+    OnboardingFallbackCatalog.films,
+  ]) {
+    pool.addAll(spec);
+  }
+  return pool.isEmpty ? OnboardingFallbackCatalog.anime : pool;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Page 2 — Language
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LanguageOption {
+  const _LanguageOption({
+    required this.locale,
+    required this.native,
+    required this.english,
+    required this.flag,
+  });
+
+  final Locale locale;
+  final String native;
+  final String english;
+  final String flag;
+
+  String get key => locale.countryCode == null
+      ? locale.languageCode
+      : '${locale.languageCode}_${locale.countryCode}';
+}
+
+const _languages = <_LanguageOption>[
+  _LanguageOption(
+    locale: Locale('fr'),
+    native: 'Français',
+    english: 'French',
+    flag: '🇫🇷',
+  ),
+  _LanguageOption(
+    locale: Locale('en'),
+    native: 'English',
+    english: 'English',
+    flag: '🇬🇧',
+  ),
+  _LanguageOption(
+    locale: Locale('es'),
+    native: 'Español',
+    english: 'Spanish',
+    flag: '🇪🇸',
+  ),
+  _LanguageOption(
+    locale: Locale('es', '419'),
+    native: 'Español (Latinoamérica)',
+    english: 'Spanish (Latin America)',
+    flag: '🇲🇽',
+  ),
+  _LanguageOption(
+    locale: Locale('pt'),
+    native: 'Português',
+    english: 'Portuguese',
+    flag: '🇵🇹',
+  ),
+  _LanguageOption(
+    locale: Locale('pt', 'BR'),
+    native: 'Português (Brasil)',
+    english: 'Portuguese (Brazil)',
+    flag: '🇧🇷',
+  ),
+  _LanguageOption(
+    locale: Locale('de'),
+    native: 'Deutsch',
+    english: 'German',
+    flag: '🇩🇪',
+  ),
+  _LanguageOption(
+    locale: Locale('it'),
+    native: 'Italiano',
+    english: 'Italian',
+    flag: '🇮🇹',
+  ),
+  _LanguageOption(
+    locale: Locale('ja'),
+    native: '日本語',
+    english: 'Japanese',
+    flag: '🇯🇵',
+  ),
+  _LanguageOption(
+    locale: Locale('ru'),
+    native: 'Русский',
+    english: 'Russian',
+    flag: '🇷🇺',
+  ),
+  _LanguageOption(
+    locale: Locale('tr'),
+    native: 'Türkçe',
+    english: 'Turkish',
+    flag: '🇹🇷',
+  ),
+  _LanguageOption(
+    locale: Locale('ar'),
+    native: 'العربية',
+    english: 'Arabic',
+    flag: '🇸🇦',
+  ),
+  _LanguageOption(
+    locale: Locale('hi'),
+    native: 'हिन्दी',
+    english: 'Hindi',
+    flag: '🇮🇳',
+  ),
+  _LanguageOption(
+    locale: Locale('id'),
+    native: 'Bahasa Indonesia',
+    english: 'Indonesian',
+    flag: '🇮🇩',
+  ),
+  _LanguageOption(
+    locale: Locale('th'),
+    native: 'ไทย',
+    english: 'Thai',
+    flag: '🇹🇭',
+  ),
+  _LanguageOption(
+    locale: Locale('zh'),
+    native: '中文',
+    english: 'Chinese',
+    flag: '🇨🇳',
+  ),
+  _LanguageOption(
+    locale: Locale('as'),
+    native: 'অসমীয়া',
+    english: 'Assamese',
+    flag: '🇮🇳',
+  ),
+];
+
+class _LanguagePage extends ConsumerStatefulWidget {
+  const _LanguagePage({required this.onBack, required this.onContinue});
+
+  final VoidCallback onBack;
+  final VoidCallback onContinue;
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: OnboardingShowcaseConfig.sloganCycle,
-    )..repeat();
-  }
+  ConsumerState<_LanguagePage> createState() => _LanguagePageState();
+}
+
+class _LanguagePageState extends ConsumerState<_LanguagePage> {
+  final _search = TextEditingController();
+  String _query = '';
+  String _selectedKey = 'fr';
+  bool _selectedInitialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduce = showcaseMotionDisabled(context);
-    if (reduce && _ctrl.isAnimating) {
-      _ctrl.stop();
-    } else if (!reduce && !_ctrl.isAnimating) {
-      _ctrl.repeat();
+    if (!_selectedInitialized) {
+      _selectedKey = _keyFor(Localizations.localeOf(context));
+      _selectedInitialized = true;
     }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  static String _keyFor(Locale locale) {
+    for (final option in _languages) {
+      if (option.locale.languageCode == locale.languageCode &&
+          (option.locale.countryCode == null ||
+              option.locale.countryCode == locale.countryCode)) {
+        return option.key;
+      }
+    }
+    for (final option in _languages) {
+      if (option.locale.languageCode == locale.languageCode) {
+        return option.key;
+      }
+    }
+    return 'fr';
+  }
+
+  List<_LanguageOption> get _visible {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return _languages;
+    return _languages
+        .where(
+          (l) =>
+              l.native.toLowerCase().contains(q) ||
+              l.english.toLowerCase().contains(q) ||
+              l.key.toLowerCase().contains(q),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = _OnboardingCopy.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final visible = _visible;
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            child: Row(
+              children: [
+                _RoundBackButton(onTap: widget.onBack),
+                Expanded(
+                  child: Text(
+                    copy.languageTitle,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 44),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        copy.languageSubtitle,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: 14.5,
+                          height: 1.45,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      _LanguageSearchField(
+                        controller: _search,
+                        hint: copy.searchLanguage,
+                        onChanged: (value) => setState(() => _query = value),
+                      ),
+                      const SizedBox(height: 18),
+                      if (visible.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 36),
+                          child: Text(
+                            '—',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.3),
+                              fontSize: 22,
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          clipBehavior: Clip.antiAlias,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1C1C1E),
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < visible.length; i++) ...[
+                                _LanguageRow(
+                                  option: visible[i],
+                                  selected: visible[i].key == _selectedKey,
+                                  accent: cs.primary,
+                                  autofocus: false,
+                                  onTap: () {
+                                    setState(
+                                      () => _selectedKey = visible[i].key,
+                                    );
+                                    ref
+                                        .read(
+                                          appLanguageOverrideProvider.notifier,
+                                        )
+                                        .set(visible[i].locale);
+                                  },
+                                ),
+                                if (i != visible.length - 1)
+                                  Divider(
+                                    height: 0.5,
+                                    thickness: 0.5,
+                                    indent: 18,
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 6, 20, 22),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: _PrimaryPill(
+                  label: copy.continueLabel,
+                  accent: cs.primary,
+                  onTap: widget.onContinue,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LanguageSearchField extends StatelessWidget {
+  const _LanguageSearchField({
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1C1E),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search_rounded,
+            size: 20,
+            color: Colors.white.withValues(alpha: 0.45),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              style: const TextStyle(color: Colors.white, fontSize: 15.5),
+              cursorColor: Theme.of(context).colorScheme.primary,
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                hintText: hint,
+                hintStyle: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.32),
+                  fontSize: 15,
+                ),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            IconButton(
+              onPressed: () {
+                controller.clear();
+                onChanged('');
+              },
+              icon: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: Colors.white.withValues(alpha: 0.45),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LanguageRow extends StatelessWidget {
+  const _LanguageRow({
+    required this.option,
+    required this.selected,
+    required this.accent,
+    required this.autofocus,
+    required this.onTap,
+  });
+
+  final _LanguageOption option;
+  final bool selected;
+  final Color accent;
+  final bool autofocus;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        onTap: onTap,
+        autofocus: autofocus,
+      selected: selected,
+      selectedTileColor: accent.withValues(alpha: 0.10),
+      focusColor: Colors.white.withValues(alpha: 0.08),
+      minVerticalPadding: 12,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+      leading: Text(
+        option.flag,
+        style: const TextStyle(fontSize: 24, height: 1),
+      ),
+      title: Text(
+        option.native,
+        style: TextStyle(
+          color: selected ? accent : Colors.white,
+          fontSize: 16.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: Text(
+        option.english,
+        style: TextStyle(
+          color: Colors.white.withValues(alpha: 0.48),
+          fontSize: 13,
+        ),
+      ),
+        trailing: selected
+            ? Icon(Icons.check_rounded, color: accent, size: 22)
+            : null,
+      ),
+    );
+  }
+}
+
+class _RoundBackButton extends StatelessWidget {
+  const _RoundBackButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 44,
+      height: 44,
+      child: Material(
+        color: Colors.white.withValues(alpha: 0.10),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            size: 18,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Page 3 — Preparation
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PreparationPage extends StatefulWidget {
+  const _PreparationPage({required this.onDone});
+
+  final VoidCallback onDone;
+
+  @override
+  State<_PreparationPage> createState() => _PreparationPageState();
+}
+
+class _PreparationPageState extends State<_PreparationPage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fill = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _fill.forward();
+    _fill.addStatusListener(_onStatus);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) widget.onDone();
+  }
+
+  @override
+  void dispose() {
+    _fill.removeStatusListener(_onStatus);
+    _fill.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    // Wider + taller than screen so the rotated block still covers it.
-    final diagonal = math.sqrt(
-            size.width * size.width + size.height * size.height)
-        .ceil()
-        .toDouble();
-
-    final laneCount = OnboardingShowcaseConfig.sloganLaneCountFor(size.width);
-    final itemsPerLane = OnboardingShowcaseConfig.sloganItemsPerLaneFor(
-      size.width,
-    );
-    final laneW = OnboardingShowcaseConfig.laneWidthFor(size.width);
-    final cardHeight = OnboardingShowcaseConfig.cardHeightFor(laneW);
-
-    // The pool is capped: this page rotates dozens of cards behind the text
-    // where they are decorative and largely covered by the overlay, and an
-    // uncapped pool is what made it drop frames on a phone.
-    final pool = _poolFor(itemsPerLane * laneCount);
-
-    return Stack(
-      children: [
-        // ── Diagonal lanes ──────────────────────────────────────────────
-        Positioned.fill(
-          child: ClipRect(
-            child: OverflowBox(
-              maxWidth: diagonal * 1.6,
-              maxHeight: diagonal * 1.6,
-              child: Center(
-                child: Transform.rotate(
-                  angle: -math.pi / 7, // ~-25.7 deg: top-right → bottom-left
-                  child: SizedBox(
-                    width: laneCount * laneW,
-                    height: diagonal * 1.6,
-                    child: Row(
-                      children: List.generate(
-                        laneCount,
-                        (i) => _Lane(
-                          animation: _ctrl,
-                          lane: _laneSpecs[i % _laneSpecs.length],
-                          items: _stagger(pool, i),
-                          goUp: i.isEven,
-                          width: laneW,
-                          cardHeight: cardHeight,
-                          gap: OnboardingShowcaseConfig.sloganCardGap,
-                          maxItems: itemsPerLane,
-                          // Shadows are invisible under the dark overlay here
-                          // and are the most expensive part of a card.
-                          shadows: false,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    final copy = _OnboardingCopy.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final hero = OnboardingFallbackCatalog.anime[3];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 700;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            cachedNetworkImage(
+              imageUrl: hero.imageUrl,
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              fit: BoxFit.cover,
+              loadingWidget: const ColoredBox(color: Colors.black),
+              errorWidget: const ColoredBox(color: Colors.black),
             ),
-          ),
-        ),
-
-        // ── Dark overlay ────────────────────────────────────────────────
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
+            const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Colors.black.withValues(alpha: 0.72),
-                    Colors.black.withValues(alpha: 0.54),
-                    Colors.black.withValues(alpha: 0.72),
+                    Color(0x57000000),
+                    Color(0x00000000),
+                    Color(0x80000000),
+                    Color(0xEB000000),
+                    Colors.black,
                   ],
-                  stops: const [0.0, 0.5, 1.0],
+                  stops: [0, 0.16, 0.54, 0.78, 0.9],
                 ),
               ),
             ),
-          ),
-        ),
-
-        // ── Slogan ──────────────────────────────────────────────────────
-        Positioned.fill(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: OnboardingShowcaseConfig.maxContentWidth,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 36),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _sloganLine(context.l10n.onboarding_watch_verb, dim: true),
-                    const SizedBox(height: 4),
-                    _sloganLine(context.l10n.onboarding_read_verb, dim: true),
-                    const SizedBox(height: 4),
-                    _sloganLine(context.l10n.onboarding_listen_verb, dim: true),
-                    const SizedBox(height: 20),
-                    _sloganLine(context.l10n.onboarding_all_verb, dim: false),
-                    const SizedBox(height: 16),
-                    Text(
-                      context.l10n.onboarding_slogan_body,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.55),
-                        fontSize: 17,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                        letterSpacing: 0.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // ── Button ──────────────────────────────────────────────────────
-        Positioned(
-          left: 28, right: 28, bottom: 0,
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: OnboardingShowcaseConfig.maxContentWidth,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 60),
-                  child: _WhiteButton(
-                    label: context.l10n.onboarding_start,
-                    onTap: widget.onNext,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Rotates [pool] so a column starts at a different title than its
-  /// neighbour, without ever building more cards than the budget allows.
-  List<ShowcaseItem> _stagger(List<ShowcaseItem> pool, int lane) {
-    if (pool.isEmpty) return pool;
-    final start = (lane * 4) % pool.length;
-    return [...pool.sublist(start), ...pool.sublist(0, start)];
-  }
-
-  Widget _sloganLine(String text, {required bool dim}) {
-    return Text(
-      text,
-      style: TextStyle(
-        color: dim
-            ? Colors.white.withValues(alpha: 0.28)
-            : Colors.white,
-        fontSize: dim ? 52 : 72,
-        fontWeight: FontWeight.w900,
-        letterSpacing: -3.0,
-        height: 1.0,
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _Lane — one vertically scrolling column of cards.
-//
-// Animation math:
-//   progress = (t * totalH) % totalH  → always in [0, totalH), no negative
-//   goUp  → offset = -progress         (cards scroll upward)
-//   !goUp → offset = +progress         (cards scroll downward)
-//   Second copy fills the gap seamlessly.
-//
-// The lane is rebuilt only when its identity or geometry changes, so the
-// duplicated column is not re-created on every animation tick.
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _Lane extends StatefulWidget {
-  final Animation<double> animation;
-  final ShowcaseLaneSpec lane;
-  final List<ShowcaseItem>? items;
-  final bool goUp;
-  final double width;
-  final double cardHeight;
-  final double gap;
-  final int maxItems;
-  final bool shadows;
-
-  const _Lane({
-    required this.animation,
-    required this.lane,
-    required this.goUp,
-    required this.width,
-    this.items,
-    this.cardHeight = 160,
-    this.gap = OnboardingShowcaseConfig.cardGap,
-    this.maxItems = OnboardingShowcaseConfig.itemsPerLaneDesktop,
-    this.shadows = true,
-  });
-
-  @override
-  State<_Lane> createState() => _LaneState();
-}
-
-class _LaneState extends State<_Lane> {
-  late Widget _col1;
-  late Widget _col2;
-
-  /// The cards this lane actually builds.
-  ///
-  /// Capped at [maxItems]: the lane duplicates its column to scroll
-  /// seamlessly, so an unbounded list is paid for twice, on every lane.
-  List<ShowcaseItem> get _resolved {
-    final all = widget.items ?? widget.lane.items;
-    if (all.length <= widget.maxItems) return all;
-    return all.sublist(0, widget.maxItems);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _rebuild();
-  }
-
-  @override
-  void didUpdateWidget(_Lane oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.width != widget.width ||
-        oldWidget.cardHeight != widget.cardHeight ||
-        oldWidget.gap != widget.gap ||
-        oldWidget.lane != widget.lane ||
-        oldWidget.items != widget.items ||
-        oldWidget.maxItems != widget.maxItems ||
-        oldWidget.shadows != widget.shadows) {
-      _rebuild();
-    }
-  }
-
-  void _rebuild() {
-    _col1 = _buildCol(0);
-    _col2 = _buildCol(1);
-  }
-
-  Widget _buildCol(int copyIdx) {
-    final items = _resolved;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OnboardingShowcaseConfig.lanePadding,
-      ),
-      child: Column(
-        // Natural height: the column is deliberately taller than the viewport
-        // and is clipped by the `ClipRect` above. Forcing it to the incoming
-        // height makes the flex overflow on every frame.
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < items.length; i++)
-            _Card(
-              key: ValueKey('$copyIdx/${items[i].title}'),
-              item: items[i],
-              lane: widget.lane,
-              width: widget.width - 2 * OnboardingShowcaseConfig.lanePadding,
-              height: widget.cardHeight,
-              gap: widget.gap,
-              number: i + 1,
-              shadows: widget.shadows,
-            ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final items = _resolved;
-    final totalH = (widget.cardHeight + widget.gap) * items.length;
-    return SizedBox(
-      width: widget.width,
-      child: ClipRect(
-        // The column of cards is deliberately taller than the viewport and is
-        // scrolled through it, so it must be allowed its natural height instead
-        // of being squeezed into the incoming constraints (which overflows).
-        child: OverflowBox(
-          alignment: Alignment.topCenter,
-          maxHeight: double.infinity,
-          child: AnimatedBuilder(
-            animation: widget.animation,
-            builder: (_, _) {
-              final progress = (widget.animation.value * totalH) % totalH;
-              final double off1, off2;
-              if (widget.goUp) {
-                off1 = -progress;
-                off2 = -progress + totalH;
-              } else {
-                off1 = progress;
-                off2 = progress - totalH;
-              }
-              return SizedBox(
-                width: widget.width,
-                height: totalH * 2,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Transform.translate(offset: Offset(0, off1), child: _col1),
-                    Transform.translate(offset: Offset(0, off2), child: _col2),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _Card — a real poster with the real figure the source publishes.
-//
-// The cover comes from the same CDNs the rest of the app uses (AniList, TMDB,
-// Apple, Steam) and is served through the shared image cache, so a card that
-// has already been seen costs nothing to paint again. A colour gradient sits
-// behind the image and shows through until it lands, so the first frame is
-// never an empty box.
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _Card extends StatelessWidget {
-  final ShowcaseItem item;
-  final ShowcaseLaneSpec lane;
-  final double width;
-  final double height;
-  final double gap;
-  final int number;
-  final bool shadows;
-  const _Card({
-    super.key,
-    required this.item,
-    required this.lane,
-    required this.width,
-    required this.height,
-    required this.gap,
-    required this.number,
-    this.shadows = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Container(
-      width: width,
-      height: height,
-      margin: EdgeInsets.only(bottom: gap),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(
-          OnboardingShowcaseConfig.cardRadius,
-        ),
-        color: lane.color.withValues(alpha: 0.25),
-        // The blur is the most expensive part of a card and dozens are stacked,
-        // so it is dropped on constrained devices.
-        boxShadow: shadows
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
-                ),
-              ]
-            : null,
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Base colour gradient — also the placeholder until the poster lands.
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  lane.color.withValues(alpha: 0.95),
-                  lane.color.withValues(alpha: 0.55),
-                  lane.color.withValues(alpha: 0.16),
-                ],
-                stops: const [0.0, 0.52, 1.0],
-              ),
-            ),
-          ),
-
-          // The real cover. `errorWidget` is transparent so a dead image leaves
-          // the gradient visible instead of a broken-image icon, and the loading
-          // placeholder is static: the card already paints its own gradient, and
-          // the default shimmer would add one animation controller per card —
-          // dozens of them, all ticking until every poster has landed.
-          cachedNetworkImage(
-            imageUrl: item.imageUrl,
-            width: width,
-            height: height,
-            fit: BoxFit.cover,
-            errorWidget: const SizedBox.shrink(),
-            loadingWidget: const SizedBox.shrink(),
-          ),
-
-          // Bottom gradient for text legibility
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.82),
-                  ],
-                  stops: const [0.34, 1.0],
-                ),
-              ),
-            ),
-          ),
-
-          // Ranking number — top-left
-          Positioned(
-            left: 8,
-            top: 6,
-            child: Text(
-              '$number',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.72),
-                fontSize: 15,
-                fontWeight: FontWeight.w900,
-                height: 1.0,
-                shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
-              ),
-            ),
-          ),
-
-          // Real figure — top-right. This is the source's own number: an
-          // AniList score, a TMDB rating, an album artist or a Steam price.
-          if (item.badge != null)
-            Positioned(
-              right: 7,
-              top: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.62),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.22),
-                    width: 1,
-                  ),
-                ),
-                child: Text(
-                  item.badge!,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    height: 1.1,
-                  ),
-                ),
-              ),
-            ),
-
-          // Category pill + title
-          Positioned(
-            left: 9,
-            right: 9,
-            bottom: 9,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: lane.color.withValues(alpha: 0.85),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(lane.icon, size: 10, color: lane.color),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          laneLabel(l10n, lane.id),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: lane.color,
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.4,
+            SafeArea(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(24, 24, 24, compact ? 28 : 56),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedBuilder(
+                          animation: _fill,
+                          builder: (context, child) {
+                            final p = _fill.value.clamp(0.0, 1.0);
+                            return ShaderMask(
+                              blendMode: BlendMode.srcIn,
+                              shaderCallback: (rect) => LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: [
+                                  cs.primary,
+                                  cs.primary,
+                                  Colors.white.withValues(alpha: 0.24),
+                                  Colors.white.withValues(alpha: 0.24),
+                                ],
+                                stops: [0, p, p, 1],
+                              ).createShader(rect),
+                              child: child,
+                            );
+                          },
+                          child: SvgPicture.asset(
+                            'assets/app_icons/watchtower_wordmark.svg',
+                            width: compact ? 178 : 232,
+                            colorFilter: const ColorFilter.mode(
+                              Colors.white,
+                              BlendMode.srcIn,
+                            ),
+                            semanticsLabel: 'Watchtower',
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  item.title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (item.subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    item.subtitle!,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.62),
-                      fontSize: 10,
-                      height: 1.2,
+                        SizedBox(height: compact ? 18 : 26),
+                        Text(
+                          copy.preparationTitle,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: compact ? 26 : 34,
+                            height: 1.1,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -1,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          copy.preparationSubtitle,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: compact ? 14 : 17,
+                          ),
+                        ),
+                        SizedBox(height: compact ? 14 : 22),
+                        AnimatedBuilder(
+                          animation: _fill,
+                          builder: (context, _) => Text(
+                            _fill.isCompleted ? copy.preparing : '…',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.5),
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: compact ? 14 : 22),
+                        AnimatedBuilder(
+                          animation: _fill,
+                          builder: (context, _) {
+                            if (!_fill.isCompleted) {
+                              return const SizedBox(height: 54);
+                            }
+                            return _PrimaryPill(
+                              label: copy.continueLabel,
+                              accent: cs.primary,
+                              onTap: widget.onDone,
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Page 5 — Permissions
+// Page 4 — Permissions
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _PermissionsPage extends StatelessWidget {
-  final bool storageGranted, notifGranted, installGranted, overlayGranted, batteryGranted;
-  final bool busyStorage, busyNotif, busyInstall, busyOverlay, busyBattery;
-  final VoidCallback onStorage, onNotif, onInstall, onOverlay, onBattery, onFinish;
-
   const _PermissionsPage({
     required this.storageGranted,
     required this.notifGranted,
@@ -1382,383 +1420,165 @@ class _PermissionsPage extends StatelessWidget {
     required this.onFinish,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final isIOS = !kIsWeb && Platform.isIOS;
-    // install est maintenant optionnel — ne bloque plus le bouton principal
-    final all = storageGranted && notifGranted;
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 52, 24, 72),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.onboarding_permissions_title,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 32,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.2,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.onboarding_permissions_body,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.52),
-                fontSize: 15,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 44),
-
-            // ── Required ────────────────────────────────────────────────
-            _PermRow(
-              icon: Icons.folder_open_rounded,
-              title: l10n.onboarding_storage,
-              subtitle: isIOS
-                  ? l10n.onboarding_storage_ios
-                  : l10n.onboarding_storage_android,
-              granted: storageGranted,
-              busy: busyStorage,
-              onTap: onStorage,
-            ),
-            const SizedBox(height: 18),
-            _PermRow(
-              icon: Icons.notifications_outlined,
-              title: l10n.onboarding_notifications,
-              subtitle: l10n.onboarding_notifications_sub,
-              granted: notifGranted,
-              busy: busyNotif,
-              onTap: onNotif,
-            ),
-
-            // ── Android-only: Optional (install APK + overlay/PiP) ──────
-            if (!isIOS) ...[
-              const SizedBox(height: 40),
-              Row(
-                children: [
-                  Expanded(
-                    child: Divider(color: Colors.white.withValues(alpha: 0.12)),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      l10n.onboarding_optional,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.28),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Divider(color: Colors.white.withValues(alpha: 0.12)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              _PermRow(
-                icon: Icons.system_update_alt_rounded,
-                title: l10n.onboarding_install_apps,
-                subtitle: l10n.onboarding_install_apps_sub,
-                granted: installGranted,
-                busy: busyInstall,
-                onTap: onInstall,
-                optional: true,
-              ),
-              const SizedBox(height: 16),
-              _PermRow(
-                icon: Icons.picture_in_picture_rounded,
-                title: l10n.onboarding_overlay,
-                subtitle: l10n.onboarding_overlay_sub,
-                granted: overlayGranted,
-                busy: busyOverlay,
-                onTap: onOverlay,
-                optional: true,
-              ),
-              const SizedBox(height: 16),
-              _PermRow(
-                icon: Icons.battery_saver_rounded,
-                title: l10n.onboarding_battery,
-                subtitle: l10n.onboarding_battery_sub,
-                granted: batteryGranted,
-                busy: busyBattery,
-                onTap: onBattery,
-                optional: true,
-              ),
-            ],
-
-            const SizedBox(height: 52),
-            _WhiteButton(
-              label: all ? "Acceder a Watchtower" : "Passer pour l'instant",
-              onTap: onFinish,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 4 — Optional dependencies
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _DependenciesPage extends StatelessWidget {
-  final Map<OnboardingDependencyId, bool> installed;
-  final OnboardingDependencyId? busy;
-  final String? error;
-  final Future<void> Function(OnboardingDependencyId) onInstall;
-  final VoidCallback onNext;
-
-  const _DependenciesPage({
-    required this.installed,
-    required this.busy,
-    required this.error,
-    required this.onInstall,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 52, 24, 72),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              l10n.onboarding_dependencies_title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 30,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -1.0,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              l10n.onboarding_dependencies_body,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.58),
-                fontSize: 15,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 26),
-            ...OnboardingDependencyService.catalog.map(
-              (dependency) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _DependencyCard(
-                  dependency: dependency,
-                  installed: installed[dependency.id] ?? false,
-                  busy: busy == dependency.id,
-                  onInstall: () => onInstall(dependency.id),
-                ),
-              ),
-            ),
-            if (error != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                error!,
-                style: const TextStyle(
-                  color: Color(0xFFFF8A80),
-                  fontSize: 12,
-                  height: 1.35,
-                ),
-              ),
-            ],
-            const SizedBox(height: 26),
-            _WhiteButton(label: context.l10n.onboarding_continue, onTap: onNext),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DependencyCard extends StatelessWidget {
-  final OnboardingDependencyInfo dependency;
-  final bool installed;
-  final bool busy;
+  final bool storageGranted;
+  final bool notifGranted;
+  final bool installGranted;
+  final bool overlayGranted;
+  final bool batteryGranted;
+  final bool busyStorage;
+  final bool busyNotif;
+  final bool busyInstall;
+  final bool busyOverlay;
+  final bool busyBattery;
+  final VoidCallback onStorage;
+  final VoidCallback onNotif;
   final VoidCallback onInstall;
-
-  const _DependencyCard({
-    required this.dependency,
-    required this.installed,
-    required this.busy,
-    required this.onInstall,
-  });
-
-  IconData get _icon => switch (dependency.id) {
-        OnboardingDependencyId.ffmpeg => Icons.movie_filter_rounded,
-        OnboardingDependencyId.mpv => Icons.play_circle_outline_rounded,
-        OnboardingDependencyId.aria2 => Icons.speed_rounded,
-      };
+  final VoidCallback onOverlay;
+  final VoidCallback onBattery;
+  final VoidCallback onFinish;
 
   @override
   Widget build(BuildContext context) {
-    final isOptional = !dependency.required;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.065),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(_icon, color: Colors.white70, size: 22),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
+    final l10n = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final isIOS = !kIsWeb && Platform.isIOS;
+    final all = storageGranted && notifGranted;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 44, 24, 72),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        dependency.name,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      dependency.required ? 'OBLIGATOIRE' : 'FACULTATIF',
-                      style: TextStyle(
-                        color: dependency.required
-                            ? const Color(0xFFFFD166)
-                            : Colors.white.withValues(alpha: 0.40),
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.7,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
                 Text(
-                  dependency.purpose,
+                  l10n.onboarding_permissions_title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.2,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.onboarding_permissions_body,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.52),
-                    fontSize: 12,
-                    height: 1.35,
+                    fontSize: 15,
+                    height: 1.5,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Text(
-                  'Alternative : ${dependency.alternative}',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.30),
-                    fontSize: 11,
-                    height: 1.3,
-                  ),
+                const SizedBox(height: 38),
+                _PermRow(
+                  icon: Icons.folder_open_rounded,
+                  title: l10n.onboarding_storage,
+                  subtitle: isIOS
+                      ? l10n.onboarding_storage_ios
+                      : l10n.onboarding_storage_android,
+                  granted: storageGranted,
+                  busy: busyStorage,
+                  onTap: onStorage,
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    if (installed)
-                      const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle_rounded,
-                            color: Color(0xFF06D6A0),
-                            size: 16,
-                          ),
-                          SizedBox(width: 5),
-                          Text(
-                            'Disponible',
-                            style: TextStyle(
-                              color: Color(0xFF06D6A0),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      InkWell(
-                        onTap: busy ? null : onInstall,
-                        borderRadius: BorderRadius.circular(9),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: busy
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text(
-                                  'Installer',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                const SizedBox(height: 18),
+                _PermRow(
+                  icon: Icons.notifications_outlined,
+                  title: l10n.onboarding_notifications,
+                  subtitle: l10n.onboarding_notifications_sub,
+                  granted: notifGranted,
+                  busy: busyNotif,
+                  onTap: onNotif,
+                ),
+                if (!isIOS) ...[
+                  const SizedBox(height: 34),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Divider(
+                          color: Colors.white.withValues(alpha: 0.12),
                         ),
                       ),
-                    if (isOptional && !installed) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        'Vous pouvez continuer sans',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.28),
-                          fontSize: 10,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          l10n.onboarding_optional,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.28),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.5,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Divider(
+                          color: Colors.white.withValues(alpha: 0.12),
                         ),
                       ),
                     ],
-                  ],
+                  ),
+                  const SizedBox(height: 20),
+                  _PermRow(
+                    icon: Icons.system_update_alt_rounded,
+                    title: l10n.onboarding_install_apps,
+                    subtitle: l10n.onboarding_install_apps_sub,
+                    granted: installGranted,
+                    busy: busyInstall,
+                    onTap: onInstall,
+                    optional: true,
+                  ),
+                  const SizedBox(height: 16),
+                  _PermRow(
+                    icon: Icons.picture_in_picture_rounded,
+                    title: l10n.onboarding_overlay,
+                    subtitle: l10n.onboarding_overlay_sub,
+                    granted: overlayGranted,
+                    busy: busyOverlay,
+                    onTap: onOverlay,
+                    optional: true,
+                  ),
+                  const SizedBox(height: 16),
+                  _PermRow(
+                    icon: Icons.battery_saver_rounded,
+                    title: l10n.onboarding_battery,
+                    subtitle: l10n.onboarding_battery_sub,
+                    granted: batteryGranted,
+                    busy: busyBattery,
+                    onTap: onBattery,
+                    optional: true,
+                  ),
+                ],
+                const SizedBox(height: 42),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onFinish,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: all ? cs.primary : Colors.white,
+                      foregroundColor: all ? cs.onPrimary : Colors.black,
+                      minimumSize: const Size.fromHeight(54),
+                      shape: const StadiumBorder(),
+                      textStyle: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: Text(
+                      all ? 'Accéder à Watchtower' : 'Passer pour l’instant',
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// _PermRow
-// ─────────────────────────────────────────────────────────────────────────────
-
 class _PermRow extends StatelessWidget {
-  final IconData icon;
-  final String title, subtitle;
-  final bool granted, busy;
-  final bool optional;
-  final VoidCallback onTap;
-
   const _PermRow({
     required this.icon,
     required this.title,
@@ -1768,6 +1588,14 @@ class _PermRow extends StatelessWidget {
     required this.onTap,
     this.optional = false,
   });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool granted;
+  final bool busy;
+  final VoidCallback onTap;
+  final bool optional;
 
   @override
   Widget build(BuildContext context) {
@@ -1793,7 +1621,7 @@ class _PermRow extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: TextStyle(
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -1832,15 +1660,12 @@ class _PermRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               decoration: BoxDecoration(
-                color:
-                    Colors.white.withValues(alpha: busy ? 0.04 : 0.10),
+                color: Colors.white.withValues(alpha: busy ? 0.04 : 0.10),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: Colors.white.withValues(alpha: 0.15),
-                  width: 1,
                 ),
               ),
               child: busy
@@ -1852,8 +1677,9 @@ class _PermRow extends StatelessWidget {
                         color: Colors.white,
                       ),
                     )
-                  : Text(context.l10n.onboarding_allow,
-                      style: TextStyle(
+                  : Text(
+                      context.l10n.onboarding_allow,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -1866,196 +1692,4 @@ class _PermRow extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Page 3 — Automatic language detection
-// The app language and user language are never manually selected.
-// ─────────────────────────────────────────────────────────────────────────────
 
-class _LanguagePage extends StatelessWidget {
-  final VoidCallback onNext;
-  const _LanguagePage({required this.onNext});
-
-  @override
-  Widget build(BuildContext context) {
-    final locale = PlatformDispatcher.instance.locale;
-    final primary = locale.languageCode.toUpperCase();
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 52, 24, 72),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              context.l10n.onboarding_auto_detect,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 30,
-                fontWeight: FontWeight.w900,
-                letterSpacing: -1.0,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              context.l10n.onboarding_auto_detect_body,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.58),
-                fontSize: 15,
-                height: 1.5,
-              ),
-            ),
-
-            const SizedBox(height: 28),
-
-            _LangCard(
-              icon: Icons.language_rounded,
-              label: context.l10n.onboarding_device_language,
-              value: primary,
-              subtitle: context.l10n.onboarding_device_language_sub,
-            ),
-            const SizedBox(height: 14),
-            Text(
-              context.l10n.onboarding_dubbing,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              context.l10n.onboarding_dubbing_body,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.42),
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 14),
-            _LangCard(
-              icon: Icons.record_voice_over_rounded,
-              label: context.l10n.onboarding_audio_pref,
-              value: context.l10n.onboarding_audio_auto,
-              subtitle: context.l10n.onboarding_audio_pref_sub,
-            ),
-
-            const SizedBox(height: 40),
-
-            _WhiteButton(
-              label: context.l10n.onboarding_continue,
-              onTap: onNext,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LangCard extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final String? subtitle;
-  const _LangCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.subtitle,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.10),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: Colors.white70, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.45),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle!,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.42),
-                      fontSize: 12,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// _WhiteButton — shared CTA button
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _WhiteButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  const _WhiteButton({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        child: Text(label),
-      ),
-    );
-  }
-}

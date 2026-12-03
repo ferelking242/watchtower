@@ -66,6 +66,7 @@ import 'package:watchtower/modules/main_view/main_screen.dart';
 import 'package:watchtower/modules/dev/component_gallery_screen.dart';
 import 'package:watchtower/modules/history/history_screen.dart';
 import 'package:watchtower/modules/library/main_library_screen.dart';
+import 'package:watchtower/modules/library/migration_import_screen.dart';
 import 'package:watchtower/modules/home/anilist_detail_screen.dart';
 import 'package:watchtower/modules/home/anime_episode_source_resolver.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
@@ -666,6 +667,10 @@ class RouterNotifier extends ChangeNotifier {
       builder: (data) => WatchOrderScreen(name: data.$1, track: data.$2),
     ),
     _genericRoute(name: "onboarding", child: const OnboardingScreen()),
+    _genericRoute(
+      name: "migrationImport",
+      child: const MigrationImportScreen(),
+    ),
     _genericRoute<ItemType?>(
       name: "localSources",
       allowNullExtra: true, // opened from Settings without an ItemType
