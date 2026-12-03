@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/modules/profile/account_avatar.dart';
+import 'package:watchtower/modules/profile/account_store.dart';
+import 'package:watchtower/modules/profile/auth_flow.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -70,35 +73,38 @@ class Account3DButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              cs.primary.withValues(alpha: 0.92),
-              cs.tertiary.withValues(alpha: 0.88),
-            ],
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: cs.primary.withValues(alpha: 0.35),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+    return AnimatedBuilder(
+      animation: AccountStore.instance,
+      builder: (context, _) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                cs.primary.withValues(alpha: 0.92),
+                cs.tertiary.withValues(alpha: 0.88),
+              ],
             ),
-          ],
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.20),
-            width: 1.5,
+            boxShadow: [
+              BoxShadow(
+                color: cs.primary.withValues(alpha: 0.35),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.20),
+              width: 1.5,
+            ),
           ),
+          padding: const EdgeInsets.all(3),
+          child: AccountAvatar(size: size - 6),
         ),
-        child: Icon(Icons.person_rounded,
-            color: Colors.white, size: size * 0.44),
       ),
     );
   }
@@ -140,6 +146,7 @@ class _AccountSheet extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final l10n = context.l10n;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
+    final profile = AccountStore.instance.profile;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
@@ -188,10 +195,24 @@ class _AccountSheet extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 _ProfileCard(
-                  name: l10n.account_guest,
-                  subtitle:
-                      'Sans compte · vos données restent sur cet appareil',
-                  onTap: () => _go(context, '/profile'),
+                  name: profile.signedIn ? profile.name : 'Invité',
+                  subtitle: profile.signedIn
+                      ? (profile.displayHandle.isEmpty
+                            ? 'Profil, photo et succès'
+                            : profile.displayHandle)
+                      : 'Sans compte · vos données restent sur cet appareil',
+                  onTap: () {
+                    if (profile.signedIn) {
+                      _go(context, '/profile');
+                    } else {
+                      final rootContext = Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).context;
+                      _close(context);
+                      showLoginSheet(rootContext);
+                    }
+                  },
                 ),
                 const SizedBox(height: 12),
                 _XpCard(color: cs.primary, surface: cs.surfaceContainerHigh),
@@ -238,8 +259,22 @@ class _AccountSheet extends StatelessWidget {
                 ),
                 _AccountRow(
                   icon: Broken.login,
-                  label: 'Connexion ou inscription',
-                  onTap: () => _go(context, '/profile'),
+                  label: profile.signedIn
+                      ? 'Se déconnecter'
+                      : 'Connexion ou inscription',
+                  onTap: () {
+                    if (profile.signedIn) {
+                      AccountStore.instance.signOut();
+                      _close(context);
+                    } else {
+                      final rootContext = Navigator.of(
+                        context,
+                        rootNavigator: true,
+                      ).context;
+                      _close(context);
+                      showLoginSheet(rootContext);
+                    }
+                  },
                 ),
               ],
             ),
@@ -306,23 +341,7 @@ class _ProfileCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [cs.primary, cs.tertiary],
-                ),
-              ),
-              child: const Icon(
-                Icons.person_rounded,
-                color: Colors.white,
-                size: 28,
-              ),
-            ),
+            const AccountAvatar(size: 56),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -369,66 +388,77 @@ class _XpCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: 0.14),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return AnimatedBuilder(
+      animation: AccountStore.instance,
+      builder: (context, _) {
+        final store = AccountStore.instance;
+        return Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          decoration: BoxDecoration(
+            color: surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: cs.outlineVariant.withValues(alpha: 0.14),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Niveau 1',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'Niveau ${store.level}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${store.xpInLevel} / ${store.xpToNext} XP',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: cs.onSurface.withValues(alpha: 0.45),
+                    ),
+                  ),
+                ],
               ),
-              const Spacer(),
-              Text(
-                '0 / 25 XP',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: cs.onSurface.withValues(alpha: 0.45),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: store.progress),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => Stack(
+                    children: [
+                      LinearProgressIndicator(
+                        value: value,
+                        minHeight: 4,
+                        backgroundColor: cs.onSurface.withValues(alpha: 0.10),
+                        valueColor: AlwaysStoppedAnimation(color),
+                      ),
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: Container(
+                          width: 5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: Stack(
-              children: [
-                LinearProgressIndicator(
-                  value: 0,
-                  minHeight: 4,
-                  backgroundColor: cs.onSurface.withValues(alpha: 0.10),
-                  valueColor: AlwaysStoppedAnimation(color),
-                ),
-                Positioned(
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  child: Container(
-                    width: 5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -33,9 +33,9 @@ const _kLibTypes = <ItemType?>[
   ItemType.anime,
   ItemType.manga,
   ItemType.novel,
-  ItemType.music,
-  ItemType.game,
   ItemType.short,
+  null,
+  null,
 ];
 
 // ─── App-bar action button size ──────────────────────────────────────────────
@@ -80,13 +80,12 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
   ItemType? get _selectedType => _kLibTypes[_selectedTab];
   ItemType get _currentType => _selectedType ?? ItemType.anime;
 
-  String _tabLabel(dynamic l10n, ItemType? type) => switch (type) {
+  String _tabLabel(dynamic l10n, ItemType? type, int index) => switch (type) {
     ItemType.anime => l10n.library_tab_watch,
     ItemType.manga => l10n.manga,
     ItemType.novel => l10n.novel,
-    ItemType.music => l10n.catalog_tab_music,
-    ItemType.game => l10n.catalog_tab_games,
-    _ => l10n.library_tab_shorts,
+    ItemType.short => l10n.library_tab_shorts,
+    _ => index == 4 ? 'À venir' : 'Bientôt',
   };
 
   void _selectTab(int index) {
@@ -232,7 +231,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
       ),
       child: Center(
         child: Text(
-          _tabLabel(l10n, type),
+          _tabLabel(l10n, type, index),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -415,6 +414,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         ref.watch(isLongPressedStateProvider) ||
         ref.watch(mangasListStateProvider).isNotEmpty;
     final type = _selectedType;
+    final isPlaceholder = type == null;
 
     return SafeArea(
       bottom: false,
@@ -440,10 +440,12 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
             _buildHeader(l10n, cs, mangaList),
             _buildTabs(l10n, cs, entries),
             const SizedBox(height: 12),
-            _buildTools(l10n, cs, entries),
+            if (!isPlaceholder) _buildTools(l10n, cs, entries),
             Expanded(
-              child: type == null
-                  ? const _ShortsPlaceholder()
+              child: isPlaceholder
+                  ? _ShortsPlaceholder(
+                      label: _tabLabel(l10n, type, _selectedTab),
+                    )
                   : LibraryScreen(
                       key: ValueKey('lib_${type.name}'),
                       itemType: type,
@@ -1463,7 +1465,9 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
 
 /// Placeholder tab for the third media type the user is still designing.
 class _ShortsPlaceholder extends StatelessWidget {
-  const _ShortsPlaceholder();
+  const _ShortsPlaceholder({this.label});
+
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -1482,7 +1486,7 @@ class _ShortsPlaceholder extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Text(
-              l10n.library_tab_shorts,
+              label ?? l10n.library_tab_shorts,
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w700,

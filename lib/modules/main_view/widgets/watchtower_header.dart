@@ -16,9 +16,13 @@ class WatchtowerHeader extends ConsumerWidget {
   const WatchtowerHeader({
     super.key,
     this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 18),
+    this.leading,
   });
 
   final EdgeInsetsGeometry padding;
+
+  /// Optional back button (or any leading action) shown before the app mark.
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,6 +31,10 @@ class WatchtowerHeader extends ConsumerWidget {
       padding: padding,
       child: Row(
         children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: 6),
+          ],
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,

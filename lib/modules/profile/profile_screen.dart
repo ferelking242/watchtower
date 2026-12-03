@@ -1,257 +1,542 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
+
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/modules/profile/account_avatar.dart';
+import 'package:watchtower/modules/profile/account_store.dart';
+import 'package:watchtower/modules/profile/auth_flow.dart';
+import 'package:watchtower/modules/profile/profile_onboarding_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  void _back(BuildContext context) {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/WatchtowerHome');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final copy = _ProfileCopy.of(context);
-    final colors = Theme.of(context).colorScheme;
+    final cs = Theme.of(context).colorScheme;
+    final l10n = l10nLocalizations(context)!;
 
     return Scaffold(
+      backgroundColor: cs.surface,
       body: SafeArea(
         bottom: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+        child: AnimatedBuilder(
+          animation: AccountStore.instance,
+          builder: (context, _) {
+            final store = AccountStore.instance;
+            final profile = store.profile;
+            return Column(
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: colors.primary,
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: const Icon(
-                        Icons.movie_filter_rounded,
-                        color: Colors.white,
-                        size: 23,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      copy.title,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 30),
-                Container(
-                  padding: const EdgeInsets.fromLTRB(22, 26, 22, 24),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerHighest.withValues(
-                      alpha: .52,
-                    ),
-                    borderRadius: BorderRadius.circular(28),
-                    border: Border.all(
-                      color: colors.primary.withValues(alpha: .35),
-                    ),
-                  ),
-                  child: Column(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 20, 4),
+                  child: Row(
                     children: [
-                      Container(
-                        width: 112,
-                        height: 112,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.primary.withValues(alpha: .14),
-                          border: Border.all(
-                            color: colors.primary.withValues(alpha: .4),
-                            width: 2,
+                      GestureDetector(
+                        onTap: () => _back(context),
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: cs.surfaceContainerHigh,
+                          ),
+                          child: Icon(
+                            Broken.arrow_left_2,
+                            size: 20,
+                            color: cs.primary,
                           ),
                         ),
-                        child: Icon(
-                          Icons.person_rounded,
-                          size: 58,
-                          color: colors.primary,
-                        ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(width: 12),
                       Text(
-                        copy.anonymousTitle,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        copy.anonymousSubtitle,
-                        textAlign: TextAlign.center,
+                        'Profil',
                         style: TextStyle(
-                          color: colors.onSurfaceVariant,
-                          height: 1.4,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                          color: cs.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      FilledButton.icon(
-                        onPressed: () => _showAccountDialog(context, copy),
-                        icon: const Icon(Icons.login_rounded),
-                        label: Text(copy.login),
-                      ),
+                      const Spacer(),
+                      if (profile.signedIn)
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ProfileOnboardingScreen(),
+                            ),
+                          ),
+                          child: Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: cs.surfaceContainerHigh,
+                            ),
+                            child: Icon(
+                              Broken.edit_2,
+                              size: 19,
+                              color: cs.primary,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 18),
-                _ProfileActionCard(
-                  icon: Icons.insights_rounded,
-                  title: copy.insights,
-                  subtitle: copy.insightsSubtitle,
-                  onTap: () => context.push('/statistics'),
-                ),
-                const SizedBox(height: 18),
-                _ProfileActionGroup(
-                  children: [
-                    _ProfileAction(
-                      icon: Icons.settings_outlined,
-                      title: copy.settings,
-                      onTap: () => context.push('/settings'),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.palette_outlined,
-                      title: copy.appearance,
-                      onTap: () => context.push('/appearance'),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.storage_outlined,
-                      title: copy.storage,
-                      onTap: () => context.push('/dataAndStorage'),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.dns_outlined,
-                      title: copy.server,
-                      onTap: () => _showMessage(context, copy.serverMessage),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.system_update_alt_rounded,
-                      title: copy.checkUpdate,
-                      onTap: () => context.push('/notifications'),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.share_outlined,
-                      title: copy.share,
-                      onTap: () => SharePlus.instance.share(
-                        ShareParams(text: copy.shareMessage),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 120),
+                    children: [
+                      _ProfileHero(
+                        name: profile.signedIn ? profile.name : 'Invité',
+                        handle: profile.signedIn
+                            ? (profile.displayHandle.isEmpty
+                                  ? '@membre'
+                                  : profile.displayHandle)
+                            : 'Sans compte',
+                        signedIn: profile.signedIn,
+                        onLogin: () => showLoginSheet(context),
+                        onEdit: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ProfileOnboardingScreen(),
+                          ),
+                        ),
                       ),
-                    ),
-                    _ProfileAction(
-                      icon: Icons.info_outline_rounded,
-                      title: copy.about,
-                      onTap: () => context.push('/about'),
-                    ),
-                  ],
+                      const SizedBox(height: 14),
+                      _ProfileXpCard(store: store),
+                      const SizedBox(height: 24),
+                      _SectionTitle(
+                        title: 'Succès',
+                        trailing: '${_unlockedCount(store)} / 4',
+                      ),
+                      const SizedBox(height: 10),
+                      _AchievementsGrid(store: store),
+                      const SizedBox(height: 24),
+                      _SectionTitle(title: 'Mon compte'),
+                      const SizedBox(height: 10),
+                      _ActionGroup(
+                        children: [
+                          _ActionRow(
+                            icon: Broken.presention_chart,
+                            label: l10n.statistics,
+                            onTap: () => context.push('/statistics'),
+                          ),
+                          _ActionRow(
+                            icon: Broken.setting,
+                            label: l10n.account_settings,
+                            onTap: () => context.push('/settings'),
+                          ),
+                          _ActionRow(
+                            icon: Broken.moon,
+                            label: 'Apparence',
+                            onTap: () => context.push('/appearance'),
+                          ),
+                          _ActionRow(
+                            icon: Broken.folder_open,
+                            label: 'Stockage',
+                            onTap: () => context.push('/dataAndStorage'),
+                          ),
+                          _ActionRow(
+                            icon: Broken.share,
+                            label: l10n.share,
+                            onTap: () => SharePlus.instance.share(
+                              ShareParams(
+                                text: 'Découvre Watchtower, mon app de suivi '
+                                    'anime, manga et musique.',
+                              ),
+                            ),
+                          ),
+                          _ActionRow(
+                            icon: Broken.info_circle,
+                            label: l10n.about,
+                            onTap: () => context.push('/about'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (profile.signedIn)
+                        SizedBox(
+                          height: 50,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await store.signOut();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Tu es déconnecté.'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: Icon(Broken.logout, size: 19),
+                            label: const Text('Se déconnecter'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: cs.error,
+                              side: BorderSide(
+                                color: cs.error.withValues(alpha: 0.3),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          height: 50,
+                          child: FilledButton(
+                            onPressed: () => showLoginSheet(context),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: cs.primary,
+                              foregroundColor: cs.onPrimary,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(25),
+                              ),
+                            ),
+                            child: const Text(
+                              'Connexion ou inscription',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  void _showAccountDialog(BuildContext context, _ProfileCopy copy) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(copy.login),
-        content: Text(copy.accountMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(copy.close),
+  static int _unlockedCount(AccountStore store) {
+    return [
+      store.achievementProfile,
+      store.achievementLevel2,
+      store.achievementReader,
+      store.achievementCollector,
+    ].where((value) => value).length;
+  }
+}
+
+class _ProfileHero extends StatelessWidget {
+  const _ProfileHero({
+    required this.name,
+    required this.handle,
+    required this.signedIn,
+    required this.onLogin,
+    required this.onEdit,
+  });
+
+  final String name;
+  final String handle;
+  final bool signedIn;
+  final VoidCallback onLogin;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            cs.primary.withValues(alpha: 0.16),
+            cs.surfaceContainerHigh,
+          ],
+        ),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Column(
+        children: [
+          AccountAvatar(size: 100, borderColor: cs.primary, borderWidth: 2),
+          const SizedBox(height: 14),
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.5,
+              color: cs.onSurface,
+            ),
           ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              context.push('/settings');
-            },
-            child: Text(copy.settings),
+          const SizedBox(height: 3),
+          Text(
+            handle,
+            style: TextStyle(
+              fontSize: 14,
+              color: cs.onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (signedIn)
+            TextButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Broken.edit_2, size: 17),
+              label: const Text('Modifier le profil'),
+              style: TextButton.styleFrom(
+                foregroundColor: cs.primary,
+              ),
+            )
+          else
+            SizedBox(
+              height: 46,
+              child: FilledButton(
+                onPressed: onLogin,
+                style: FilledButton.styleFrom(
+                  backgroundColor: cs.primary,
+                  foregroundColor: cs.onPrimary,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(23),
+                  ),
+                ),
+                child: const Text(
+                  'Connexion ou inscription',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileXpCard extends StatelessWidget {
+  const _ProfileXpCard({required this.store});
+
+  final AccountStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: cs.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  'Niveau ${store.level}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: cs.primary,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${store.xpInLevel} / ${store.xpToNext} XP',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: cs.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: store.progress),
+              duration: const Duration(milliseconds: 420),
+              curve: Curves.easeOutCubic,
+              builder: (context, value, _) => LinearProgressIndicator(
+                value: value,
+                minHeight: 5,
+                backgroundColor: cs.onSurface.withValues(alpha: 0.10),
+                valueColor: AlwaysStoppedAnimation(cs.primary),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            store.level == 1
+                ? 'Gagne de l’XP en regardant un épisode ou en lisant un chapitre.'
+                : 'Encore ${store.xpToNext - store.xpInLevel} XP pour le niveau ${store.level + 1}.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              color: cs.onSurface.withValues(alpha: 0.5),
+            ),
           ),
         ],
       ),
     );
   }
-
-  void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
 }
 
-class _ProfileActionCard extends StatelessWidget {
-  const _ProfileActionCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
+class _AchievementsGrid extends StatelessWidget {
+  const _AchievementsGrid({required this.store});
 
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+  final AccountStore store;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: colors.primary.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(22),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              Icon(icon, color: colors.primary, size: 28),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: colors.onSurfaceVariant,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: colors.primary),
-            ],
+    final items = [
+      ('Premier profil', Broken.user, store.achievementProfile),
+      ('Niveau 2', Broken.medal, store.achievementLevel2),
+      ('Lecteur assidu', Broken.book_1, store.achievementReader),
+      ('Explorateur', Broken.category, store.achievementCollector),
+    ];
+    return GridView.count(
+      crossAxisCount: 2,
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 2.3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      children: [
+        for (final item in items)
+          _AchievementCard(
+            label: item.$1,
+            icon: item.$2,
+            unlocked: item.$3,
           ),
+      ],
+    );
+  }
+}
+
+class _AchievementCard extends StatelessWidget {
+  const _AchievementCard({
+    required this.label,
+    required this.icon,
+    required this.unlocked,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool unlocked;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 13),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: unlocked
+              ? cs.primary.withValues(alpha: 0.35)
+              : cs.outlineVariant.withValues(alpha: 0.12),
         ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            unlocked ? icon : Broken.lock,
+            size: 21,
+            color: unlocked
+                ? cs.primary
+                : cs.onSurface.withValues(alpha: 0.25),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+                color: unlocked
+                    ? cs.onSurface
+                    : cs.onSurface.withValues(alpha: 0.35),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _ProfileActionGroup extends StatelessWidget {
-  const _ProfileActionGroup({required this.children});
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title, this.trailing});
+
+  final String title;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: cs.onSurface.withValues(alpha: 0.6),
+          ),
+        ),
+        const Spacer(),
+        if (trailing != null)
+          Text(
+            trailing!,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: cs.onSurface.withValues(alpha: 0.4),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ActionGroup extends StatelessWidget {
+  const _ActionGroup({required this.children});
 
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: cs.outlineVariant.withValues(alpha: 0.12),
+        ),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
@@ -260,8 +545,9 @@ class _ProfileActionGroup extends StatelessWidget {
             if (index != children.length - 1)
               Divider(
                 height: 1,
-                indent: 58,
-                color: Theme.of(context).colorScheme.outlineVariant,
+                thickness: 1,
+                indent: 52,
+                color: cs.outlineVariant.withValues(alpha: 0.14),
               ),
           ],
         ],
@@ -270,88 +556,49 @@ class _ProfileActionGroup extends StatelessWidget {
   }
 }
 
-class _ProfileAction extends StatelessWidget {
-  const _ProfileAction({
+class _ActionRow extends StatelessWidget {
+  const _ActionRow({
     required this.icon,
-    required this.title,
+    required this.label,
     required this.onTap,
   });
 
   final IconData icon;
-  final String title;
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
       onTap: onTap,
-      leading: Icon(icon),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      trailing: const Icon(Icons.chevron_right_rounded),
+      child: SizedBox(
+        height: 56,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Icon(icon, size: 21, color: cs.primary),
+              const SizedBox(width: 15),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ),
+              Icon(
+                Broken.arrow_right_3,
+                size: 16,
+                color: cs.onSurface.withValues(alpha: 0.4),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
-}
-
-class _ProfileCopy {
-  const _ProfileCopy({
-    required this.title,
-    required this.anonymousTitle,
-    required this.anonymousSubtitle,
-    required this.login,
-    required this.insights,
-    required this.insightsSubtitle,
-    required this.settings,
-    required this.appearance,
-    required this.storage,
-    required this.server,
-    required this.serverMessage,
-    required this.checkUpdate,
-    required this.share,
-    required this.shareMessage,
-    required this.about,
-    required this.accountMessage,
-    required this.close,
-  });
-
-  final String title;
-  final String anonymousTitle;
-  final String anonymousSubtitle;
-  final String login;
-  final String insights;
-  final String insightsSubtitle;
-  final String settings;
-  final String appearance;
-  final String storage;
-  final String server;
-  final String serverMessage;
-  final String checkUpdate;
-  final String share;
-  final String shareMessage;
-  final String about;
-  final String accountMessage;
-  final String close;
-
-  static _ProfileCopy of(BuildContext context) {
-    final l10n = context.l10n;
-    return _ProfileCopy(
-      title: l10n.profile_title,
-      anonymousTitle: l10n.profile_anonymous_title,
-      anonymousSubtitle: l10n.profile_anonymous_subtitle,
-      login: l10n.login,
-      insights: l10n.profile_insights,
-      insightsSubtitle: l10n.profile_insights_subtitle,
-      settings: l10n.settings,
-      appearance: l10n.appearance,
-      storage: l10n.data_and_storage,
-      server: l10n.profile_server,
-      serverMessage: l10n.profile_server_message,
-      checkUpdate: l10n.check_for_update,
-      share: l10n.share,
-      shareMessage: l10n.profile_share_message,
-      about: l10n.about,
-      accountMessage: l10n.profile_account_message,
-      close: l10n.general_close,
-    );
-  }
-
 }

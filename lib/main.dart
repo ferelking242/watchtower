@@ -77,6 +77,7 @@ import 'package:path/path.dart' as p;
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:watchtower/modules/onboarding/onboarding_screen.dart';
 import 'package:watchtower/modules/onboarding/onboarding_state.dart';
+import 'package:watchtower/modules/profile/account_store.dart';
 import 'package:watchtower/utils/window_geometry.dart';
 import 'package:watchtower/services/anti_bot/browser_bridge.dart';
 import 'package:watchtower/services/anti_bot/bypass_notification_service.dart';
@@ -517,6 +518,9 @@ void main(List<String> args) async {
       } catch (e) {
         debugPrint('[NFile] Service init error: $e');
       }
+
+      await _startupStage('account profile', AccountStore.instance.load);
+      await AccountStore.instance.registerDailyVisit();
 
       needsOnboarding = !await onboardingIsComplete();
       // Read the screen the previous run ended on before the router exists, so

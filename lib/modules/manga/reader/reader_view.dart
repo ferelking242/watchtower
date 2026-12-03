@@ -1,4 +1,5 @@
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/modules/profile/account_store.dart';
 import 'dart:async';
 import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 import 'package:watchtower/modules/manga/reader/services/volume_key_channel.dart';
@@ -80,6 +81,7 @@ class _MangaReaderViewState extends ConsumerState<MangaReaderView> {
     SessionRestore.instance.noteScreen('mangaReader', {
       'chapterId': widget.chapterId,
     });
+    AccountStore.instance.recordChapterOpened();
     // Refresh a provider that already holds this chapter's pages (a prior
     // reader session, a preload). Done *before* the first `build` watches it:
     // a post-frame callback ran after that first watch had already started the

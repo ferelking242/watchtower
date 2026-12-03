@@ -3046,8 +3046,8 @@ class _CardAction extends StatelessWidget {
     required this.hasUpdate,
     required this.busy,
     required this.onInstall,
+    required this.onUninstall,
     required this.onSettings,
-    this.onUninstall,
     required this.onCode,
     required this.cs,
   });
