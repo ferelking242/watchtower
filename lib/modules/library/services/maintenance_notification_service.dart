@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io'
     if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
 
@@ -34,6 +35,15 @@ class MaintenanceNotificationService {
 
   bool _initialized = false;
   DateTime? _lastPost;
+
+  /// Re-posts the ongoing notification while a maintenance run is active.
+  /// `ongoing: true` normally blocks the swipe, but some OEMs still let the
+  /// user dismiss it; this makes it come back within two seconds.
+  Timer? _heartbeat;
+  bool _active = false;
+  String? _activeTitle;
+  String _activeBody = '';
+  (int, int)? _activeProgress;
 
   Future<void> _init() async {
     if (_initialized) return;
@@ -95,6 +105,13 @@ class MaintenanceNotificationService {
     await _init();
     if (!_supported) return;
     _lastPost = null;
+    _active = true;
+    _activeTitle = title;
+    _activeBody = '';
+    _activeProgress = null;
+    // iOS has no equivalent of Android's ongoing flag, and re-posting the
+    // same id every two seconds would just alert repeatedly there.
+    if (Platform.isAndroid) _startHeartbeat();
     await _post(title: title, body: '', progress: null, force: true);
   }
 
@@ -105,24 +122,25 @@ class MaintenanceNotificationService {
   /// freezing on a bogus `0 / 1` while the folder walk is still running.
   Future<void> update(String title, int done, int total) async {
     await _init();
-    if (!_supported) return;
+    if (!_supported || !_active) return;
     final now = DateTime.now();
     if (_lastPost != null && now.difference(_lastPost!) < _kMinInterval) return;
     _lastPost = now;
-    if (total <= 0) {
-      await _post(
-        title: title,
-        body: done > 0 ? '$done / ?' : '',
-        progress: null,
-      );
-      return;
-    }
-    await _post(title: title, body: '$done / $total', progress: (done, total));
+    final body = total <= 0
+        ? (done > 0 ? '$done / ?' : '')
+        : '$done / $total';
+    final progress = total <= 0 ? null : (done, total);
+    _activeTitle = title;
+    _activeBody = body;
+    _activeProgress = progress;
+    await _post(title: title, body: body, progress: progress);
   }
 
   /// Finishes the run with a summary body (kept in the shade, auto-cancels on
   /// tap).
   Future<void> finish(String title, String body) async {
+    _stopHeartbeat();
+    _active = false;
     await _init();
     if (!_supported) return;
     try {
@@ -155,11 +173,34 @@ class MaintenanceNotificationService {
   }
 
   Future<void> cancel() async {
+    _stopHeartbeat();
+    _active = false;
     await _init();
     if (!_supported) return;
     try {
       await _plugin.cancel(_kNotifId);
     } catch (_) {}
+  }
+
+  void _startHeartbeat() {
+    _heartbeat?.cancel();
+    _heartbeat = Timer.periodic(const Duration(seconds: 2), (_) {
+      final title = _activeTitle;
+      if (!_active || title == null) return;
+      unawaited(
+        _post(
+          title: title,
+          body: _activeBody,
+          progress: _activeProgress,
+          force: true,
+        ),
+      );
+    });
+  }
+
+  void _stopHeartbeat() {
+    _heartbeat?.cancel();
+    _heartbeat = null;
   }
 
   Future<void> _post({
@@ -168,9 +209,9 @@ class MaintenanceNotificationService {
     required (int, int)? progress,
     bool force = false,
   }) async {
+    if (!_active) return;
     try {
       final (done, total) = progress ?? (0, 0);
-      final ongoing = progress == null || done < total;
       await _plugin.show(
         _kNotifId,
         title,
@@ -187,8 +228,10 @@ class MaintenanceNotificationService {
             indeterminate: progress == null,
             maxProgress: total > 0 ? total : 100,
             progress: done.clamp(0, total > 0 ? total : 100),
-            ongoing: ongoing,
-            autoCancel: !ongoing,
+            // Ongoing + autoCancel:false blocks the swipe on Android; the
+            // heartbeat above restores it if an OEM still dismisses it.
+            ongoing: true,
+            autoCancel: false,
             playSound: false,
             enableVibration: false,
             icon: '@mipmap/launcher_icon',
