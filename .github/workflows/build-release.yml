@@ -7,7 +7,10 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a release build: main receives frequent automated commits, and
+  # cancelling on each one meant no APK ever finished. A new push replaces the
+  # pending run instead, and the latest commit is the one that gets built.
+  cancel-in-progress: false
 
 permissions:
   contents: write
