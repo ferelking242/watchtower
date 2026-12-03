@@ -599,14 +599,15 @@ class GalleryComponentPalette {
     ),
   ];
 
-  /// Vertical short-drama home. The hero is the same `spotlight` component as
-  /// the Watch home, so the header, paging dots and scroll behaviour match.
+  /// Vertical short-drama home. The hero is the short-specific
+  /// `short-spotlight` (three portrait cards, the active one centred) instead
+  /// of the full-bleed Watch carousel, so opening a short extension never
+  /// looks like the Watch or manga home.
   static const List<GalleryHomePreset> shortHomeStack = [
     GalleryHomePreset(
       id: 'spotlight',
-      component: 'spotlight',
+      component: 'short-spotlight',
       title: 'À la une',
-      seeAll: true,
       params: {'dataSource': 'popular', 'subtitle': 'Les short dramas du moment'},
     ),
     GalleryHomePreset(

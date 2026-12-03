@@ -20,6 +20,7 @@ import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/modules/media/media_home_widgets.dart';
 import 'package:watchtower/modules/media/media_content_sections.dart';
 import 'package:watchtower/modules/media/media_section_skeletons.dart';
+import 'package:watchtower/modules/media/short_spotlight_cards.dart';
 import 'package:watchtower/modules/manga/home/widgets/manga_home_card_adapter.dart';
 import 'package:watchtower/modules/watch/home/extension_episode_card_adapter.dart';
 import 'package:watchtower/modules/watch/home/extension_chapter_card_adapter.dart';
@@ -67,12 +68,17 @@ class WatchExtensionHomeScreen extends ConsumerStatefulWidget {
   /// source without a layout still renders the curated cards.
   final List<UiSection> defaultSections;
 
+  /// Component used in place of a `spotlight` section, so a home screen can
+  /// keep the extension's layout data but render its own hero design.
+  final String? spotlightComponent;
+
   const WatchExtensionHomeScreen({
     required this.source,
     this.initialSearchQuery,
     this.initialSectionId,
     this.layoutEditorMode = false,
     this.defaultSections = const [],
+    this.spotlightComponent,
     super.key,
   }) : isLocalLibrary = false,
        localItemType = null;
@@ -84,7 +90,8 @@ class WatchExtensionHomeScreen extends ConsumerStatefulWidget {
       initialSearchQuery = null,
       initialSectionId = null,
       layoutEditorMode = false,
-      defaultSections = const [];
+      defaultSections = const [],
+      spotlightComponent = null;
 
   @override
   ConsumerState<WatchExtensionHomeScreen> createState() => _WatchExtensionHomeScreenState();
@@ -935,6 +942,7 @@ class _WatchExtensionHomeScreenState extends ConsumerState<WatchExtensionHomeScr
       onOpen: _openItem,
       onRefresh: _refresh,
       layoutEditorMode: widget.layoutEditorMode,
+      spotlightComponent: widget.spotlightComponent,
       editorDestination: _editorDestination,
       editorDockExpanded: _editorDockExpanded,
       onEditorDestinationChanged: (destination) => setState(() {
@@ -996,6 +1004,11 @@ class _ExtensionFeed extends StatelessWidget {
   final ValueChanged<MManga> onOpen;
   final Future<void> Function() onRefresh;
   final bool layoutEditorMode;
+
+  /// Component substituted for the generic `spotlight` hero. The short-drama
+  /// home sets it to `short-spotlight` so its layout JSON still drives the
+  /// section data while the hero keeps the short-specific card design.
+  final String? spotlightComponent;
   final _LayoutEditorDestination editorDestination;
   final bool editorDockExpanded;
   final ValueChanged<_LayoutEditorDestination> onEditorDestinationChanged;
@@ -1024,6 +1037,7 @@ class _ExtensionFeed extends StatelessWidget {
     required this.onOpen,
     required this.onRefresh,
     required this.layoutEditorMode,
+    this.spotlightComponent,
     required this.editorDestination,
     required this.editorDockExpanded,
     required this.onEditorDestinationChanged,
@@ -1050,6 +1064,40 @@ class _ExtensionFeed extends StatelessWidget {
       if (seen.add(key)) result.add(item);
     }
     return result;
+  }
+
+  /// Sections as the feed renders them. A home that owns a family-specific
+  /// hero (the short-drama home) swaps the generic `spotlight` for its own
+  /// component without touching the extension's layout or its data source.
+  List<UiSection> _homeSections() {
+    final override = spotlightComponent;
+    final sections = layout.home.sections;
+    if (override == null) return sections;
+    return [
+      for (final section in sections)
+        section.component.toLowerCase() == 'spotlight'
+            ? section.copyWith(component: override)
+            : section,
+    ];
+  }
+
+  /// Hero used when the extension declares no sections at all.
+  Widget _defaultHero() {
+    final source = popular.isNotEmpty ? popular : latest;
+    final items = source.map(ContentItem.fromManga).toList(growable: false);
+    if (spotlightComponent == 'short-spotlight') {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: ShortSpotlightCarousel(
+          items: items,
+          onOpen: (index) => onOpen(source[index]),
+        ),
+      );
+    }
+    return MediaHeroCarousel(
+      items: items,
+      onOpen: (index) => onOpen(source[index]),
+    );
   }
 
   void _showSectionActions(BuildContext context, int index, UiSection section, int sectionCount) {
@@ -1223,7 +1271,7 @@ class _ExtensionFeed extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final all = combined;
-    final sections = layout.home.sections;
+    final sections = _homeSections();
     final hasDeclaredSections = sections.isNotEmpty || layoutEditorMode;
     final hasContent = all.isNotEmpty || hasDeclaredSections;
     if (!hasContent && !layoutEditorMode) {
@@ -1245,12 +1293,7 @@ class _ExtensionFeed extends StatelessWidget {
               if (!hasDeclaredSections)
                 SliverToBoxAdapter(
                   child: (popular.isNotEmpty || latest.isNotEmpty)
-                      ? MediaHeroCarousel(
-                          items: (popular.isNotEmpty ? popular : latest)
-                              .map(ContentItem.fromManga)
-                              .toList(growable: false),
-                          onOpen: (index) => onOpen((popular.isNotEmpty ? popular : latest)[index]),
-                        )
+                      ? _defaultHero()
                       : const SizedBox.shrink(),
                 ),
               if (layoutEditorMode && sections.isEmpty)
@@ -2458,6 +2501,60 @@ class _ExtensionLayoutSectionLoading extends StatelessWidget {
           AppSectionHeader(title: title),
           const SizedBox(height: 220, child: AppMediaRowShimmer()),
         ],
+      ),
+      LayoutComponentLoadingPreview.portraitCarousel => Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final cardWidth = (constraints.maxWidth * .72).clamp(120.0, 420.0);
+            final cardHeight = cardWidth * 1.34;
+            return Column(
+              children: [
+                SizedBox(
+                  height: cardHeight,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: cardWidth * .78,
+                          height: cardHeight * .86,
+                          child: const AppShimmerBlock(radius: 24),
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: SizedBox(
+                          width: cardWidth * .78,
+                          height: cardHeight * .86,
+                          child: const AppShimmerBlock(radius: 24),
+                        ),
+                      ),
+                      SizedBox(
+                        width: cardWidth,
+                        height: cardHeight,
+                        child: const AppShimmerBlock(radius: 26),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const SizedBox(
+                  width: 180,
+                  height: 18,
+                  child: AppShimmerBlock(radius: 6),
+                ),
+                const SizedBox(height: 10),
+                const SizedBox(
+                  width: 120,
+                  height: 10,
+                  child: AppShimmerBlock(radius: 5),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     };
   }

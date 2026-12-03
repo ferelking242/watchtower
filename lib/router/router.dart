@@ -366,6 +366,12 @@ class RouterNotifier extends ChangeNotifier {
         if (source.itemType == ItemType.anime) {
           return WatchExtensionHomeScreen(source: source);
         }
+        // A short-drama extension owns its own home: sending it here used to
+        // land on the manga listing (or the watch home when it declares a
+        // layout), which rendered the wrong catalogue for vertical shorts.
+        if (source.itemType == ItemType.short) {
+          return ShortHomeScreen(source: source);
+        }
         return source.providesHome
             ? WatchExtensionHomeScreen(source: source)
             : MangaHomeScreen(source: source, isLatest: id.$2);

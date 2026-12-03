@@ -365,6 +365,31 @@ class UiSection {
     this.requiresAuth = false,
   });
 
+  /// Swaps the visual component while keeping the section's data, title and
+  /// options intact — used by a home screen that renders a family-specific
+  /// hero in place of the generic `spotlight`.
+  UiSection copyWith({String? component}) => UiSection(
+    id: id,
+    component: component ?? this.component,
+    title: title,
+    icon: icon,
+    accent: accent,
+    columns: columns,
+    rows: rows,
+    cardStyle: cardStyle,
+    cardComponent: cardComponent,
+    episodeComponent: episodeComponent,
+    chapterComponent: chapterComponent,
+    gridOrder: gridOrder,
+    scrollDirection: scrollDirection,
+    seeAllPage: seeAllPage,
+    monthSelector: monthSelector,
+    params: params,
+    seeAll: seeAll,
+    paginated: paginated,
+    requiresAuth: requiresAuth,
+  );
+
   factory UiSection.fromJson(Map<String, dynamic> json) => UiSection(
     id: json['id'] as String,
     component: json['component'] as String? ?? 'carousel',

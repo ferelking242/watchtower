@@ -42,6 +42,8 @@ enum LayoutComponentLoadingPreview {
   categoryPills,
   collections,
   row,
+  // Vertical spotlight: a portrait card flanked by two peeking neighbours.
+  portraitCarousel,
 }
 
 /// The JSON-facing definition of a component supported by a layout context.
@@ -466,7 +468,8 @@ class LayoutComponentRegistry {
     GalleryComponentFamily family,
   ) => switch (family) {
     GalleryComponentFamily.posterRail => LayoutComponentRenderer.posterRail,
-    GalleryComponentFamily.spotlight => LayoutComponentRenderer.spotlight,
+    GalleryComponentFamily.spotlight ||
+    GalleryComponentFamily.shortSpotlight => LayoutComponentRenderer.spotlight,
     GalleryComponentFamily.banner => LayoutComponentRenderer.banner,
     GalleryComponentFamily.ranked => LayoutComponentRenderer.ranked,
     GalleryComponentFamily.landscape => LayoutComponentRenderer.landscape,
@@ -480,6 +483,7 @@ class LayoutComponentRegistry {
     GalleryComponentFamily family,
   ) => switch (family) {
     GalleryComponentFamily.spotlight => 'spotlight',
+    GalleryComponentFamily.shortSpotlight => 'spotlight',
     GalleryComponentFamily.banner => 'banner',
     GalleryComponentFamily.ranked => 'ranked',
     GalleryComponentFamily.landscape => 'landscapeStacked',

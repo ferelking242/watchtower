@@ -290,7 +290,16 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
       content: Text(l10n.browse_opening_source(src.name ?? '')),
       duration: const Duration(seconds: 2),
     ));
-    context.push('/mangaHome', extra: (src, false));
+    switch (src.itemType) {
+      case ItemType.short:
+        context.push('/shortHome', extra: src);
+      case ItemType.anime:
+        context.push('/watchExtensionHome', extra: src);
+      case ItemType.novel:
+        context.push('/novelHome', extra: (src, false));
+      default:
+        context.push('/mangaHome', extra: (src, false));
+    }
   }
 
   // ── How To ─────────────────────────────────────────────────────────────────

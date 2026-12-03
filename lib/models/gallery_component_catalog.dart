@@ -42,6 +42,8 @@ enum GalleryComponentFamily {
   landscape,
   grid,
   swipe,
+  // Vertical short-drama hero: three portrait cards, the active one centred.
+  shortSpotlight,
   // Whole-section rails that carry their own heading and item list.
   genreGrid,
   providersRail,
@@ -1600,6 +1602,18 @@ class GalleryComponentCatalog {
       renderer: GalleryComponentFamily.spotlight,
       loadingPreview: LayoutComponentLoadingPreview.hero,
       aliases: ['extension-hero'],
+    ),
+    GalleryComponentDescriptor(
+      id: 'short-spotlight',
+      className: 'ShortSpotlightCarousel',
+      label: 'Spotlight short (3 cartes)',
+      category: 'EXTENSIONS SHORT',
+      description:
+          'Trois affiches portrait — l’active au centre, ses voisines de '
+          'chaque côté — avec balayage animé et légende.',
+      renderer: GalleryComponentFamily.shortSpotlight,
+      loadingPreview: LayoutComponentLoadingPreview.portraitCarousel,
+      aliases: ['short-hero'],
     ),
     GalleryComponentDescriptor(
       id: 'collection-rail',

@@ -255,6 +255,9 @@ class SessionRestore {
         if (source.itemType == ItemType.anime) {
           return _RestoredRoute('watchExtensionHome', source);
         }
+        if (source.itemType == ItemType.short) {
+          return _RestoredRoute('shortHome', source);
+        }
         return _RestoredRoute('mangaHome', (source, false));
       case 'localLibrary':
         final name = snapshot.args['itemType'];

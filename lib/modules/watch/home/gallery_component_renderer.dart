@@ -21,6 +21,7 @@ import 'package:watchtower/modules/media/media_badges.dart';
 import 'package:watchtower/modules/media/media_content_sections.dart';
 import 'package:watchtower/modules/media/ranking_cards.dart';
 import 'package:watchtower/modules/media/rich_media_cards.dart';
+import 'package:watchtower/modules/media/short_spotlight_cards.dart';
 import 'package:watchtower/modules/media/streaming_cards.dart';
 import 'package:watchtower/modules/manga/home/widgets/manga_home_cards.dart'
     as manga_home;
@@ -391,6 +392,8 @@ class GalleryComponentRenderer {
   static bool _isResponsive(GalleryComponentContext ctx) {
     const responsiveIds = {
       'media-grid',
+      'short-spotlight',
+      'short-hero',
       'media-ranked',
       'media-landscape',
       'three-column-swipe',
@@ -1045,6 +1048,13 @@ class GalleryComponentRenderer {
         );
 
       // ── Home hero rails ──
+      case 'short-spotlight':
+      case 'short-hero':
+        return ShortSpotlightCarousel(
+          items: items,
+          onOpen: ctx.onOpen,
+          height: ctx.decimal('height'),
+        );
       case 'home-spotlight-rail':
         return HomeSpotlightRailCard(
           items: _spotlightEntries(ctx, items),
@@ -1902,6 +1912,7 @@ class GalleryComponentRenderer {
           onTap: onTap,
         );
       case GalleryComponentFamily.spotlight:
+      case GalleryComponentFamily.shortSpotlight:
       case GalleryComponentFamily.banner:
         // Le hero réel (`spotlight` → MediaHeroCarousel) est rendu par l'écran
         // d'accueil ; la famille ne sert plus qu'au repli d'un ancien layout.

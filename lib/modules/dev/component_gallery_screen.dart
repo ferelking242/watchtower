@@ -268,6 +268,7 @@ const _orderedGallerySections = <String>[
   'BADGES',
   'ACCUEIL & LECTURE',
   'EXTENSIONS WATCH',
+  'EXTENSIONS SHORT',
   // Le manga est découpé par usage (chapitres, genres, reader, relations,
   // statistiques, accueil) : une seule section de 80 entrées était illisible.
   'MANGA · ACCUEIL',
@@ -492,7 +493,7 @@ class _ComponentGalleryScreenState extends State<ComponentGalleryScreen> {
                 preview?.path ??
                 'lib/modules/watch/home/watch_extension_home_screen.dart',
             usage: preview?.usage ?? definition.description,
-            section: preview?.section ?? 'EXTENSIONS WATCH',
+            section: preview?.section ?? definition.category,
             icon: preview?.icon ?? _layoutIconFor(definition.renderer),
             kind: preview?.kind ?? _previewKindFor(definition.renderer),
             layoutComponent: definition.id,

@@ -6,9 +6,10 @@ import 'package:watchtower/modules/watch/home/watch_extension_home_screen.dart';
 
 /// Short-drama home for one installed source.
 ///
-/// It delegates to [WatchExtensionHomeScreen] so the header, spotlight hero,
-/// paging and scrolling are identical to the Watch home. Only the default
-/// section stack differs.
+/// It owns its section stack and its hero: the spotlight is
+/// `short-spotlight` (three portrait cards, the active one centred), never the
+/// Watch home carousel or the manga listing. The header, paging and scrolling
+/// stay shared with the other extension homes.
 class ShortHomeScreen extends StatelessWidget {
   final Source source;
   final String? initialSearchQuery;
@@ -24,6 +25,7 @@ class ShortHomeScreen extends StatelessWidget {
     return WatchExtensionHomeScreen(
       source: source,
       initialSearchQuery: initialSearchQuery,
+      spotlightComponent: 'short-spotlight',
       defaultSections: GalleryComponentPalette.buildSections(
         GalleryComponentPalette.shortHomeStack,
       ),
