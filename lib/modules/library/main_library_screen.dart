@@ -33,9 +33,9 @@ const _kLibTypes = <ItemType?>[
   ItemType.anime,
   ItemType.manga,
   ItemType.novel,
+  ItemType.music,
+  ItemType.game,
   ItemType.short,
-  null,
-  null,
 ];
 
 // ─── App-bar action button size ──────────────────────────────────────────────
@@ -84,8 +84,10 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     ItemType.anime => l10n.library_tab_watch,
     ItemType.manga => l10n.manga,
     ItemType.novel => l10n.novel,
+    ItemType.music => l10n.catalog_tab_music,
+    ItemType.game => l10n.catalog_tab_games,
     ItemType.short => l10n.library_tab_shorts,
-    _ => index == 4 ? 'À venir' : 'Bientôt',
+    _ => '',
   };
 
   void _selectTab(int index) {
@@ -134,25 +136,47 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     return result;
   }
 
-  Widget _buildHeader(dynamic l10n, ColorScheme cs, List<Manga> mangaList) {
+  Widget _buildHeader(
+    dynamic l10n,
+    ColorScheme cs,
+    List<Manga> mangaList,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    final type = _selectedType;
+    final settings = _cachedSettings;
+    Widget title = Text(
+      l10n.library_title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 34,
+        height: 1.1,
+        fontWeight: FontWeight.w800,
+        letterSpacing: -0.85,
+        color: cs.onSurface,
+      ),
+    );
+    if (type != null && settings != null) {
+      title = AdaptiveOverlayMenuButton(
+        openMenuOnLongPress: true,
+        menuWidth: 268,
+        trigger: title,
+        contentBuilder: (close) => LibraryFilterSortMenu(
+          itemType: type,
+          settings: settings,
+          entries: entries[type] ?? const <Manga>[],
+          close: close,
+          onSelect: _enterSelection,
+          initialLevel: LibraryMenuLevel.categories,
+          onManageCategories: () => _showManageCategories(context, type),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              l10n.library_title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 34,
-                height: 1.1,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.85,
-                color: cs.onSurface,
-              ),
-            ),
-          ),
+          Expanded(child: title),
           const SizedBox(width: 12),
           _buildThreeDotsBtn(
             context,
@@ -413,9 +437,6 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     final isSelecting =
         ref.watch(isLongPressedStateProvider) ||
         ref.watch(mangasListStateProvider).isNotEmpty;
-    final type = _selectedType;
-    final isPlaceholder = type == null;
-
     return SafeArea(
       bottom: false,
       child: PopScope(
@@ -437,24 +458,20 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const WatchtowerHeader(),
-            _buildHeader(l10n, cs, mangaList),
+            _buildHeader(l10n, cs, mangaList, entries),
             _buildTabs(l10n, cs, entries),
             const SizedBox(height: 12),
-            if (!isPlaceholder) _buildTools(l10n, cs, entries),
+            _buildTools(l10n, cs, entries),
             Expanded(
-              child: isPlaceholder
-                  ? _ShortsPlaceholder(
-                      label: _tabLabel(l10n, type, _selectedTab),
-                    )
-                  : LibraryScreen(
-                      key: ValueKey('lib_${type.name}'),
-                      itemType: type,
-                      presetInput: null,
-                      hideOwnAppBar: true,
-                      externalSearchQuery: _searchController.text,
-                      externalCategoryId: -1,
-                      reotakuLayout: true,
-                    ),
+              child: LibraryScreen(
+                key: ValueKey('lib_${_currentType.name}'),
+                itemType: _currentType,
+                presetInput: null,
+                hideOwnAppBar: true,
+                externalSearchQuery: _searchController.text,
+                externalCategoryId: -1,
+                reotakuLayout: true,
+              ),
             ),
           ],
         ),
@@ -1488,47 +1505,3 @@ class _LibraryOverflowPanelState extends State<_LibraryOverflowPanel> {
   }
 }
 
-/// Placeholder tab for the third media type the user is still designing.
-class _ShortsPlaceholder extends StatelessWidget {
-  const _ShortsPlaceholder({this.label});
-
-  final String? label;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = l10nLocalizations(context)!;
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Broken.video,
-              size: 44,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.45),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              label ?? l10n.library_tab_shorts,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.media_soon,
-              style: TextStyle(
-                fontSize: 15,
-                color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
