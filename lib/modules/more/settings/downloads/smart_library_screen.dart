@@ -64,7 +64,8 @@ bool _isVideoKind(LocalMediaKind kind) =>
     kind == LocalMediaKind.movie ||
     kind == LocalMediaKind.series ||
     kind == LocalMediaKind.anime ||
-    kind == LocalMediaKind.social;
+    kind == LocalMediaKind.social ||
+    kind == LocalMediaKind.adult;
 
 /// Well-known shared-storage folders that hold media. Used as a fallback when
 /// the storage root itself cannot be listed.
@@ -1795,6 +1796,7 @@ class _WorkCard extends StatelessWidget {
     if (work.files.isNotEmpty &&
         (work.isSocial ||
             work.isSeries ||
+            work.isAdult ||
             work.kind == LocalMediaKind.movie ||
             work.kind == LocalMediaKind.anime)) {
       return VideoCoverThumb(
