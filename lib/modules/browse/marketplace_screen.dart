@@ -1238,7 +1238,11 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
       case _kTabMusic:
         return _all.where((e) => e.contentType == ItemType.music).toList();
       case _kTabShort:
-        return _all.where((e) => e.contentType == ItemType.short).toList();
+        // Route on the raw catalogue type, not the clamped enum: a stale or
+        // unknown entry must never leak into the Short tab as a Watch source.
+        return _all
+            .where((e) => e.itemType == ItemType.short.index)
+            .toList();
       case _kTabBinary:
         return [];
       case _kTabTools:
@@ -1316,6 +1320,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         : _all
               .where(
                 (entry) =>
+                    entry.itemType == ItemType.short.index ||
                     entry.contentType == ItemType.short ||
                     marketplaceEntryMatchesLanguages(entry.languages, allowed),
               )

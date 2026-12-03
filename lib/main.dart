@@ -672,7 +672,16 @@ void _repairShortSourceTypes() {
   for (final source in isar.sources.where().findAllSync()) {
     if (source.itemType == ItemType.short) continue;
     final jsonUrl = source.repo?.jsonUrl?.toLowerCase() ?? '';
-    if (!jsonUrl.endsWith('/short.json')) continue;
+    final codeUrl = source.sourceCodeUrl?.toLowerCase() ?? '';
+    // The repo index is the primary marker, but installs made from the main
+    // `repo.json` (or before the repo link was persisted) carry no
+    // `/short.json` URL. Short extensions live under `src/watch/multi/`, a
+    // path no Watch source uses, so it is a durable second marker.
+    final isShort =
+        jsonUrl.endsWith('/short.json') ||
+        jsonUrl.endsWith('/index/short.json') ||
+        codeUrl.contains('/src/watch/multi/');
+    if (!isShort) continue;
     source
       ..itemType = ItemType.short
       ..updatedAt = DateTime.now().millisecondsSinceEpoch;

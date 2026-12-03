@@ -64,6 +64,19 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
   /// the whole screen.
   final Map<String, BrowseSourceFilters> _sectionFilters = {};
 
+  /// Whether [source] belongs to the type this screen is showing.
+  ///
+  /// Short extensions are also recognised by their code path. Older builds
+  /// clamped their `itemType` to another enum member, so the stored type can
+  /// disagree with the catalogue; the code URL is the durable marker until
+  /// the startup repair rewrites the row.
+  bool _matchesType(Source source) {
+    if (source.itemType == widget.itemType) return true;
+    if (widget.itemType != ItemType.short) return false;
+    final codeUrl = source.sourceCodeUrl?.toLowerCase() ?? '';
+    return codeUrl.contains('/src/watch/multi/');
+  }
+
   List<Source> _sourcesForCurrentType(Iterable<Source> sources) {
     return sources
         // Browse is the installed-source surface. Repository/catalogue
@@ -71,7 +84,7 @@ class _SourcesScreenState extends ConsumerState<SourcesScreen> {
         // their source code has actually been installed.
         .where(
           (source) =>
-              source.itemType == widget.itemType &&
+              _matchesType(source) &&
               source.isAdded == true &&
               source.sourceCodeLanguage != SourceCodeLanguage.unsupported,
         )

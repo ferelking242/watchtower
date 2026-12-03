@@ -37,6 +37,19 @@ class SourceListTile extends StatelessWidget {
       builder: (context, ref, child) => ListTile(
         onTap: () {
           if (!isLocal) {
+            // The Browse → Short surface is authoritative: a short source
+            // persisted with a stale type must open the short home and be
+            // repaired here, otherwise the tap routes to the manga home.
+            if (itemType == ItemType.short &&
+                source.itemType != ItemType.short) {
+              isar.writeTxnSync(() {
+                isar.sources.putSync(
+                  source
+                    ..itemType = ItemType.short
+                    ..updatedAt = DateTime.now().millisecondsSinceEpoch,
+                );
+              });
+            }
             final sources = isar.sources
                 .filter()
                 .itemTypeEqualTo(itemType)
