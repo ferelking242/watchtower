@@ -446,7 +446,7 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
     final mangaStream = ref.watch(
       getMangaDetailStreamProvider(mangaId: widget.mangaId),
     );
-    final manga = mangaStream.valueOrNull ?? _manga;
+    final manga = mangaStream.value ?? _manga;
     if (manga != null && (manga.id != _manga?.id || _source == null)) {
       _manga = manga;
       _refreshSource();
