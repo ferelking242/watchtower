@@ -124,6 +124,16 @@ class NameNormalizer {
       }
       final social = SocialSource.detect(filename);
       if (social != null) {
+        // Camera exports are often an opaque id plus an epoch:
+        // "01f1…_1763215919452.mp4". A readable date beats a hash on the card.
+        if (social == SocialSource.camera && _isOpaqueClip(filename)) {
+          return NormalizeResult(
+            title: _opaqueClipTitle(filename),
+            canonicalKey: social.canonicalKey,
+            kind: LocalMediaKind.social,
+            confidence: 0.3,
+          );
+        }
         return NormalizeResult(
           title: SocialSource.clipTitle(social, filename),
           canonicalKey: social.canonicalKey,

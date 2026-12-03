@@ -74,6 +74,24 @@ class SocialSource {
         .split(RegExp(r'[/\\]'))
         .where((part) => part.isNotEmpty)
         .toList();
+    final base = parts.isEmpty ? path : parts.last;
+    final stem = base
+        .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
+        .toLowerCase();
+    // Screen recordings put the app after the date:
+    // "Screen_Recording_20261129_063536_TikTok.mp4". The filename wins over the
+    // containing "ScreenRecorder" folder, which would otherwise file every
+    // recording under the camera source. Without this the clip is parsed as a
+    // series episode (the timestamp becomes a huge episode number).
+    if (_screenRecording.hasMatch(stem)) {
+      for (final entry in _screenRecordingApps.entries) {
+        if (RegExp(
+          '(?:^|[_\\-. ])${RegExp.escape(entry.key)}(?:\$|[_\\-. ])',
+        ).hasMatch(stem)) {
+          return entry.value;
+        }
+      }
+    }
     for (var i = parts.length - 2; i >= 0; i--) {
       final folder = _fold(parts[i]);
       final source = _folders[folder] ?? _folderPrefix(folder);
@@ -87,25 +105,6 @@ class SocialSource {
       return source;
     }
 
-    final base = parts.isEmpty ? path : parts.last;
-    final stem = base
-        .replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '')
-        .toLowerCase();
-    // Screen recordings put the app after the date:
-    // "Screen_Recording_20261129_063536_TikTok.mp4". Without this the clip is
-    // parsed as a series episode (the timestamp becomes a huge episode number).
-    if (_screenRecording.hasMatch(stem)) {
-      for (final entry in _screenRecordingApps.entries) {
-        if (RegExp(
-          '(?:^|[_\\-. ])${RegExp.escape(entry.key)}(?:\$|[_\\-. ])',
-        ).hasMatch(stem)) {
-          return entry.value;
-        }
-      }
-      // A screen recording without a recognisable app is still a personal
-      // capture, not a film. Treating it as a movie sent it to TMDB.
-      return camera;
-    }
     // Only `tiktok_…` / `reel-…` style names: a movie such as
     // "Snap.2017.mkv" must not become a Snapchat clip just because its title
     // starts with an app name.
@@ -117,6 +116,9 @@ class SocialSource {
     // Android camera / Pixel / GoPro / DJI names carry a date-time and no
     // release metadata. They are personal clips even outside DCIM/Camera.
     if (_cameraName.hasMatch(stem)) return camera;
+    // A screen recording without a recognisable app is still a personal
+    // capture, not a film. Treating it as a movie sent it to TMDB.
+    if (_screenRecording.hasMatch(stem)) return camera;
     return null;
   }
 
@@ -125,18 +127,21 @@ class SocialSource {
   static String clipTitle(SocialSource source, String path) {
     final base = path.split(RegExp(r'[/\\]')).last;
     final rawStem = base.replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '');
+    // A screen recording stored in DCIM/ScreenRecorder is filed under the camera
+    // source, but its card must say "Screen Recording", not "Caméra".
+    if (_screenRecording.hasMatch(rawStem.toLowerCase())) {
+      final date = _screenDate.firstMatch(rawStem);
+      if (date != null) {
+        final label = source == camera ? 'Screen Recording' : source.label;
+        return '$label ${date.group(1)}-${date.group(2)}-'
+            '${date.group(3)} ${date.group(4)}:${date.group(5)}';
+      }
+    }
     if (source == camera) {
       final date = _cameraDate.firstMatch(rawStem);
       if (date != null) {
         return 'Caméra ${date.group(1)}-${date.group(2)}-${date.group(3)} '
             '${date.group(4)}:${date.group(5)}';
-      }
-    }
-    if (_screenRecording.hasMatch(rawStem.toLowerCase())) {
-      final date = _screenDate.firstMatch(rawStem);
-      if (date != null) {
-        return '${source.label} ${date.group(1)}-${date.group(2)}-'
-            '${date.group(3)} ${date.group(4)}:${date.group(5)}';
       }
     }
     var stem = rawStem

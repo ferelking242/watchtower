@@ -252,7 +252,10 @@ void main() {
         'Screen_Recording_20261129_202133.mp4',
       );
 
-      expect(result.kind, LocalMediaKind.movie);
+      // Personal capture, not a film: sending it to TMDB matched the wrong
+      // movie. It stays a camera clip with a readable title.
+      expect(result.kind, LocalMediaKind.social);
+      expect(result.canonicalKey, 'social:camera');
       expect(result.title, 'Screen Recording 2026-11-29 20:21');
       expect(result.season, isNull);
       expect(result.episode, isNull);
@@ -264,7 +267,8 @@ void main() {
         '01f1543393ce7e3e291a1fc53d243538_1763215919452.mp4',
       );
 
-      expect(result.kind, LocalMediaKind.movie);
+      expect(result.kind, LocalMediaKind.social);
+      expect(result.canonicalKey, 'social:camera');
       expect(result.title, startsWith('Clip '));
       expect(result.episode, isNull);
       expect(result.chapter, isNull);
