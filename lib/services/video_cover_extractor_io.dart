@@ -22,6 +22,9 @@ Future<Uint8List?> extractVideoCover(String videoPath) async {
       try {
         final session = await FFmpegKit.executeWithArguments([
           '-y',
+          '-loglevel',
+          'error',
+          '-nostdin',
           '-ss',
           seek,
           '-i',
@@ -29,9 +32,9 @@ Future<Uint8List?> extractVideoCover(String videoPath) async {
           '-frames:v',
           '1',
           '-vf',
-          'scale=480:-2',
+          'scale=320:-2',
           '-q:v',
-          '4',
+          '5',
           output.path,
         ]);
         final code = await session.getReturnCode();

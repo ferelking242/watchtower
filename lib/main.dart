@@ -14,6 +14,7 @@ import 'package:watchtower/modules/more/settings/appearance/providers/ui_prefs_p
 import 'package:watchtower/modules/more/settings/advanced/providers/ui_scale_provider.dart';
 import 'package:watchtower/ui/widgets/desktop_zoom.dart';
 import 'package:watchtower/modules/home/services/home_prewarm.dart';
+import 'package:watchtower/local_indexer/providers/local_indexer_provider.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/services/settings_store.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
@@ -1049,6 +1050,7 @@ class _MyAppState extends ConsumerState<MyApp>
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
       if (!kIsWeb) {
+        unawaited(ref.read(localIndexerScanProvider.notifier).resume());
         unawaited(_refreshInstalledExtensionUpdates(throttled: true));
         unawaited(
           WatchtowerNotificationService.instance.checkForUpdateAndNotify(),
@@ -1070,6 +1072,9 @@ class _MyAppState extends ConsumerState<MyApp>
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      if (!kIsWeb) {
+        unawaited(ref.read(localIndexerScanProvider.notifier).pause());
+      }
       // Snapshot everything before the process can be killed, so the most
       // recent state survives an uninstall/reinstall.
       unawaited(SessionRestore.instance.flush());

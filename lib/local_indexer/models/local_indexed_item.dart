@@ -3,9 +3,19 @@ part 'local_indexed_item.g.dart';
 
 /// Catégorie de média local.
 ///
-/// L'ordre est persisté par Isar (enum ordinal) : [music] puis [social] sont
-/// ajoutés **en fin** pour ne pas décaler les entrées déjà indexées.
-enum LocalMediaKind { anime, series, movie, manga, novel, unknown, music, social }
+/// L'ordre est persisté par Isar (enum ordinal) : les nouvelles valeurs sont
+/// ajoutées **en fin** pour ne pas décaler les entrées déjà indexées.
+enum LocalMediaKind {
+  anime,
+  series,
+  movie,
+  manga,
+  novel,
+  unknown,
+  music,
+  social,
+  adult,
+}
 
 /// Un élément de média indexé sur le stockage local.
 ///

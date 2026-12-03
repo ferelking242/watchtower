@@ -45,7 +45,7 @@ class SmartLibraryScreen extends ConsumerStatefulWidget {
 }
 
 /// Filter applied to the library grid.
-enum _SmartLibraryFilter { all, movies, series, social, folders, review }
+enum _SmartLibraryFilter { all, movies, series, social, adult, folders, review }
 
 /// One physical folder that contains indexed media.
 class _LocalFolder {
@@ -94,10 +94,13 @@ const _androidMusicDirectories = [
 /// Well-known media folders inside the user's home directory, used on desktop
 /// (Windows/macOS/Linux) and iOS so a scan covers the whole device and not just
 /// the app's own documents folder.
-class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
+class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen>
+    with WidgetsBindingObserver {
   _SmartLibraryFilter _filter = _SmartLibraryFilter.all;
   bool _folderGrid = true;
   bool _starting = false;
+  Timer? _foregroundSync;
+  List<String>? _rootsCache;
 
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
@@ -115,19 +118,87 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   void initState() {
     super.initState();
     _itemType = widget.itemType ?? ItemType.anime;
-    // Opening the library used to leave the grid empty until the user found
-    // the refresh button, which read as "the scan does nothing". Kick off an
-    // incremental scan once on first build; the cache makes it cheap.
+    WidgetsBinding.instance.addObserver(this);
+    // First open uses the platform media index when the library already has
+    // rows; the full walk is only for an empty/new library. This is what stops
+    // the "refresh every time I open the page" behaviour.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_scan(fullRescan: false));
+      if (mounted) unawaited(_initialRefresh());
     });
+    _startForegroundSync();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _foregroundSync?.cancel();
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _foregroundSync?.cancel();
+      _foregroundSync = null;
+      unawaited(ref.read(localIndexerScanProvider.notifier).pause());
+    } else if (state == AppLifecycleState.resumed) {
+      _startForegroundSync();
+      unawaited(_resumeAfterBackground());
+    }
+  }
+
+  /// Polls the platform index while the screen is visible. A camera video is
+  /// in MediaStore as soon as the capture finishes, so this shows it without
+  /// waiting for a manual refresh; the query is cheap and only new rows are
+  /// analysed.
+  void _startForegroundSync() {
+    _foregroundSync?.cancel();
+    _foregroundSync = Timer.periodic(const Duration(seconds: 20), (_) {
+      unawaited(_quickSync());
+    });
+  }
+
+  Future<void> _initialRefresh() async {
+    final count = await ref.read(localIndexedCountProvider.future);
+    if (!mounted) return;
+    final platformIndex =
+        AndroidMediaStore.isAvailable || IosMediaLibrary.isAvailable;
+    if (count > 0 && platformIndex && !_isManga) {
+      await _quickSync();
+    } else {
+      await _scan(fullRescan: false);
+    }
+  }
+
+  Future<void> _resumeAfterBackground() async {
+    await ref.read(localIndexerScanProvider.notifier).resume();
+  }
+
+  Future<void> _quickSync() async {
+    // MediaStore/Photos do not index manga archives, so a delta would find
+    // nothing; manga keeps the normal incremental scan.
+    if (_isManga || _starting || !mounted) return;
+    final scanMode = _isMusic
+        ? LocalScanMode.music
+        : _isManga
+        ? LocalScanMode.manga
+        : LocalScanMode.videos;
+    final locale = Localizations.localeOf(context);
+    try {
+      final roots = _rootsCache ?? await _scanRoots();
+      if (roots.isEmpty) return;
+      _rootsCache = roots;
+      await ref
+          .read(localIndexerScanProvider.notifier)
+          .quickSync(roots, mode: scanMode, locale: locale);
+    } catch (_) {
+      // A foreground delta must never surface an error dialog; the explicit
+      // refresh button still reports failures.
+    }
   }
 
   bool get _isManga => _itemType == ItemType.manga;
@@ -263,6 +334,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       if (roots.isEmpty) {
         throw StateError(noStorageRoot);
       }
+      _rootsCache = roots;
       final scan = ref.read(localIndexerScanProvider.notifier);
       if (fullRescan) {
         await scan.fullRescan(roots, mode: scanMode, locale: locale);
@@ -302,6 +374,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
         kind == LocalMediaKind.series ||
         kind == LocalMediaKind.movie ||
         kind == LocalMediaKind.social ||
+        kind == LocalMediaKind.adult ||
         kind == LocalMediaKind.unknown;
   }
 
@@ -310,9 +383,9 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       if (!_kindAllowed(work.kind)) return false;
       switch (_filter) {
         case _SmartLibraryFilter.all:
-          // Social clips are set aside in their own tab, not mixed with the
-          // movies and series grid.
-          return !work.isSocial;
+          // Social/camera clips and adult titles are set aside in their own
+          // tabs, not mixed with the movies and series grid.
+          return !work.isSocial && !work.isAdult;
         case _SmartLibraryFilter.movies:
           // Music reuses this slot for "Albums": a multi-track release.
           if (_isMusic) return work.fileCount > 1;
@@ -323,11 +396,14 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
           return !work.isSocial && work.isSeries;
         case _SmartLibraryFilter.social:
           return work.isSocial;
+        case _SmartLibraryFilter.adult:
+          return work.isAdult;
         case _SmartLibraryFilter.folders:
           // Folder mode renders [LocalFolder] entries, not works.
           return false;
         case _SmartLibraryFilter.review:
           return !work.isSocial &&
+              !work.isAdult &&
               (work.kind == LocalMediaKind.unknown ||
                   work.missingEpisodes.isNotEmpty);
       }
@@ -714,7 +790,7 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
       );
       return;
     }
-    if (work.isSeries) {
+    if (work.isSeries || work.isMovie || work.isAdult) {
       unawaited(
         LocalSeriesDetailScreen.open(
           context,
@@ -746,14 +822,9 @@ class _SmartLibraryScreenState extends ConsumerState<SmartLibraryScreen> {
   Future<void> _playWork(LocalWork work, {LocalIndexedItem? file}) async {
     final item = file ?? (work.files.isEmpty ? null : work.files.first);
     if (item == null) return;
-    final metadata = await LocalMediaMetadataStore.instance.get(item);
-    if (!mounted) return;
-    final catalogueTitle = metadata?.title.trim();
-    final baseTitle = work.isSocial
-        ? item.title
-        : catalogueTitle != null && catalogueTitle.isNotEmpty
-        ? catalogueTitle
-        : work.title;
+    // The player title must match the card and the detail page for the same
+    // work; the catalogue title used to make the three screens disagree.
+    final baseTitle = work.isSocial ? item.title : work.title;
 
     if (work.isMusic) {
       Navigator.of(context).push(
@@ -1131,6 +1202,11 @@ class _FilterBar extends StatelessWidget {
         (_SmartLibraryFilter.movies, l10n.home_movies, Broken.video),
         (_SmartLibraryFilter.series, l10n.home_series, Broken.monitor),
         (_SmartLibraryFilter.social, l10n.smart_filter_social, Broken.instagram),
+        (
+          _SmartLibraryFilter.adult,
+          l10n.discover_adult,
+          Broken.eye_slash,
+        ),
       ],
       if (isMusic) ...[
         (_SmartLibraryFilter.movies, l10n.smart_filter_albums, Broken.music),
@@ -1744,6 +1820,7 @@ class _WorkCard extends StatelessWidget {
           LocalMediaKind.manga => Broken.book,
           LocalMediaKind.music => Broken.music,
           LocalMediaKind.novel => Broken.document_text,
+          LocalMediaKind.adult => Broken.eye_slash,
           LocalMediaKind.social || LocalMediaKind.unknown => Broken.warning_2,
         },
         size: 30,
@@ -1806,6 +1883,7 @@ class _SocialStyle {
       ),
       'whatsapp' => const _SocialStyle(SimpleIcons.whatsapp, Color(0xFF25D366)),
       'telegram' => const _SocialStyle(SimpleIcons.telegram, Color(0xFF26A5E4)),
+      'camera' => _SocialStyle(Broken.camera, cs.onSurface),
       _ => _SocialStyle(Broken.video_play, cs.onSurface),
     };
   }

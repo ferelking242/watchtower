@@ -11,12 +11,18 @@ class EpisodeResult {
   /// (à retirer de la liste avant extraction du titre).
   final Set<int> consumedIndices;
 
+  /// True when an explicit marker (S01E02, 1x02, E02, "Episode 2"…) produced
+  /// the number. A bare trailing number is only a guess, so callers can keep
+  /// a file in a /Movies folder as a movie.
+  final bool explicit;
+
   const EpisodeResult({
     this.season,
     this.episode,
     this.chapter,
     this.volume,
     this.part,
+    this.explicit = false,
     required this.consumedIndices,
   });
 
@@ -70,6 +76,7 @@ class EpisodeDetector {
 
   static EpisodeResult detect(List<String> tokens) {
     int? season, episode, chapter, volume, part;
+    var explicit = false;
     final consumed = <int>{};
 
     for (var i = 0; i < tokens.length; i++) {
@@ -81,6 +88,7 @@ class EpisodeDetector {
         season ??= int.parse(m1.group(1)!);
         episode ??= int.parse(m1.group(2)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -90,6 +98,7 @@ class EpisodeDetector {
         season ??= int.parse(mx.group(1)!);
         episode ??= int.parse(mx.group(2)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -99,6 +108,7 @@ class EpisodeDetector {
         if (seasonNumber != null) {
           season ??= seasonNumber;
           consumed.addAll({i, i + 1});
+          explicit = true;
           continue;
         }
       }
@@ -108,6 +118,7 @@ class EpisodeDetector {
         if (episodeNumber != null) {
           episode ??= episodeNumber;
           consumed.addAll({i, i + 1});
+          explicit = true;
           continue;
         }
       }
@@ -124,6 +135,7 @@ class EpisodeDetector {
         if (chapterNumber != null) {
           chapter ??= chapterNumber;
           consumed.addAll({i, i + 1});
+          explicit = true;
           continue;
         }
       }
@@ -136,6 +148,7 @@ class EpisodeDetector {
         if (volumeNumber != null) {
           volume ??= volumeNumber;
           consumed.addAll({i, i + 1});
+          explicit = true;
           continue;
         }
       }
@@ -145,6 +158,7 @@ class EpisodeDetector {
       if (m3 != null) {
         season ??= int.parse(m3.group(1)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -153,6 +167,7 @@ class EpisodeDetector {
       if (m2 != null) {
         episode ??= int.parse(m2.group(1)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -161,6 +176,7 @@ class EpisodeDetector {
       if (m4 != null) {
         episode ??= int.parse(m4.group(1)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -169,6 +185,7 @@ class EpisodeDetector {
       if (m5 != null) {
         chapter = int.parse(m5.group(1)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
 
@@ -177,6 +194,7 @@ class EpisodeDetector {
       if (m6 != null) {
         volume = int.parse(m6.group(1)!);
         consumed.add(i);
+        explicit = true;
         continue;
       }
     }
@@ -209,6 +227,7 @@ class EpisodeDetector {
       chapter: chapter,
       volume: volume,
       part: part,
+      explicit: explicit,
       consumedIndices: consumed,
     );
   }

@@ -83,6 +83,7 @@ class LocalRenameService {
       case LocalMediaKind.novel:
       case LocalMediaKind.unknown:
       case LocalMediaKind.social:
+      case LocalMediaKind.adult:
         base = title;
     }
 

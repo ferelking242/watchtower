@@ -73,7 +73,8 @@ class LocalMetadataResolver {
       LocalMediaKind.manga => await _resolveAniList(query, manga: true),
       LocalMediaKind.novel ||
       LocalMediaKind.unknown ||
-      LocalMediaKind.social => null,
+      LocalMediaKind.social ||
+      LocalMediaKind.adult => null,
     };
   }
 
@@ -109,6 +110,7 @@ class LocalMetadataResolver {
       case LocalMediaKind.novel:
       case LocalMediaKind.unknown:
       case LocalMediaKind.social:
+      case LocalMediaKind.adult:
         return Future<LocalMediaMetadata?>.value();
     }
   }
@@ -140,6 +142,7 @@ class LocalMetadataResolver {
     Iterable<LocalIndexedItem> items, {
     void Function(int done, int total)? onProgress,
     bool force = false,
+    bool Function()? shouldCancel,
   }) async {
     final store = LocalMediaMetadataStore.instance;
     final unique = <String, LocalIndexedItem>{};
@@ -168,7 +171,9 @@ class LocalMetadataResolver {
     final deadline = DateTime.now().add(_enrichmentDeadline);
 
     bool canContinue() =>
-        lookedUp < _maximumLookupsPerScan && !DateTime.now().isAfter(deadline);
+        (shouldCancel?.call() != true) &&
+        lookedUp < _maximumLookupsPerScan &&
+        !DateTime.now().isAfter(deadline);
 
     Future<bool> prepare(LocalIndexedItem item) async {
       if (!canContinue()) return false;
@@ -255,7 +260,8 @@ class LocalMetadataResolver {
     LocalMediaKind.music => true,
     LocalMediaKind.novel ||
     LocalMediaKind.unknown ||
-    LocalMediaKind.social => false,
+    LocalMediaKind.social ||
+    LocalMediaKind.adult => false,
   };
 
   bool _usesTmdb(LocalIndexedItem item) =>

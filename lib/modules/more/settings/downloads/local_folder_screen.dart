@@ -10,7 +10,8 @@ bool _isVideoKind(LocalMediaKind kind) =>
     kind == LocalMediaKind.movie ||
     kind == LocalMediaKind.series ||
     kind == LocalMediaKind.anime ||
-    kind == LocalMediaKind.social;
+    kind == LocalMediaKind.social ||
+    kind == LocalMediaKind.adult;
 
 /// Every indexed video inside one physical folder, with the same grid/list
 /// switch as the folder section of the Smart Library.

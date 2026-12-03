@@ -33,8 +33,11 @@ class LocalWork {
 
   bool get isMusic => kind == LocalMediaKind.music;
 
-  /// Clips downloaded from TikTok, Instagram, Facebook… grouped per app.
+  /// Clips downloaded from TikTok, Instagram, Facebook… and personal camera
+  /// captures, grouped per source.
   bool get isSocial => kind == LocalMediaKind.social;
+
+  bool get isAdult => kind == LocalMediaKind.adult;
 
   int get fileCount => files.length;
 
@@ -161,7 +164,8 @@ class LocalWork {
           season:
               first.kind == LocalMediaKind.movie ||
                   first.kind == LocalMediaKind.music ||
-                  first.kind == LocalMediaKind.social
+                  first.kind == LocalMediaKind.social ||
+                  first.kind == LocalMediaKind.adult
               ? null
               : (first.season ?? 1),
           files: files,

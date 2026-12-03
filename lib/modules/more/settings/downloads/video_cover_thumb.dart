@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -6,10 +7,11 @@ import 'package:watchtower/services/video_cover_extractor.dart';
 
 /// Local video frame used when a work has no catalogue poster.
 ///
-/// FFmpeg is comparatively expensive, so extractions run one at a time and the
-/// result is kept separately from the pending future. The synchronous result
-/// cache is what stops a card from flashing its placeholder every time the
-/// library provider rebuilds while a cover is already available.
+/// FFmpeg is comparatively expensive, so extraction runs through a small
+/// bounded worker pool instead of one global chain. A single chain made covers
+/// appear one by one (each card waited for the previous FFmpeg process); a few
+/// workers fill the visible grid in parallel without saturating a low-end
+/// phone. The pool also pauses when the app leaves the foreground.
 class VideoCoverThumb extends StatelessWidget {
   final String videoPath;
   final Widget fallback;
@@ -27,11 +29,14 @@ class VideoCoverThumb extends StatelessWidget {
     super.key,
   });
 
-  static const _maxCached = 160;
+  static const _maxCached = 200;
+  static const _maxConcurrent = 3;
   static final Map<String, Future<Uint8List?>> _pending = {};
   static final Map<String, Uint8List?> _resolved = {};
   static final List<String> _order = [];
-  static Future<void> _queue = Future<void>.value();
+  static final ListQueue<_CoverTask> _tasks = ListQueue<_CoverTask>();
+  static int _running = 0;
+  static bool _observerInstalled = false;
 
   static void _remember(String path, Uint8List? bytes) {
     _resolved[path] = bytes;
@@ -43,6 +48,17 @@ class VideoCoverThumb extends StatelessWidget {
     }
   }
 
+  static void _installObserver() {
+    if (_observerInstalled) return;
+    _observerInstalled = true;
+    WidgetsBinding.instance.addObserver(_CoverLifecycleObserver());
+  }
+
+  static bool get _canRun {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
   static Future<Uint8List?> _load(String path) {
     if (_resolved.containsKey(path)) {
       return Future<Uint8List?>.value(_resolved[path]);
@@ -52,17 +68,32 @@ class VideoCoverThumb extends StatelessWidget {
 
     final completer = Completer<Uint8List?>();
     _pending[path] = completer.future;
-    _queue = _queue.then((_) async {
-      Uint8List? bytes;
-      try {
-        bytes = await extractVideoCover(path);
-      } catch (_) {
-        bytes = null;
-      }
-      _remember(path, bytes);
-      if (!completer.isCompleted) completer.complete(bytes);
-    });
+    _tasks.add(_CoverTask(path, completer));
+    _pump();
     return completer.future;
+  }
+
+  static void _pump() {
+    _installObserver();
+    if (!_canRun) return;
+    while (_running < _maxConcurrent && _tasks.isNotEmpty) {
+      final task = _tasks.removeFirst();
+      _running++;
+      unawaited(_run(task));
+    }
+  }
+
+  static Future<void> _run(_CoverTask task) async {
+    Uint8List? bytes;
+    try {
+      bytes = await extractVideoCover(task.path);
+    } catch (_) {
+      bytes = null;
+    }
+    _remember(task.path, bytes);
+    if (!task.completer.isCompleted) task.completer.complete(bytes);
+    _running--;
+    _pump();
   }
 
   @override
@@ -83,10 +114,24 @@ class VideoCoverThumb extends StatelessWidget {
     return Image.memory(
       bytes,
       fit: fit,
-      cacheWidth: 360,
+      cacheWidth: 320,
       gaplessPlayback: true,
       filterQuality: FilterQuality.medium,
       errorBuilder: (_, _, _) => fallback,
     );
+  }
+}
+
+class _CoverTask {
+  final String path;
+  final Completer<Uint8List?> completer;
+
+  const _CoverTask(this.path, this.completer);
+}
+
+class _CoverLifecycleObserver extends WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) VideoCoverThumb._pump();
   }
 }

@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/local_indexer/metadata/local_media_metadata.dart';
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
@@ -28,12 +29,24 @@ class TmdbMediaDetailScreen extends StatefulWidget {
   final LocalWork? localWork;
   final void Function(LocalIndexedItem item)? onPlayLocal;
 
+  /// Catalogue record the local work was matched to. It supplies the overview,
+  /// genres and recommendations even when the page is opened from Smart
+  /// Library rather than Discovery.
+  final LocalMediaMetadata? localMetadata;
+
+  /// When true and [localMetadata] points at TMDB, the page fetches the full
+  /// catalogue details (overview, cast, recommendations) instead of showing
+  /// only the local season list.
+  final bool catalogueDetails;
+
   const TmdbMediaDetailScreen({
     super.key,
     required this.media,
     this.heroTag = '',
     this.localWork,
     this.onPlayLocal,
+    this.localMetadata,
+    this.catalogueDetails = false,
   });
 
   @override
@@ -48,24 +61,47 @@ class _TmdbMediaDetailScreenState extends State<TmdbMediaDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _details = widget.localWork != null
-        ? Future<TmdbMediaDetails>.value(_localDetails(widget.localWork!))
-        : fetchTmdbMediaDetails(widget.media);
+    _details = _loadDetails();
   }
 
   void _retry() {
-    setState(() {
-      _details = widget.localWork != null
-          ? Future<TmdbMediaDetails>.value(_localDetails(widget.localWork!))
-          : fetchTmdbMediaDetails(widget.media);
-    });
+    setState(() => _details = _loadDetails());
   }
 
-  static TmdbMediaDetails _localDetails(LocalWork work) {
+  /// A local work always has a usable fallback. When it was matched to TMDB we
+  /// still ask for the full record so overview, cast and recommendations are
+  /// shown; a network failure falls back to the local season data instead of
+  /// replacing the page with an error screen.
+  Future<TmdbMediaDetails> _loadDetails() async {
+    final work = widget.localWork;
+    if (work == null) return fetchTmdbMediaDetails(widget.media);
+    final local = _localDetails(work, widget.localMetadata);
+    final metadata = widget.localMetadata;
+    final useCatalogue =
+        widget.catalogueDetails &&
+        metadata != null &&
+        metadata.provider == 'tmdb' &&
+        metadata.externalId > 0;
+    if (!useCatalogue) return local;
+    try {
+      return await fetchTmdbMediaDetails(widget.media);
+    } catch (_) {
+      return local;
+    }
+  }
+
+  static TmdbMediaDetails _localDetails(
+    LocalWork work,
+    LocalMediaMetadata? metadata,
+  ) {
     final seasons = work.seasons;
     return TmdbMediaDetails(
-      numberOfSeasons: seasons.length,
-      numberOfEpisodes: work.episodeCount,
+      numberOfSeasons: seasons.isEmpty ? null : seasons.length,
+      numberOfEpisodes: work.episodeCount == 0 ? null : work.episodeCount,
+      genres: [
+        for (final name in metadata?.genres ?? const <String>[])
+          TmdbGenre(id: 0, name: name),
+      ],
       seasons: [
         for (final season in seasons)
           TmdbSeason(
@@ -116,6 +152,7 @@ class _TmdbMediaDetailScreenState extends State<TmdbMediaDetailScreen> {
             onShare: _shareMedia,
             localWork: widget.localWork,
             onPlayLocal: widget.onPlayLocal,
+            localMetadata: widget.localMetadata,
             onDownload: () => context.push(
               '/flixSearch',
               extra: FlixSearchPayload(initialQuery: widget.media.displayTitle),
@@ -139,6 +176,7 @@ class _DetailContent extends StatefulWidget {
   final VoidCallback onDownload;
   final LocalWork? localWork;
   final void Function(LocalIndexedItem item)? onPlayLocal;
+  final LocalMediaMetadata? localMetadata;
 
   const _DetailContent({
     required this.media,
@@ -152,6 +190,7 @@ class _DetailContent extends StatefulWidget {
     required this.onDownload,
     this.localWork,
     this.onPlayLocal,
+    this.localMetadata,
   });
 
   @override
@@ -603,8 +642,12 @@ class _TabBody extends StatelessWidget {
       );
     }
     if (localWork != null) {
+      if (!localWork!.isSeries) {
+        return _DetailsSection(media: media, details: details);
+      }
       return _LocalEpisodesSection(
         work: localWork!,
+        details: details,
         onPlay: onPlayLocal,
       );
     }
@@ -1055,9 +1098,14 @@ class _CastSection extends StatelessWidget {
 /// same tab as the catalogue page, but every card starts the local player.
 class _LocalEpisodesSection extends StatefulWidget {
   final LocalWork work;
+  final TmdbMediaDetails? details;
   final void Function(LocalIndexedItem item)? onPlay;
 
-  const _LocalEpisodesSection({required this.work, this.onPlay});
+  const _LocalEpisodesSection({
+    required this.work,
+    this.details,
+    this.onPlay,
+  });
 
   @override
   State<_LocalEpisodesSection> createState() => _LocalEpisodesSectionState();
@@ -1084,6 +1132,10 @@ class _LocalEpisodesSectionState extends State<_LocalEpisodesSection> {
         .where((file) => (file.season ?? 1) == _selectedSeason)
         .toList()
       ..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+    final seasonTotals = <int, int>{
+      for (final season in widget.details?.seasons ?? const <TmdbSeason>[])
+        if (season.episodeCount > 0) season.seasonNumber: season.episodeCount,
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1096,7 +1148,13 @@ class _LocalEpisodesSectionState extends State<_LocalEpisodesSection> {
                 for (final season in seasons) ...[
                   ChoiceChip(
                     selected: season == _selectedSeason,
-                    label: Text('Saison $season'),
+                    label: Text(
+                      seasonTotals[season] == null
+                          ? 'Saison $season'
+                          : 'Saison $season · '
+                                '${widget.work.files.where((f) => (f.season ?? 1) == season).length}/'
+                                '${seasonTotals[season]}',
+                    ),
                     onSelected: (_) => setState(() => _selectedSeason = season),
                     avatar: const Icon(Broken.video, size: 15),
                     labelStyle: TextStyle(
@@ -1214,6 +1272,10 @@ class _LocalEpisodeCard extends StatelessWidget {
                             icon: Broken.tag,
                             label: episode.badge,
                           ),
+                        _EpisodeMeta(
+                          icon: Broken.tick_circle,
+                          label: context.l10n.downloaded,
+                        ),
                         const _EpisodeMeta(
                           icon: Broken.play,
                           label: 'Lire',

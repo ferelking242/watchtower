@@ -134,16 +134,40 @@ class SmartLibraryScanState {
 @riverpod
 class LocalIndexerScan extends _$LocalIndexerScan {
   StreamSubscription<IndexerStatus>? _statusSub;
+  StreamSubscription<void>? _changeSub;
   DateTime? _lastPartialRefresh;
+  DateTime? _lastCompletedAt;
+  List<String> _lastRoots = const [];
+  LocalScanMode _lastMode = LocalScanMode.videos;
+  Locale _lastLocale = const Locale('en');
+  bool _paused = false;
 
   @override
   SmartLibraryScanState build() {
     // The scan is started imperatively (ref.read) and outlives the screen that
     // triggered it, so the provider must not auto-dispose mid-scan.
     ref.keepAlive();
-    ref.onDispose(() => _statusSub?.cancel());
+    ref.onDispose(() {
+      _statusSub?.cancel();
+      _changeSub?.cancel();
+    });
+    final engine = ref.read(localIndexerEngineProvider);
+    // Live watcher writes must reach the grid without another full scan.
+    _changeSub = engine.changes.listen((_) {
+      _invalidate();
+      _lastCompletedAt = DateTime.now();
+    });
     return const SmartLibraryScanState();
   }
+
+  /// True when a scan finished recently enough that opening the library can
+  /// use the cheap platform delta instead of walking storage again.
+  bool get hasFreshIndex {
+    final at = _lastCompletedAt;
+    return at != null && DateTime.now().difference(at) < const Duration(minutes: 2);
+  }
+
+  bool get isPaused => _paused;
 
   /// Runs a scan over [roots] and enriches the result, mirroring progress into
   /// a system notification so it is visible with the app in the background.
@@ -158,6 +182,10 @@ class LocalIndexerScan extends _$LocalIndexerScan {
     bool verifyAll = false,
   }) async {
     if (state.isBusy) return;
+    _lastRoots = List<String>.unmodifiable(roots);
+    _lastMode = mode;
+    _lastLocale = locale;
+    _paused = false;
     final notifications = LocalIndexerNotificationService.instance;
     final engine = ref.read(localIndexerEngineProvider);
     AppLogger.log(
@@ -222,11 +250,22 @@ class LocalIndexerScan extends _$LocalIndexerScan {
         mode: mode,
         forceReanalyze: verifyAll,
       );
+      if (_paused) {
+        state = state.copyWith(phase: SmartLibraryScanPhase.idle);
+        await notifications.cancel();
+        return;
+      }
       await engine.startWatching(roots, mode: mode);
+      _lastCompletedAt = DateTime.now();
       _invalidate();
 
       state = state.copyWith(phase: SmartLibraryScanPhase.enriching);
       final summary = await _enrich(force: verifyAll);
+      if (_paused) {
+        state = state.copyWith(phase: SmartLibraryScanPhase.idle);
+        await notifications.cancel();
+        return;
+      }
 
       state = state.copyWith(
         phase: SmartLibraryScanPhase.done,
@@ -284,6 +323,66 @@ class LocalIndexerScan extends _$LocalIndexerScan {
     Locale locale = const Locale('en'),
   }) => scan(roots, mode: mode, locale: locale, verifyAll: true);
 
+  /// Cheap foreground delta: asks the platform media index what exists and
+  /// analyses only the rows whose size/mtime changed. It does not walk the
+  /// filesystem, does not rebuild the whole index and shows no scan banner.
+  Future<IndexerStats> quickSync(
+    List<String> roots, {
+    LocalScanMode mode = LocalScanMode.videos,
+    Locale locale = const Locale('en'),
+  }) async {
+    if (_paused) return IndexerStats.empty();
+    // Enrichment is a network pass on already-indexed rows; it must not block
+    // a quick delta that can surface a video captured a second ago.
+    if (state.phase == SmartLibraryScanPhase.discovering ||
+        state.phase == SmartLibraryScanPhase.analyzing) {
+      return IndexerStats.empty();
+    }
+    _lastRoots = List<String>.unmodifiable(roots);
+    _lastMode = mode;
+    _lastLocale = locale;
+    final engine = ref.read(localIndexerEngineProvider);
+    final stats = await engine.scan(roots, mode: mode, quick: true);
+    if (_paused) return stats;
+    if (!engine.isWatching) {
+      await engine.startWatching(roots, mode: mode);
+    }
+    _lastCompletedAt = DateTime.now();
+    if (stats.analyzed > 0 || stats.orphansPurged > 0) {
+      _invalidate();
+      // Resolve posters/overviews for the new rows in the background; the
+      // existing entries are already in the negative/positive cache.
+      unawaited(_enrich());
+    }
+    return stats;
+  }
+
+  /// Stops CPU/FFmpeg work when the app is no longer visible. The running
+  /// scan is asked to stop at its next batch and the watcher is released.
+  Future<void> pause() async {
+    _paused = true;
+    final engine = ref.read(localIndexerEngineProvider);
+    engine.cancelScan();
+    await engine.stopWatching();
+    await LocalIndexerNotificationService.instance.cancel();
+  }
+
+  /// Restarts the watcher and catches up on media created while the app was
+  /// in the background.
+  Future<void> resume() async {
+    if (!_paused) return;
+    _paused = false;
+    if (_lastRoots.isEmpty) return;
+    final engine = ref.read(localIndexerEngineProvider);
+    if (!engine.isWatching) {
+      await engine.startWatching(_lastRoots, mode: _lastMode);
+    }
+    if (state.phase != SmartLibraryScanPhase.discovering &&
+        state.phase != SmartLibraryScanPhase.analyzing) {
+      await quickSync(_lastRoots, mode: _lastMode, locale: _lastLocale);
+    }
+  }
+
   /// Démarre la surveillance temps réel après un premier scan.
   Future<void> startWatching(
     List<String> roots, {
@@ -313,6 +412,7 @@ class LocalIndexerScan extends _$LocalIndexerScan {
       final summary = await LocalMetadataResolver.instance.enrich(
         items,
         force: force,
+        shouldCancel: () => _paused,
         onProgress: (done, total) {
           if (total <= 0) return;
           state = state.copyWith(

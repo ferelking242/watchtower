@@ -1,5 +1,6 @@
 import 'package:watchtower/local_indexer/models/local_indexed_item.dart';
 import 'package:watchtower/local_indexer/normalizer/canonical_key.dart';
+import 'package:watchtower/local_indexer/normalizer/content_classifier.dart';
 import 'package:watchtower/local_indexer/normalizer/episode_detector.dart';
 import 'package:watchtower/local_indexer/normalizer/language_detector.dart';
 import 'package:watchtower/local_indexer/normalizer/noise_remover.dart';
@@ -109,6 +110,18 @@ class NameNormalizer {
     // Social clips are not movies or episodes. Detect the source folder first:
     // parsing "video_987.mp4" as an episode would put it in a fake series.
     if (videoExtensions.contains(_extension(filename).toLowerCase())) {
+      // Adult titles must not be sent to TMDB/AniList and must not inherit a
+      // fake season/episode from an age or site token. Detect them before the
+      // social and episode parsers.
+      if (ContentClassifier.isAdult(filename)) {
+        final title = ContentClassifier.adultTitle(filename);
+        return NormalizeResult(
+          title: title,
+          canonicalKey: 'adult:${CanonicalKey.generate(title)}',
+          kind: LocalMediaKind.adult,
+          confidence: 0.8,
+        );
+      }
       final social = SocialSource.detect(filename);
       if (social != null) {
         return NormalizeResult(
@@ -124,8 +137,8 @@ class NameNormalizer {
         final title = _screenRecordingTitle(filename);
         return NormalizeResult(
           title: title,
-          canonicalKey: CanonicalKey.generate(title),
-          kind: LocalMediaKind.movie,
+          canonicalKey: SocialSource.camera.canonicalKey,
+          kind: LocalMediaKind.social,
           confidence: 0.4,
         );
       }
@@ -135,8 +148,8 @@ class NameNormalizer {
         final title = _opaqueClipTitle(filename);
         return NormalizeResult(
           title: title,
-          canonicalKey: CanonicalKey.generate(title),
-          kind: LocalMediaKind.movie,
+          canonicalKey: SocialSource.camera.canonicalKey,
+          kind: LocalMediaKind.social,
           confidence: 0.3,
         );
       }
@@ -253,7 +266,12 @@ class NameNormalizer {
     var title = _cleanTitle(rawTitle);
 
     // ── 9. Type de média + métadonnées de chemin ─────────────────────────
-    final kind = _detectKind(filename, episode);
+    final kind = _detectKind(
+      filename,
+      episode,
+      releaseGroup: releaseGroup,
+      language: lang.language,
+    );
     var chapter = episode.chapter;
     var volume = episode.volume;
     String? artist;
@@ -601,7 +619,12 @@ class NameNormalizer {
     return null;
   }
 
-  static LocalMediaKind _detectKind(String filename, EpisodeResult ep) {
+  static LocalMediaKind _detectKind(
+    String filename,
+    EpisodeResult ep, {
+    String? releaseGroup,
+    String? language,
+  }) {
     final ext = _extension(filename).toLowerCase();
     // Formats exclusivement manga/comics
     if (const {'.cbz', '.cbr', '.cbt', '.cb7'}.contains(ext)) {
@@ -634,21 +657,26 @@ class NameNormalizer {
     if (const {'.epub', '.mobi', '.azw3'}.contains(ext)) {
       return LocalMediaKind.novel;
     }
-    // Vidéo → anime, série ou film.  An episode is a series by default;
-    // "anime" is reserved for an explicit anime directory signal so that
+    // Vidéo → anime, série ou film. An episode is a series by default;
+    // "anime" requires an explicit path/release-group/JP-audio signal so
     // ordinary TV episodes are not misclassified.
     if (videoExtensions.contains(ext)) {
+      final anime = ContentClassifier.isAnime(
+        filename,
+        releaseGroup: releaseGroup,
+        language: language,
+        hasEpisode: ep.episode != null || ep.season != null,
+      );
       if (ep.episode != null || ep.season != null) {
-        final pathParts = filename
-            .split(RegExp(r'[/\\]'))
-            .map((part) => part.toLowerCase())
-            .toSet();
-        if (pathParts.contains('anime') || pathParts.contains('anime series')) {
-          return LocalMediaKind.anime;
+        if (anime) return LocalMediaKind.anime;
+        // A bare number in a /Movies folder ("Dune 2.mkv") is a sequel, not
+        // an episode. Explicit SxxE/E05 markers still win.
+        if (!ep.explicit && ContentClassifier.isMoviePath(filename)) {
+          return LocalMediaKind.movie;
         }
         return LocalMediaKind.series;
       }
-      return LocalMediaKind.movie;
+      return anime ? LocalMediaKind.anime : LocalMediaKind.movie;
     }
     // Images → manga probable
     if (const {'.jpg', '.jpeg', '.png', '.webp', '.avif'}.contains(ext)) {

@@ -463,6 +463,7 @@ class _EditEntrySheetState extends ConsumerState<_EditEntrySheet> {
     LocalMediaKind.music,
     LocalMediaKind.manga,
     LocalMediaKind.social,
+    LocalMediaKind.adult,
     LocalMediaKind.unknown,
   ];
 

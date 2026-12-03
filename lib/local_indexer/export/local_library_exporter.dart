@@ -168,6 +168,7 @@ class LocalLibraryExporter {
         'series': records.where((r) => r.work.isSeries).length,
         'movies': records.where((r) => r.work.kind == LocalMediaKind.movie).length,
         'social': records.where((r) => r.work.isSocial).length,
+        'adult': records.where((r) => r.work.isAdult).length,
       },
       'works': [for (final record in records) record.toJson()],
     };

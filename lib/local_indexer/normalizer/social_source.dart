@@ -28,6 +28,11 @@ class SocialSource {
   static const whatsapp = SocialSource._('whatsapp', 'WhatsApp');
   static const telegram = SocialSource._('telegram', 'Telegram');
 
+  /// Personal captures (phone camera, screen recordings, action cams). They
+  /// are neither films nor episodes, so they share the "Réseau" shelf with the
+  /// social clips instead of being sent to TMDB as a fake movie.
+  static const camera = SocialSource._('camera', 'Caméra');
+
   static const values = <SocialSource>[
     tiktok,
     instagram,
@@ -45,6 +50,7 @@ class SocialSource {
     dailymotion,
     whatsapp,
     telegram,
+    camera,
   ];
 
   /// Canonical key shared by every clip of this source, so they group into a
@@ -96,6 +102,9 @@ class SocialSource {
           return entry.value;
         }
       }
+      // A screen recording without a recognisable app is still a personal
+      // capture, not a film. Treating it as a movie sent it to TMDB.
+      return camera;
     }
     // Only `tiktok_…` / `reel-…` style names: a movie such as
     // "Snap.2017.mkv" must not become a Snapchat clip just because its title
@@ -105,6 +114,9 @@ class SocialSource {
         return entry.value;
       }
     }
+    // Android camera / Pixel / GoPro / DJI names carry a date-time and no
+    // release metadata. They are personal clips even outside DCIM/Camera.
+    if (_cameraName.hasMatch(stem)) return camera;
     return null;
   }
 
@@ -113,6 +125,13 @@ class SocialSource {
   static String clipTitle(SocialSource source, String path) {
     final base = path.split(RegExp(r'[/\\]')).last;
     final rawStem = base.replaceFirst(RegExp(r'\.[a-zA-Z0-9]{2,5}$'), '');
+    if (source == camera) {
+      final date = _cameraDate.firstMatch(rawStem);
+      if (date != null) {
+        return 'Caméra ${date.group(1)}-${date.group(2)}-${date.group(3)} '
+            '${date.group(4)}:${date.group(5)}';
+      }
+    }
     if (_screenRecording.hasMatch(rawStem.toLowerCase())) {
       final date = _screenDate.firstMatch(rawStem);
       if (date != null) {
@@ -183,6 +202,20 @@ class SocialSource {
     r'(20\d{2})(\d{2})(\d{2})[ _-]?(\d{2})(\d{2})\d{2}',
   );
 
+  static final _cameraDate = RegExp(
+    r'(20\d{2})[_\-]?(\d{2})[_\-]?(\d{2})[ _\-T]?(\d{2})[_\-]?(\d{2})',
+  );
+
+  /// `VID_20261202_063536`, `PXL_20261202_063536123`, `GOPR0123`,
+  /// `DJI_0001`, or a bare timestamp. The date is required for the generic
+  /// prefixes so a film called "Video 2" is not swallowed.
+  static final _cameraName = RegExp(
+    r'^(?:(?:vid|img|pxl|mvimg|gopr|gopro|dji|camera|video)[_\-]?'
+    r'(?:20\d{6}[_\-]?\d{6}|gopr\d+|dji[_\-]?\d+)|'
+    r'20\d{6}[_\-]?\d{6})',
+    caseSensitive: false,
+  );
+
   /// Full app names only: `fb`, `yt` or `snap` would match random screen titles.
   static const _screenRecordingApps = <String, SocialSource>{
     'tiktok': tiktok,
@@ -247,6 +280,13 @@ class SocialSource {
     'dailymotion': dailymotion,
     'whatsapp': whatsapp,
     'telegram': telegram,
+    'camera': camera,
+    'dcim': camera,
+    '100andro': camera,
+    'opencamera': camera,
+    'mcpro': camera,
+    'screenrecord': camera,
+    'screenrecordings': camera,
   };
 
   static const _filenamePrefixes = <String, SocialSource>{
@@ -271,6 +311,14 @@ class SocialSource {
     'dailymotion': dailymotion,
     'whatsapp': whatsapp,
     'telegram': telegram,
+    'vid': camera,
+    'img': camera,
+    'pxl': camera,
+    'mvimg': camera,
+    'gopr': camera,
+    'gopro': camera,
+    'dji': camera,
+    'camera': camera,
   };
 
   /// Prefixes that carry the app name in a downloaded filename.
@@ -296,5 +344,13 @@ class SocialSource {
     'dailymotion',
     'whatsapp',
     'telegram',
+    'vid',
+    'img',
+    'pxl',
+    'mvimg',
+    'gopr',
+    'gopro',
+    'dji',
+    'camera',
   };
 }

@@ -51,9 +51,11 @@ class IndexerEngine {
 
   bool _initialized = false;
   bool _scanning = false;
+  bool _cancelRequested = false;
   LocalScanMode _activeMode = LocalScanMode.videos;
 
   final _statusController = StreamController<IndexerStatus>.broadcast();
+  final _changesController = StreamController<void>.broadcast();
   StreamSubscription? _watcherSub;
 
   // Statistiques courantes
@@ -115,10 +117,12 @@ class IndexerEngine {
     List<String> roots, {
     LocalScanMode mode = LocalScanMode.videos,
     bool forceReanalyze = false,
+    bool quick = false,
   }) async {
     if (!_initialized) await initialize();
     if (_scanning) return IndexerStats.empty();
     _scanning = true;
+    _cancelRequested = false;
     final policy = switch (mode) {
       LocalScanMode.manga => const ScanPolicy.manga(),
       LocalScanMode.music => const ScanPolicy.music(),
@@ -138,8 +142,10 @@ class IndexerEngine {
       // differ only by case. Isar's unique indexes reject the next upsert, so
       // clean those rows once before the first batch reaches the writer.
       await _cache.ensureLoaded();
-      await _repairCorruptIndexedItems();
-      await _repairDuplicateIndexedItems();
+      if (!quick) {
+        await _repairCorruptIndexedItems();
+        await _repairDuplicateIndexedItems();
+      }
 
       // ── 1. Découverte ──────────────────────────────────────────────────────
       // On Android, MediaStore est la source de vérité : le système a déjà
@@ -158,7 +164,12 @@ class IndexerEngine {
       // the whole device as well doubled the work and made a full scan crawl,
       // so the walk is now only the fallback for platforms/volumes where the
       // platform index returned nothing (and for manga, which it never holds).
-      final walkRoots = mediaStore == null || mediaStore.files.isEmpty
+      // A quick sync only asks the platform index for its current rows. It is
+      // the "new video appeared" path: no recursive walk, no orphan probing,
+      // just the handful of new/changed files.
+      final walkRoots = quick
+          ? const <String>[]
+          : mediaStore == null || mediaStore.files.isEmpty
           ? roots
           : const <String>[];
 
@@ -171,7 +182,8 @@ class IndexerEngine {
       var pending = <DiscoveredFile>[];
 
       Future<void> drain({required bool force}) async {
-        while (pending.length >= chunkSize || (force && pending.isNotEmpty)) {
+        while (!_cancelRequested &&
+            (pending.length >= chunkSize || (force && pending.isNotEmpty))) {
           final take = pending.length < chunkSize ? pending.length : chunkSize;
           final chunk = pending.sublist(0, take);
           pending = pending.sublist(take);
@@ -217,6 +229,7 @@ class IndexerEngine {
         walkRoots,
         additionalFiles: mediaStore?.files ?? const <DiscoveredFile>[],
       )) {
+        if (_cancelRequested) break;
         pending.addAll(batch);
         discovered += batch.length;
         _emit(IndexerStatus.scanning(
@@ -235,29 +248,41 @@ class IndexerEngine {
       // Flush final
       await _writer.close();
 
-      // Purge des orphelins du cache (fichiers supprimés)
-      final orphans = await _cache.purgeOrphans(
-        extensions: policy.allowedExtensions,
-      );
-      // content:// rows cannot be probed with File.exists(), so they are
-      // reconciled against the MediaStore answer instead — scoped to the
-      // collection this mode reads, otherwise a music scan would treat every
-      // video as deleted.
-      final collection = mode.mediaStoreCollection;
-      final stalePlatformRows = mediaStore == null || collection == null
-          ? 0
-          : await _cache.reconcilePlatformPaths(
-              mediaStore.files.map((f) => f.path).toSet(),
-              collections: {collection},
-            );
-      final missingIndexed = await _removeMissingIndexedItems(
-        roots,
-        extensions: policy.allowedExtensions,
-        platformPaths: mediaStore?.files.map((f) => f.path).toSet(),
-        platformCollections: {
-          if (mode.mediaStoreCollection != null) mode.mediaStoreCollection!,
-        },
-      );
+      var orphans = 0;
+      var stalePlatformRows = 0;
+      var missingIndexed = 0;
+      if (!_cancelRequested) {
+        // A quick sync only reconciles the platform collection it queried;
+        // walking the cache and stat-ing every indexed file would defeat its
+        // purpose. A cancelled scan does no cleanup at all.
+        if (!quick) {
+          orphans = await _cache.purgeOrphans(
+            extensions: policy.allowedExtensions,
+          );
+        }
+        // content:// rows cannot be probed with File.exists(), so they are
+        // reconciled against the MediaStore answer instead — scoped to the
+        // collection this mode reads, otherwise a music scan would treat every
+        // video as deleted.
+        final collection = mode.mediaStoreCollection;
+        if (mediaStore != null && collection != null) {
+          stalePlatformRows = await _cache.reconcilePlatformPaths(
+            mediaStore.files.map((f) => f.path).toSet(),
+            collections: {collection},
+          );
+        }
+        if (!quick) {
+          missingIndexed = await _removeMissingIndexedItems(
+            roots,
+            extensions: policy.allowedExtensions,
+            platformPaths: mediaStore?.files.map((f) => f.path).toSet(),
+            platformCollections: {
+              if (mode.mediaStoreCollection != null)
+                mode.mediaStoreCollection!,
+            },
+          );
+        }
+      }
 
       stopwatch.stop();
       final stats = IndexerStats(
@@ -280,6 +305,18 @@ class IndexerEngine {
   }
 
   // ── Surveillance temps réel ─────────────────────────────────────────────────
+
+  /// True when the filesystem watcher is currently active.
+  bool get isWatching => _watcher != null;
+
+  /// Asks the running scan to stop at the next batch boundary. The scan still
+  /// closes its writer so the rows already indexed are durable.
+  void cancelScan() {
+    _cancelRequested = true;
+  }
+
+  /// Emits after a live watcher event has been written to Isar.
+  Stream<void> get changes => _changesController.stream;
 
   /// Démarre la surveillance FS sur [roots].
   ///
@@ -319,6 +356,7 @@ class IndexerEngine {
     await stopWatching();
     if (_initialized) await _pool.dispose();
     await _statusController.close();
+    await _changesController.close();
   }
 
   // ── Stream d'état ───────────────────────────────────────────────────────────
@@ -509,6 +547,7 @@ class IndexerEngine {
     final result = AnalysisStage.analyzeSync(discovered);
     await _writer.add(result);
     await _writer.flush();
+    _emitChange();
   }
 
   Future<void> _removeFile(String path) async {
@@ -527,6 +566,7 @@ class IndexerEngine {
       }
     });
     await _cache.evict(path);
+    _emitChange();
   }
 
   /// Drops index rows whose file no longer exists.
@@ -703,6 +743,10 @@ class IndexerEngine {
   void _emit(IndexerStatus status) {
     _lastStatus = status;
     if (!_statusController.isClosed) _statusController.add(status);
+  }
+
+  void _emitChange() {
+    if (!_changesController.isClosed) _changesController.add(null);
   }
 }
 

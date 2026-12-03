@@ -224,6 +224,18 @@ class LocalIndexerNotificationService {
     }
   }
 
+  /// Stops the foreground service and removes the progress notification.
+  /// Used when the app goes to the background and the scan is paused.
+  Future<void> cancel() async {
+    _active = false;
+    await _stopForegroundService();
+    await _init();
+    if (!supported) return;
+    try {
+      await _plugin.cancel(_kNotifId);
+    } catch (_) {}
+  }
+
   /// Replaces the progress bar with a failure note.
   Future<void> fail(LocalScanMode mode, String message) async {
     await _init();
