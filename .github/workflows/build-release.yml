@@ -350,7 +350,10 @@ jobs:
           git push origin :refs/tags/android-latest 2>/dev/null || true
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
             tag -a android-latest -m "Android rolling release"
-          git push origin android-latest
+          # The tag is a moving pointer and another build or an automated commit
+          # may have recreated it between the delete and this push; force it so
+          # a stale tag cannot fail the whole release.
+          git push --force origin android-latest
           SUM=$(sha256sum "$APK" | cut -d' ' -f1)
           BYTES=$(stat -c '%s' "$APK")
           NOTES=$(mktemp)
