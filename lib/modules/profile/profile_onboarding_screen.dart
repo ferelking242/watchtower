@@ -137,7 +137,7 @@ class _ProfileOnboardingScreenState extends State<ProfileOnboardingScreen> {
         name: name,
         handle: _handle,
         avatarEmoji: _avatarEmoji,
-        avatarBase64: _photoBase64,
+        avatarBase64: _photoBase64 ?? '',
         clearAvatarBase64: _photoBase64 == null,
       );
       setState(() {
