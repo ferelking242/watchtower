@@ -81,7 +81,7 @@ class ImageViewPaged extends ConsumerWidget {
           colorBlendMode: colorBlendMode,
           color: color,
           fit: effectiveFit,
-          filterQuality: FilterQuality.medium,
+          filterQuality: FilterQuality.high,
           mode: ExtendedImageMode.gesture,
           handleLoadingProgress: true,
           loadStateChanged: loadStateChanged,

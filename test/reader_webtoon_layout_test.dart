@@ -47,10 +47,10 @@ void main() {
   });
 
   group('reader defaults', () {
-    test('open in vertical continuous without page gaps', () {
+    test('open in paged vertical with page gaps', () {
       final settings = Settings();
-      expect(settings.defaultReaderMode, ReaderMode.verticalContinuous);
-      expect(settings.showPageGaps, isFalse);
+      expect(settings.defaultReaderMode, ReaderMode.vertical);
+      expect(settings.showPageGaps, isTrue);
     });
   });
 

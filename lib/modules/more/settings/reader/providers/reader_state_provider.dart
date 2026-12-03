@@ -72,7 +72,7 @@ class CropBordersState extends _$CropBordersState {
   @override
   bool build() {
     return (isar.settings.getSync(kSettingsId) ?? Settings()).cropBorders ??
-        false;
+        true;
   }
 
   void set(bool value) {
@@ -672,7 +672,7 @@ class ShowPageGapsState extends _$ShowPageGapsState {
   @override
   bool build() {
     return (isar.settings.getSync(kSettingsId) ?? Settings()).showPageGaps ??
-        false;
+        true;
   }
 
   void set(bool value) {

@@ -120,7 +120,7 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
       colorBlendMode: colorBlendMode,
       color: color,
       image: data.getImageProvider(ref, true),
-      filterQuality: FilterQuality.medium,
+      filterQuality: FilterQuality.high,
       handleLoadingProgress: true,
       width: forceViewportWidth ? double.infinity : null,
       fit: imageFit,

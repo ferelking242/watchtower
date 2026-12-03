@@ -1120,9 +1120,11 @@ must not leak into watch code paths or logs:
   the same edges and the strip zigzags. Loading/failed placeholders reserve the
   same width for the same reason. Paged and horizontal readers keep their
   natural width.
-- A fresh install opens in `verticalContinuous` with page gaps hidden. Changing
-  either default must update both the `Settings` constructor and the
-  `Settings.fromJson` fallback.
+- A fresh install opens in paged `vertical` with page gaps shown, matching
+  Mihon's default reading mode. Do not default to a continuous strip: it merges
+  separate page images into one column and upscales them, which reads as badly
+  merged and blurry. Changing either default must update the `Settings`
+  constructor, the `Settings.fromJson` fallback and `ShowPageGapsState.build`.
 
 ## Crop borders (Rust isolate)
 - `process_crop_image` (`rust/src/api/image.rs`) must only drop **whole uniform
