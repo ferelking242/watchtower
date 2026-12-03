@@ -1085,6 +1085,7 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       contentBuilder: (close) => CatalogBulkFilterMenu(
         filter: _filter,
         formats: _formats,
+        itemType: widget.source.itemType,
         onChanged: (next) => setState(() => _filter = next),
         onSelectAll: _selectAllRows,
         onClearSelection: _clearSelection,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/eval/model/m_chapter.dart';
 import 'package:watchtower/eval/model/m_manga.dart';
+import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/modules/media/widgets/bulk_download_formats.dart'
     show formatVideoBytes;
 
@@ -383,9 +384,14 @@ class CatalogBulkFilterMenu extends StatefulWidget {
     required this.onChanged,
     required this.onSelectAll,
     required this.onClearSelection,
+    this.itemType,
   });
 
   final CatalogBulkFilter filter;
+
+  /// Type of the source being downloaded. Duration, weight and resolution only
+  /// exist for video, so a manga or music batch must not offer them.
+  final ItemType? itemType;
 
   /// Resolutions the batch really publishes (from the extensions).
   final List<String> formats;
@@ -403,6 +409,14 @@ enum _Level { root, sort, filter, duration, size, format }
 class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
   late CatalogBulkFilter _filter = widget.filter;
   _Level _level = _Level.root;
+
+  bool get _showsVideoFilters => widget.itemType == ItemType.anime;
+
+  static bool _isVideoSort(BulkSort sort) =>
+      sort == BulkSort.durationDesc ||
+      sort == BulkSort.durationAsc ||
+      sort == BulkSort.sizeDesc ||
+      sort == BulkSort.sizeAsc;
 
   void _update(CatalogBulkFilter next) {
     setState(() => _filter = next);
@@ -567,7 +581,8 @@ class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
       children: [
         _header(context, 'Trier', () => setState(() => _level = _Level.root)),
         for (final sort in BulkSort.values)
-          _row(
+          if (_showsVideoFilters || !_isVideoSort(sort))
+            _row(
             context,
             label: sort.label,
             selected: _filter.sort == sort,
@@ -588,9 +603,10 @@ class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context, 'Filtrer', () => setState(() => _level = _Level.root)),
-        _row(
-          context,
-          label: 'Durée',
+        if (_showsVideoFilters)
+          _row(
+            context,
+            label: 'Durée',
           icon: Broken.timer,
           value: summary(
             _filter.durations.isNotEmpty,
@@ -600,9 +616,10 @@ class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
           chevron: true,
           onTap: () => setState(() => _level = _Level.duration),
         ),
-        _row(
-          context,
-          label: 'Poids',
+        if (_showsVideoFilters)
+          _row(
+            context,
+            label: 'Poids',
           icon: Broken.weight,
           value: summary(
             _filter.sizes.isNotEmpty,
@@ -612,7 +629,7 @@ class _CatalogBulkFilterMenuState extends State<CatalogBulkFilterMenu> {
           chevron: true,
           onTap: () => setState(() => _level = _Level.size),
         ),
-        if (widget.formats.isNotEmpty)
+        if (_showsVideoFilters && widget.formats.isNotEmpty)
           _row(
             context,
             label: 'Format',
