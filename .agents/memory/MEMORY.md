@@ -18,3 +18,4 @@
 - [Reader volume-key routing](reader-volume-keys.md) — claim Android volume keys as soon as the reader opts in; do not rely on focus or an attached Dart sink.
 - [Music UI surface map](2026-11-26.md) — the old `watchtower_home_screen.dart` is gone; the music hub home (`lib/modules/music/pages/home/home.dart`) already carries the avatar-left + unfolding `MusicFilterBar`, and the design tokens live in `lib/modules/music/design/`.
 - [Marketplace taxonomy sync](marketplace-taxonomy-sync.md) — Dart `CatalogTaxonomy` must mirror `tools/catalog_taxonomy.mjs`; adult axis + music capability tags; `nsfwOnly` for adult umbrellas; rebase `--theirs` is your own commit.
+- [Short home spotlight](short-home-spotlight.md) — `short-spotlight` = 3-card carousel (centre + peeking neighbours) owned by the short home; every source dispatch routes `ItemType.short` to `/shortHome`, never `/mangaHome`.
