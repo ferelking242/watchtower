@@ -3362,6 +3362,53 @@ class AppLocalizationsFr extends AppLocalizations {
   String get marketplace_reload_catalogue => 'Recharger le catalogue';
 
   @override
+  String get marketplace_for_you_new => 'Nouvelles extensions';
+
+  @override
+  String get marketplace_for_you_new_desc =>
+      'Les sources publiées le plus récemment, les dernières d\'abord.';
+
+  @override
+  String get marketplace_for_you_recommended => 'Recommandé pour toi';
+
+  @override
+  String get marketplace_for_you_recommended_desc =>
+      'D\'après ta bibliothèque, ton historique et les extensions que tu utilises.';
+
+  @override
+  String get marketplace_for_you_watch_desc =>
+      'Films, séries et animés des sources que tu installes.';
+
+  @override
+  String get marketplace_for_you_read_desc =>
+      'Mangas, manhwas, webtoons et romans.';
+
+  @override
+  String get marketplace_for_you_short_desc =>
+      'Drames verticaux courts, un épisode à la fois.';
+
+  @override
+  String get marketplace_for_you_music_desc =>
+      'Sources musicales et plugins de streaming.';
+
+  @override
+  String get marketplace_for_you_games_desc =>
+      'Catalogues de jeux et sources de métadonnées.';
+
+  @override
+  String get marketplace_section_install_all => 'Tout installer';
+
+  @override
+  String marketplace_reason_tag(String tag) {
+    return 'Parce que tu aimes $tag';
+  }
+
+  @override
+  String marketplace_reason_source(String name) {
+    return 'Comme $name';
+  }
+
+  @override
   String get marketplace_bulk_install => 'Installer en masse';
 
   @override

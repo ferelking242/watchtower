@@ -6143,6 +6143,78 @@ abstract class AppLocalizations {
   /// **'Reload the catalogue'**
   String get marketplace_reload_catalogue;
 
+  /// No description provided for @marketplace_for_you_new.
+  ///
+  /// In en, this message translates to:
+  /// **'New extensions'**
+  String get marketplace_for_you_new;
+
+  /// No description provided for @marketplace_for_you_new_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'The most recently published sources, newest first.'**
+  String get marketplace_for_you_new_desc;
+
+  /// No description provided for @marketplace_for_you_recommended.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended for you'**
+  String get marketplace_for_you_recommended;
+
+  /// No description provided for @marketplace_for_you_recommended_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Based on your library, your history and the extensions you use.'**
+  String get marketplace_for_you_recommended_desc;
+
+  /// No description provided for @marketplace_for_you_watch_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Films, series and anime from the sources you install.'**
+  String get marketplace_for_you_watch_desc;
+
+  /// No description provided for @marketplace_for_you_read_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Manga, manhwa, webtoons and novels.'**
+  String get marketplace_for_you_read_desc;
+
+  /// No description provided for @marketplace_for_you_short_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Short vertical dramas, one episode at a time.'**
+  String get marketplace_for_you_short_desc;
+
+  /// No description provided for @marketplace_for_you_music_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Music sources and streaming plugins.'**
+  String get marketplace_for_you_music_desc;
+
+  /// No description provided for @marketplace_for_you_games_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Game catalogues and metadata sources.'**
+  String get marketplace_for_you_games_desc;
+
+  /// No description provided for @marketplace_section_install_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Install all'**
+  String get marketplace_section_install_all;
+
+  /// No description provided for @marketplace_reason_tag.
+  ///
+  /// In en, this message translates to:
+  /// **'Because you like {tag}'**
+  String marketplace_reason_tag(String tag);
+
+  /// No description provided for @marketplace_reason_source.
+  ///
+  /// In en, this message translates to:
+  /// **'Similar to {name}'**
+  String marketplace_reason_source(String name);
+
   /// No description provided for @marketplace_bulk_install.
   ///
   /// In en, this message translates to:

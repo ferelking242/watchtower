@@ -3256,6 +3256,53 @@ class AppLocalizationsZh extends AppLocalizations {
   String get marketplace_reload_catalogue => 'Reload the catalogue';
 
   @override
+  String get marketplace_for_you_new => 'New extensions';
+
+  @override
+  String get marketplace_for_you_new_desc =>
+      'The most recently published sources, newest first.';
+
+  @override
+  String get marketplace_for_you_recommended => 'Recommended for you';
+
+  @override
+  String get marketplace_for_you_recommended_desc =>
+      'Based on your library, your history and the extensions you use.';
+
+  @override
+  String get marketplace_for_you_watch_desc =>
+      'Films, series and anime from the sources you install.';
+
+  @override
+  String get marketplace_for_you_read_desc =>
+      'Manga, manhwa, webtoons and novels.';
+
+  @override
+  String get marketplace_for_you_short_desc =>
+      'Short vertical dramas, one episode at a time.';
+
+  @override
+  String get marketplace_for_you_music_desc =>
+      'Music sources and streaming plugins.';
+
+  @override
+  String get marketplace_for_you_games_desc =>
+      'Game catalogues and metadata sources.';
+
+  @override
+  String get marketplace_section_install_all => 'Install all';
+
+  @override
+  String marketplace_reason_tag(String tag) {
+    return 'Because you like $tag';
+  }
+
+  @override
+  String marketplace_reason_source(String name) {
+    return 'Similar to $name';
+  }
+
+  @override
   String get marketplace_bulk_install => 'Bulk install';
 
   @override

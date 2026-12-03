@@ -15,6 +15,7 @@ import 'package:watchtower/eval/model/source_preference.dart';
 import 'package:watchtower/models/catalog_entry.dart';
 import 'package:watchtower/modules/browse/marketplace_languages.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
+import 'package:watchtower/modules/browse/marketplace_for_you.dart';
 import 'package:watchtower/modules/browse/marketplace_search_filter.dart';
 import 'package:watchtower/modules/browse/marketplace_tabs.dart';
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
@@ -33,6 +34,8 @@ import 'package:watchtower/services/fetch_sources_list.dart';
 import 'package:watchtower/services/extension_catalog_notifications.dart';
 import 'package:watchtower/services/layout_registry.dart';
 import 'package:watchtower/services/marketplace_index_cache.dart';
+import 'package:watchtower/services/marketplace_taste_loader.dart';
+import 'package:watchtower/services/marketplace_taste_profile.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/browse/plugins_section.dart';
@@ -553,9 +556,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
 
   OverlayEntry? _accountOverlay;
 
-  // ── Banner ───────────────────────────────────────────────────────────────────
-  final _bannerCtrl = PageController(viewportFraction: 0.88);
-  Timer? _bannerTimer;
   void initState() {
     super.initState();
     _tabCtrl = TabController(
@@ -588,8 +588,6 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     _accountOverlay?.remove();
     _accountOverlay = null;
     _tabCtrl.dispose();
-    _bannerTimer?.cancel();
-    _bannerCtrl.dispose();
     _searchCtrl.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -5309,6 +5307,17 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   int _tab = 0;
   bool _searching = false;
 
+  /// What the catalogue learned from the library, the history and the installed
+  /// sources. Empty until the first load finishes, and stays empty when nothing
+  /// is known, which hides the "recommended" block instead of guessing.
+  MarketplaceTasteProfile _taste = MarketplaceTasteProfile.empty;
+
+  /// Memoised result of the last ranking, with the inputs it was computed from.
+  List<_ExtEntry>? _rankCacheSource;
+  MarketplaceTasteProfile? _rankCacheTaste;
+  int _rankCacheInstalled = -1;
+  List<TasteMatch<_ExtEntry>> _rankCache = const [];
+
   static int _tabForItemType(ItemType? type) => switch (type) {
     ItemType.anime => 1,
     ItemType.manga => 2,
@@ -5371,6 +5380,40 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         if (mounted) _searchFocus.requestFocus();
       });
     }
+    unawaited(_loadTaste());
+  }
+
+  @override
+  void didUpdateWidget(covariant _PlayStoreMarketplaceView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The profile is built from the catalogue and the installed set, so a new
+    // catalogue (refresh, install) invalidates it.
+    if (!identical(oldWidget.entries, widget.entries) ||
+        oldWidget.installed.length != widget.installed.length) {
+      unawaited(_loadTaste());
+    }
+  }
+
+  /// Rebuilds the recommendation profile from the installed sources, the
+  /// library and the history. Bounded queries, so this is cheap enough to run
+  /// once per catalogue load.
+  Future<void> _loadTaste() async {
+    final installedSeeds = <TasteSeed>[
+      for (final entry in widget.entries)
+        if (widget.installed.contains(entry.id))
+          TasteSeed(
+            itemType: entry.itemType,
+            tags: _shelfBuilder.tagsOf(entry),
+            language: entry.lang,
+            weight: 2,
+            label: entry.name,
+          ),
+    ];
+    final profile = await loadMarketplaceTasteProfile(
+      installedSeeds: installedSeeds,
+    );
+    if (!mounted) return;
+    setState(() => _taste = profile);
   }
 
   Future<void> _loadRecentSearches() async {
@@ -6020,7 +6063,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           else if (!_searching && _tab == 0)
             ..._buildForYou()
           else if (!_searching) ...[
-            SliverToBoxAdapter(child: _buildHero()),
+            ..._buildBannerCarousel(),
             ..._buildShelfSlivers(_shelvesFor(_specsForTab(_tab))),
             SliverToBoxAdapter(child: _buildCategoryChips()),
             SliverToBoxAdapter(
@@ -6496,41 +6539,396 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
 
   /// The "Pour vous" discovery page.
   ///
-  /// Composed of the declared [CatalogShelves.forYou] groups, plus two blocks
-  /// that are not tag-driven: pending updates, and the language explorer.
-  /// A group with too few entries is skipped by the builder, so the page never
-  /// renders an empty shelf.
+  /// Ordered the way a store front reads: what is new, what fits this user, then
+  /// one block per medium. The page used to open on a single banner and a wall
+  /// of manga shelves, so a user who only watches films had to hunt for the
+  /// Watch catalogue; now every medium owns a block, and the banner is a
+  /// carousel instead of one static card.
+  ///
+  /// Every block is introduced by its own header: a title, a sentence saying
+  /// what the block holds, the number of sources in it and a menu with the bulk
+  /// actions (refresh the catalogue, install the whole block, open the list).
   List<Widget> _buildForYou() {
     final l10n = context.l10n;
     final updates = _availableUpdates;
-    final widgets = <Widget>[
+    return <Widget>[
       if (updates.isNotEmpty) ...[
         SliverToBoxAdapter(child: _buildSectionTitle(l10n.updates)),
         _buildRows(updates),
       ],
-      SliverToBoxAdapter(child: _buildHero()),
-      ..._buildShelfSlivers(
-        _shelvesFor([
-          ...CatalogShelves.forYou,
-          if (widget.showNsfw) ...CatalogShelves.adult,
-        ]),
+      ..._buildBannerCarousel(),
+      ..._buildNewExtensionsSection(),
+      ..._buildRecommendedSection(),
+      ..._buildMediumSections(),
+      SliverToBoxAdapter(
+        child: _buildSectionTitle(l10n.marketplace_explore_by_language),
+      ),
+      SliverToBoxAdapter(child: _buildLanguageExplorer()),
+      SliverToBoxAdapter(
+        child: _buildSectionTitle(l10n.marketplace_whole_catalogue),
+      ),
+      _buildRows(_visible),
+    ];
+  }
+
+  /// The featured sources of the active tab, as a swiping banner.
+  List<Widget> _buildBannerCarousel() {
+    // Artwork first: a banner with a picture is what the carousel is for, and
+    // the featured order is preserved among the two groups.
+    final featured = _featuredForTab(_tab);
+    final withArt = <_ExtEntry>[];
+    final withoutArt = <_ExtEntry>[];
+    for (final entry in featured) {
+      (_bannerUrlFor(entry) == null ? withoutArt : withArt).add(entry);
+    }
+    final entries = [...withArt, ...withoutArt].take(6).toList();
+    if (entries.isEmpty) return const [];
+    final l10n = context.l10n;
+    return [
+      SliverToBoxAdapter(
+        child: MarketplaceBannerCarousel(
+          slides: [
+            for (final entry in entries)
+              MarketplaceBannerSlide(
+                label: _heroLabel(_tab),
+                name: entry.name,
+                description: _playDescription(l10n, entry),
+                bannerUrl: _bannerUrlFor(entry),
+                icon: _PlayStoreIcon(entry: entry, size: 74),
+                actionLabel: widget.installed.contains(entry.id)
+                    ? l10n.home_open
+                    : l10n.install,
+              ),
+          ],
+          onTap: (index) => _showDetails(entries[index]),
+        ),
+      ),
+    ];
+  }
+
+  /// Landscape artwork published beside a source icon, when the index has one.
+  ///
+  /// The extensions repository keeps banners at `assets/banners/<id>.png`, next
+  /// to `assets/icons/<id>.png`, so the URL is derived from the icon URL
+  /// instead of costing a second manifest fetch on every launch. A source
+  /// without artwork keeps the gradient.
+  String? _bannerUrlFor(_ExtEntry entry) {
+    final icon = entry.iconUrl;
+    if (icon == null || icon.isEmpty) return null;
+    if (!icon.contains('/assets/icons/')) return null;
+    return icon.replaceFirst('/assets/icons/', '/assets/banners/');
+  }
+
+  /// Every source inside the "new" window, newest first.
+  List<_ExtEntry> _newestEntries() {
+    final builder = _shelfBuilder;
+    final fresh = _visible.where(builder.isNew).toList()
+      ..sort((a, b) {
+        final byDate = (b.addedAt ?? DateTime(0)).compareTo(
+          a.addedAt ?? DateTime(0),
+        );
+        if (byDate != 0) return byDate;
+        return a.sortName.compareTo(b.sortName);
+      });
+    return fresh;
+  }
+
+  /// "New extensions": the block that leads the page.
+  List<Widget> _buildNewExtensionsSection() {
+    final fresh = _newestEntries();
+    if (fresh.isEmpty) return const [];
+    final shown = fresh.take(12).toList();
+    final l10n = context.l10n;
+    return [
+      SliverToBoxAdapter(
+        child: MarketplaceSectionHeader(
+          title: l10n.marketplace_for_you_new,
+          description: l10n.marketplace_for_you_new_desc,
+          count: fresh.length,
+          refreshLabel: l10n.marketplace_reload_catalogue,
+          installAllLabel: l10n.marketplace_section_install_all,
+          seeAllLabel: l10n.catalog_see_all,
+          onRefresh: widget.onRefresh,
+          onInstallAll: () => _installSection(shown),
+          onSeeAll: () => _openShelfPage(
+            CatalogShelfSpec(
+              id: 'foryou_new_page',
+              title: (l) => l.marketplace_for_you_new,
+              sort: CatalogSort.newest,
+              minEntries: 0,
+            ),
+            fresh,
+          ),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: CatalogShelfGrid(
+          entries: shown,
+          cardBuilder: (context, entry) =>
+              _buildCatalogCard(entry as _ExtEntry),
+        ),
+      ),
+    ];
+  }
+
+  /// "Recommended for you": what the taste profile ranks highest.
+  ///
+  /// Hidden until the profile has seen enough (three seeds): a recommendation
+  /// built from a single library row would be noise dressed as advice.
+  List<Widget> _buildRecommendedSection() {
+    final taste = _taste;
+    if (!taste.isUsable) return const [];
+    final matches = _recommendedMatches(taste);
+    if (matches.length < 3) return const [];
+    final l10n = context.l10n;
+    final entries = [for (final match in matches) match.entry];
+    return [
+      SliverToBoxAdapter(
+        child: MarketplaceSectionHeader(
+          title: l10n.marketplace_for_you_recommended,
+          description: l10n.marketplace_for_you_recommended_desc,
+          count: matches.length,
+          refreshLabel: l10n.marketplace_reload_catalogue,
+          seeAllLabel: l10n.catalog_see_all,
+          onRefresh: widget.onRefresh,
+          onSeeAll: () => _openShelfPage(
+            CatalogShelfSpec(
+              id: 'foryou_recommended_page',
+              title: (l) => l.marketplace_for_you_recommended,
+              minEntries: 0,
+            ),
+            entries,
+          ),
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: MarketplaceTasteRail(
+          cards: [
+            for (final match in matches)
+              MarketplaceTasteCard(
+                name: match.entry.name,
+                iconUrl: _mktIconUrl(match.entry.iconUrl),
+                reason: _tasteReason(match),
+                installed: widget.installed.contains(match.entry.id),
+                hasUpdate: _hasUpdate(match.entry),
+                busy: widget.busy[match.entry.id] == true,
+                installLabel: l10n.install,
+                updateLabel: l10n.update,
+                installedLabel: l10n.home_open,
+                onTap: () => _showDetails(match.entry),
+                onInstall: () => widget.onInstall(match.entry),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  /// Ranks the catalogue against the taste profile, skipping what is installed.
+  ///
+  /// The ranking is memoised on the catalogue list, the profile and the
+  /// installed set: the page rebuilds on every scroll-driven state change, and
+  /// re-ranking a few thousand sources each time is exactly the kind of work
+  /// that made the Marketplace drop frames.
+  List<TasteMatch<_ExtEntry>> _recommendedMatches(
+    MarketplaceTasteProfile taste,
+  ) {
+    final visible = _visible;
+    if (identical(_rankCacheSource, visible) &&
+        identical(_rankCacheTaste, taste) &&
+        _rankCacheInstalled == widget.installed.length) {
+      return _rankCache;
+    }
+    final ranked = taste.rank<_ExtEntry>(
+      visible,
+      tagsOf: _shelfBuilder.tagsOf,
+      itemTypeOf: (entry) => entry.itemType,
+      nameOf: (entry) => entry.name,
+      languagesOf: (entry) => [entry.lang, ...entry.languages],
+      exclude: (entry) => widget.installed.contains(entry.id),
+      limit: 10,
+    );
+    _rankCacheSource = visible;
+    _rankCacheTaste = taste;
+    _rankCacheInstalled = widget.installed.length;
+    _rankCache = ranked;
+    return ranked;
+  }
+
+  /// One line saying why a source was picked, or an empty string.
+  String _tasteReason(TasteMatch<_ExtEntry> match) {
+    final l10n = context.l10n;
+    final source = match.becauseOf;
+    if (source != null && source.isNotEmpty) {
+      return l10n.marketplace_reason_source(source);
+    }
+    final tag = match.tag;
+    if (tag != null) {
+      return l10n.marketplace_reason_tag(CatalogTaxonomy.label(l10n, tag));
+    }
+    return '';
+  }
+
+  /// One block per medium, so the page covers watch, read, short, music and
+  /// games instead of leading with manga.
+  List<Widget> _buildMediumSections() {
+    final l10n = context.l10n;
+    final builder = _shelfBuilder;
+    final sections = <(String, String, CatalogMedium)>[
+      (
+        l10n.catalog_shelf_for_you_watch,
+        l10n.marketplace_for_you_watch_desc,
+        CatalogMedium.watch,
+      ),
+      (
+        l10n.catalog_shelf_for_you_read,
+        l10n.marketplace_for_you_read_desc,
+        CatalogMedium.read,
+      ),
+      (
+        l10n.home_mini_dramas,
+        l10n.marketplace_for_you_short_desc,
+        CatalogMedium.short,
+      ),
+      (
+        l10n.catalog_shelf_music,
+        l10n.marketplace_for_you_music_desc,
+        CatalogMedium.music,
+      ),
+      (
+        l10n.catalog_shelf_games,
+        l10n.marketplace_for_you_games_desc,
+        CatalogMedium.game,
       ),
     ];
 
-    widgets
-      ..add(
-        SliverToBoxAdapter(
-          child: _buildSectionTitle(l10n.marketplace_explore_by_language),
+    final widgets = <Widget>[];
+    for (final (title, description, medium) in sections) {
+      final entries = _visible
+          .where((entry) => _mediumOf(entry) == medium)
+          .toList();
+      if (entries.length < kShelfMinEntries) continue;
+      // Same order as the tab's own shelves: curation first, then the most
+      // recent addition, so a block never contradicts the tab behind it. Tags
+      // are computed once per entry rather than once per comparison.
+      final tagsById = <int, List<String>>{
+        for (final entry in entries) entry.id: builder.tagsOf(entry),
+      };
+      entries.sort(
+        (a, b) => CatalogShelves.featured.compare(
+          a,
+          b,
+          tagsById[a.id] ?? const [],
+          tagsById[b.id] ?? const [],
         ),
-      )
-      ..add(SliverToBoxAdapter(child: _buildLanguageExplorer()))
-      ..add(
+      );
+      final shown = entries.take(12).toList();
+      widgets.add(
         SliverToBoxAdapter(
-          child: _buildSectionTitle(l10n.marketplace_whole_catalogue),
+          child: MarketplaceSectionHeader(
+            title: title,
+            description: description,
+            count: entries.length,
+            refreshLabel: l10n.marketplace_reload_catalogue,
+            installAllLabel: l10n.marketplace_section_install_all,
+            seeAllLabel: l10n.catalog_see_all,
+            onRefresh: widget.onRefresh,
+            onInstallAll: () => _installSection(shown),
+            onSeeAll: () => _openShelfPage(
+              CatalogShelfSpec(
+                id: 'foryou_${medium.name}_page',
+                title: (_) => title,
+                medium: medium,
+                minEntries: 0,
+              ),
+              entries,
+            ),
+          ),
         ),
-      )
-      ..add(_buildRows(_visible));
+      );
+      widgets.add(
+        SliverToBoxAdapter(
+          child: CatalogShelfGrid(
+            entries: shown,
+            cardBuilder: (context, entry) =>
+                _buildCatalogCard(entry as _ExtEntry),
+          ),
+        ),
+      );
+    }
     return widgets;
+  }
+
+  /// Medium a catalogue entry belongs to, mirroring the shelf rules.
+  CatalogMedium? _mediumOf(_ExtEntry entry) => switch (entry.itemType) {
+    1 || 7 => CatalogMedium.watch,
+    0 || 2 || 5 => CatalogMedium.read,
+    3 => CatalogMedium.music,
+    4 => CatalogMedium.game,
+    6 => CatalogMedium.short,
+    _ => null,
+  };
+
+  /// Installs every source of a block that is not installed yet, behind a
+  /// progress dialog so a bulk action cannot look like a frozen button.
+  Future<void> _installSection(List<_ExtEntry> entries) async {
+    final todo = entries
+        .where((entry) => !widget.installed.contains(entry.id))
+        .toList();
+    if (todo.isEmpty) return;
+    final l10n = context.l10n;
+    final progress = ValueNotifier<(int, int)>((0, todo.length));
+    final navigator = Navigator.of(context);
+    final dialog = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(l10n.marketplace_bulk_install),
+        content: ValueListenableBuilder<(int, int)>(
+          valueListenable: progress,
+          builder: (_, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: value.$2 == 0 ? null : value.$1 / value.$2,
+                  minHeight: 6,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.marketplace_installing_progress(value.$1, value.$2),
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    unawaited(navigator.push(dialog));
+    try {
+      // The parent owns installation (source row, notifications, busy state),
+      // so a bulk action is its single-install path in small batches.
+      var done = 0;
+      for (var index = 0; index < todo.length; index += 3) {
+        if (!mounted) break;
+        await Future.wait([
+          for (final entry in todo.skip(index).take(3))
+            widget.onInstall(entry).catchError((_) {}).whenComplete(() {
+              done++;
+              progress.value = (done, todo.length);
+            }),
+        ]);
+      }
+    } finally {
+      // Remove that exact route: a plain pop() could close whatever the user
+      // navigated to while the installs were running. The notifier is left to
+      // the collector instead of being disposed under the dialog's listener.
+      if (dialog.isActive) navigator.removeRoute(dialog);
+    }
   }
 
   Widget _buildLanguageExplorer() {
