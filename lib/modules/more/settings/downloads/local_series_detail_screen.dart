@@ -29,11 +29,9 @@ class LocalSeriesDetailScreen {
     // Keep the exact title the Smart Library card shows. Using the catalogue
     // title here made the page and the player disagree with the card for the
     // same work.
-    final title = work.title.trim().isNotEmpty
-        ? work.title
-        : (metadata?.title.trim().isNotEmpty ?? false)
-        ? metadata!.title.trim()
-        : work.title;
+    var title = work.title.trim();
+    if (title.isEmpty) title = metadata?.title.trim() ?? '';
+    if (title.isEmpty) title = work.title;
     final isSeries = work.isSeries;
     final media = TmdbMedia(
       id: metadata?.externalId ?? work.canonicalKey.hashCode,
