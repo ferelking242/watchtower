@@ -2003,6 +2003,15 @@ abstract final class CatalogBulkDownload {
       estimatedSizeSummary: plan.estimatedSizeSummary,
     );
     BulkEnqueueController.active = controller;
+    // One heads-up for the whole batch: the progress cards are silent by
+    // design, so a batch confirmed with the box already closed used to leave no
+    // trace until the first download started.
+    unawaited(
+      WatchtowerNotificationService.instance.showBatchQueued(
+        count: plan.totalVideos,
+        unit: queuedUnitLabel(l10n, source.itemType, plan.totalVideos),
+      ),
+    );
     // The card appears with the box, not only when the box is sent to the
     // background: the enqueue can run for minutes.
     unawaited(
@@ -2099,25 +2108,69 @@ abstract final class CatalogBulkDownload {
       controller.complete();
       if (!controller.backgrounded) closeDialog();
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              cancelled
-                  ? '${l10n.media_queue_cancelled('$queued')}'
-                        '${l10n.media_queue_failed('$failed', '$remaining')}'
-                        '$weightSummary'
-                  : failed == 0
-                  ? '${l10n.media_queue_added}$queuedLabel$weightSummary.'
-                  : '${l10n.media_queue_queued('$queued')}'
-                        '${l10n.media_queue_failed_short('$failed')}'
-                        '$weightSummary.',
-            ),
-          ),
+        _showBatchToast(
+          context,
+          icon: cancelled
+              ? Broken.close_circle
+              : (failed == 0 ? Broken.tick_circle : Broken.warning_2),
+          message: cancelled
+              ? '${l10n.media_queue_cancelled('$queued')}'
+                    '${l10n.media_queue_failed('$failed', '$remaining')}'
+                    '$weightSummary'
+              : failed == 0
+              ? '$queuedLabel en file$weightSummary'
+              : '${l10n.media_queue_queued('$queued')}'
+                    '${l10n.media_queue_failed_short('$failed')}'
+                    '$weightSummary',
         );
       }
     }
   }
 
+  /// Short confirmation of a queued batch.
+  ///
+  /// The long sentence it replaces pushed the message off a phone screen and
+  /// read like a log line; a floating pill with one icon says the same thing.
+  static void _showBatchToast(
+    BuildContext context, {
+    required IconData icon,
+    required String message,
+  }) {
+    final messenger = ScaffoldMessenger.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          elevation: 6,
+          duration: const Duration(seconds: 4),
+          backgroundColor: scheme.inverseSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          content: Row(
+            children: [
+              Icon(icon, size: 18, color: scheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: scheme.onInverseSurface,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
 }
 
 /// Three-dot menu used by catalogue pages. Download sizes stay grouped behind

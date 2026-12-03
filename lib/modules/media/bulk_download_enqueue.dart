@@ -8,6 +8,7 @@ import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/more/settings/downloads/providers/downloads_state_provider.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/modules/media/bulk_download_plan.dart';
+import 'package:watchtower/modules/media/bulk_download_reservations.dart';
 
 /// Récupère les vidéos d'un item (getDetail), crée l'entrée Isar
 /// (même chemin que la route « personnes ») et met chaque chapitre en file.
@@ -26,41 +27,17 @@ BulkDownloadItem plan,
   final detail = plan.detail;
   // Point lookup instead of scanning every manga of the source: a bulk run
   // can enqueue hundreds of items back to back.
-  Manga? existing;
-  try {
-    existing = isar.mangas
-        .filter()
-        .sourceIdEqualTo(source.id)
-        .and()
-        .linkEqualTo(url)
-        .findFirstSync();
-  } catch (_) {
-    // A corrupt row must not abort the whole batch.
-    existing = null;
-  }
-  final name = item.name?.trim().isNotEmpty == true
-      ? item.name!.trim()
-      : (detail.name ?? url);
-  final loaded =
-      existing ??
-      Manga(
-        source: source.name ?? '',
-        author: detail.author ?? '',
-        artist: detail.artist ?? '',
-        genre: detail.genre ?? item.genre,
-        imageUrl: detail.imageUrl ?? item.imageUrl,
-        lang: source.lang ?? '',
-        link: url,
-        name: name,
-        status: Status.unknown,
-        description: detail.description ?? '',
-        sourceId: source.id,
-        itemType: source.itemType,
-        isManga: source.itemType == ItemType.manga,
-      );
+  final existing = findBulkManga(source, url);
+  final loaded = existing ?? mangaRowFor(source, item, detail);
   final existingChapters = loaded.id == Isar.autoIncrement
       ? <Chapter>[]
       : isar.chapters.where().mangaIdEqualTo(loaded.id).findAllSync();
+  // Rows [reserveBulkRows] put in the queue to announce this entry: the real
+  // chapters replace them, so the manager never keeps an empty placeholder.
+  final reservations = [
+    for (final chapter in existingChapters)
+      if ((chapter.url ?? '').trim().isEmpty) chapter,
+  ];
   final chaptersByUrl = <String, Chapter>{
     for (final chapter in existingChapters)
       if (chapter.url?.trim().isNotEmpty == true)
@@ -74,6 +51,7 @@ BulkDownloadItem plan,
   final queue = <Chapter>[];
   isar.writeTxnSync(() {
     loaded.id = isar.mangas.putSync(loaded);
+    dropReservations(reservations);
     for (final video in detail.chapters ?? const <MChapter>[]) {
       final videoUrl = video.url?.trim();
       if (videoUrl == null || videoUrl.isEmpty) continue;

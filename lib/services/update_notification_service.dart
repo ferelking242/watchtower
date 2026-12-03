@@ -213,6 +213,7 @@ const String _kActionQueueCancel = 'action_queue_cancel';
 const int _kQueueNotificationId = 880041;
 const int _kCatalogueNotificationId = 880042;
 const int _kBulkAnalysisNotificationId = 880043;
+const int _kBatchQueuedNotificationId = 880044;
 const String _kQueueNotificationCategory = 'download_queue';
 
 enum MediaDownloadNotificationAction { pause, resume, cancel, retry }
@@ -2501,6 +2502,49 @@ class WatchtowerNotificationService {
     } catch (e) {
       AppLogger.log(
         'showBulkAnalysisProgress failed: $e',
+        logLevel: LogLevel.warning,
+        tag: LogTag.network,
+      );
+    }
+  }
+
+  /// Heads-up when a batch is queued.
+  ///
+  /// The queue cards are silent by design (they update on every tick), so
+  /// without this one a batch confirmed with the box already closed left no
+  /// trace at all until the first download started.
+  Future<void> showBatchQueued({
+    required int count,
+    required String unit,
+  }) async {
+    if (!_supported) return;
+    if (!_initialized) await init();
+    try {
+      final androidDetails = AndroidNotificationDetails(
+        _kDownloadChannelId,
+        _kDownloadChannelName,
+        channelDescription: 'Progression de chaque téléchargement Watchtower',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
+        autoCancel: true,
+        playSound: false,
+        enableVibration: false,
+      );
+      const iosDetails = DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: false,
+        presentSound: false,
+      );
+      await _plugin.show(
+        _kBatchQueuedNotificationId,
+        'Rafale',
+        '$count $unit en file',
+        NotificationDetails(android: androidDetails, iOS: iosDetails),
+        payload: jsonEncode(const <String, dynamic>{'type': 'batch_queued'}),
+      );
+    } catch (e) {
+      AppLogger.log(
+        'showBatchQueued failed: $e',
         logLevel: LogLevel.warning,
         tag: LogTag.network,
       );

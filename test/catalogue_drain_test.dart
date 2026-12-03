@@ -372,8 +372,10 @@ void main() {
       expect(find.textContaining('9 min 50'), findsOneWidget);
       expect(find.textContaining('62 min 33'), findsOneWidget);
 
-      // Header: named, searchable, filterable — and no close cross.
-      expect(find.text('Rafale'), findsOneWidget);
+      // Header: the Watch Tower wordmark, searchable, filterable — and no
+      // close cross.
+      expect(find.text('WATCH'), findsOneWidget);
+      expect(find.text('TOWER'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsNothing);
       expect(find.byIcon(Broken.search_normal_1), findsOneWidget);
       expect(find.byIcon(Broken.filter), findsOneWidget);

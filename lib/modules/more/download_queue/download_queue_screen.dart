@@ -13,6 +13,8 @@ import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/download.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
+import 'package:watchtower/modules/media/bulk_download_reservations.dart'
+    show kBulkReservationStatus;
 import 'package:watchtower/modules/more/download_queue/download_queue_rows.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_grouping.dart';
 import 'package:watchtower/modules/music/modules/library/user_downloads/music_downloads_panel.dart';
@@ -4144,6 +4146,8 @@ class _DownloadCard extends ConsumerWidget {
     // Queued behind a concurrency limit or Wi-Fi gate: nothing is happening yet,
     // so the card shows a grey "waiting" state instead of an active transfer.
     final isRateLimited = !isComplete && download.status == 'rate_limited';
+    // A batch row reserved before its entry was analysed is neither queued nor
+    // transferring yet: it waits exactly like an entry behind a slot.
     final isWaiting =
         !isComplete &&
         !hasFailed &&
@@ -4153,6 +4157,7 @@ class _DownloadCard extends ConsumerWidget {
         (download.status == 'queued' ||
             download.status == 'waiting_wifi' ||
             download.status == 'waiting_network' ||
+            download.status == kBulkReservationStatus ||
             isRateLimited);
 
     final String statusText;

@@ -8,6 +8,7 @@ import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart'
     show processDownloadsProvider;
+import 'package:watchtower/modules/media/bulk_download_reservations.dart';
 import 'package:watchtower/modules/media/bulk_download_plan.dart';
 import 'package:watchtower/services/extension_worker_count.dart';
 import 'package:watchtower/services/get_detail.dart';
@@ -72,10 +73,27 @@ class BulkDownloadTail {
   int _queued = 0;
   int _failed = 0;
 
+  /// Entries already announced in the download manager.
+  final Set<String> _reserved = {};
+
   bool get running => !_drainDone || _pending.isNotEmpty;
 
-  void add(Iterable<MManga> entries) {
-    _pending.addAll(entries.where(isBulkDownloadTarget));
+  void add(Iterable<MManga> entries) => _absorb(entries);
+
+  /// Queues [entries] for analysis and puts their rows in the download manager
+  /// right away, so the batch is visible as a whole instead of growing one
+  /// entry at a time as `getDetail` answers.
+  void _absorb(Iterable<MManga> entries) {
+    final fresh = <MManga>[];
+    for (final entry in entries) {
+      if (!isBulkDownloadTarget(entry)) continue;
+      final link = entry.link?.trim();
+      if (link == null || link.isEmpty) continue;
+      _pending.add(entry);
+      if (_reserved.add(link)) fresh.add(entry);
+    }
+    if (fresh.isEmpty) return;
+    unawaited(reserveBulkRows(_source, fresh));
     _wakeUp();
   }
 
@@ -96,8 +114,9 @@ class BulkDownloadTail {
     while (true) {
       // Pages the drain appended after the hand-off live on the request.
       if (_request.pending.isNotEmpty) {
-        _pending.addAll(_request.pending.where(isBulkDownloadTarget));
+        final fresh = _request.pending.toList();
         _request.pending.clear();
+        _absorb(fresh);
       }
       if (_pending.isNotEmpty) return _pending.removeFirst();
       if (_drainDone) return null;
@@ -120,6 +139,7 @@ class BulkDownloadTail {
       if (item == null) return;
       final plan = await _resolve(item);
       if (plan == null) {
+        dropBulkReservation(_source, item);
         _analysed++;
         _failed++;
         unawaited(_publish());

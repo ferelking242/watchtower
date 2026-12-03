@@ -1019,15 +1019,9 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          context.l10n.media_bulk_sheet_title,
-          style: TextStyle(
-            color: cs.onSurface,
-            fontSize: 19,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.2,
-          ),
-        ),
+        _wordmark(cs.onSurface, 'Watch'),
+        _wordmark(cs.primary, 'Tower'),
+        const SizedBox(height: 3),
         Text(
           _filter.hasFilters
               ? '${_visibleRows.length} sur $count'
@@ -1050,6 +1044,17 @@ class _CatalogBulkDownloadSheetState extends State<_CatalogBulkDownloadSheet> {
       ],
     );
   }
+
+  Widget _wordmark(Color color, String text) => Text(
+    text.toUpperCase(),
+    style: TextStyle(
+      color: color,
+      fontSize: 13,
+      height: 1,
+      fontWeight: FontWeight.w900,
+      letterSpacing: 2.6,
+    ),
+  );
 
   void _closeSearch() {
     _searchCtl.clear();

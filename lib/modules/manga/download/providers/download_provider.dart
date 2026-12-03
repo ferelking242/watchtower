@@ -22,6 +22,8 @@ import 'package:watchtower/modules/watch/detail/download/quality_selection.dart'
 export 'package:watchtower/modules/watch/detail/download/quality_selection.dart'
     show QualityFallback;
 import 'package:watchtower/modules/manga/download/providers/convert_to_cbz.dart';
+import 'package:watchtower/modules/media/bulk_download_reservations.dart'
+    show sweepBulkReservations;
 import 'package:watchtower/services/anti_bot/anti_bot_detection.dart' show isCloudflareError;
 import 'package:watchtower/services/anti_bot/challenge_inbox.dart';
 import 'package:watchtower/services/download_manager/download_settings_service.dart';
@@ -3879,6 +3881,9 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
               tag: LogTag.download,
             );
           }
+          // Batch rows reserved before a process stop announce a run nobody is
+          // working on any more; they hold no data and are dropped here.
+          sweepBulkReservations();
         }
         isFirstTick = false;
 
