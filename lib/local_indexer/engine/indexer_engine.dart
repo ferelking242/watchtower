@@ -265,7 +265,12 @@ class IndexerEngine {
         // collection this mode reads, otherwise a music scan would treat every
         // video as deleted.
         final collection = mode.mediaStoreCollection;
-        if (mediaStore != null && collection != null) {
+        // An empty platform answer is ambiguous: it can mean "no media" or
+        // "permission denied". A quick sync has no FS walk to compensate, so
+        // reconciling against an empty set would delete the whole index.
+        if (mediaStore != null &&
+            collection != null &&
+            (mediaStore.files.isNotEmpty || !quick)) {
           stalePlatformRows = await _cache.reconcilePlatformPaths(
             mediaStore.files.map((f) => f.path).toSet(),
             collections: {collection},
