@@ -14,6 +14,7 @@ class WatchInlinePlayer {
   bool loadFailed = false;
   int? loadedChapterId;
   String title = '';
+  String? coverUrl;
   List<Video> loadedVideos = [];
   String? selectedQuality;
   Duration? startPosition;
@@ -59,6 +60,24 @@ class WatchInlinePlayer {
     controlsVisible.dispose();
     isPortraitFormat.dispose();
   }
+
+  // ─── Short-drama Reel page surface (HTML5 fallback) ───────────────────────
+  Widget buildReelVideo({required BuildContext context}) =>
+      buildBannerOverlay(context: context);
+
+  Stream<Duration> get positionStream => Stream<Duration>.empty();
+  Stream<Duration> get durationStream => Stream<Duration>.empty();
+  Stream<bool> get playingStream => Stream<bool>.empty();
+  Stream<bool> get completedStream => Stream<bool>.empty();
+  Duration get position => Duration.zero;
+  Duration get duration => Duration.zero;
+  bool get isPlaying => false;
+
+  Future<void> play() async {}
+  Future<void> pause() async {}
+  Future<void> togglePlayPause() async {}
+  Future<void> seek(Duration position) async {}
+  Future<void> setSpeed(double speed) async {}
 
   /// No-op on web — reel mode is not supported in the HTML5 stub.
   void launchReelPage({

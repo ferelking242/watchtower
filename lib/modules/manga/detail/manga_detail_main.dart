@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/services/missing_extension_prompt.dart';
@@ -113,6 +114,7 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
   Source? _sourceForTypeCache;
   bool _sourceForTypeResolved = false;
   bool _typeCorrectionScheduled = false;
+  bool _shortRedirectScheduled = false;
 
   Source? _resolveSourceForType(Manga manga) {
     if (_sourceForTypeResolved) return _sourceForTypeCache;
@@ -211,6 +213,22 @@ class _MangaReaderDetailState extends ConsumerState<MangaReaderDetail> {
                     });
                   });
                 }
+              }
+
+              if (effectiveType == ItemType.short) {
+                if (!_shortRedirectScheduled) {
+                  _shortRedirectScheduled = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted) return;
+                    context.pushReplacement('/short/reel', extra: manga.id!);
+                  });
+                }
+                return const Scaffold(
+                  backgroundColor: Colors.black,
+                  body: Center(
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  ),
+                );
               }
 
               return RefreshIndicator(

@@ -1827,6 +1827,30 @@ class WatchInlinePlayer {
     _heightSub = _player.stream.height.listen((_) => check());
   }
 
+  // ─── Short-drama Reel page surface ────────────────────────────────────────
+  // The short-drama page owns the TikTok-style chrome; it only needs the
+  // decoded surface and the playback primitives from this player.
+
+  Widget buildReelVideo({required BuildContext context}) => Video(
+    controller: _controller,
+    fit: BoxFit.cover,
+    controls: NoVideoControls,
+  );
+
+  Stream<Duration> get positionStream => _player.stream.position;
+  Stream<Duration> get durationStream => _player.stream.duration;
+  Stream<bool> get playingStream => _player.stream.playing;
+  Stream<bool> get completedStream => _player.stream.completed;
+  Duration get position => _player.state.position;
+  Duration get duration => _player.state.duration;
+  bool get isPlaying => _player.state.playing;
+
+  Future<void> play() => _player.play();
+  Future<void> pause() => _player.pause();
+  Future<void> togglePlayPause() => _player.playOrPause();
+  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> setSpeed(double speed) => _player.setRate(speed);
+
   /// Pushes the dedicated TikTok/reel-style fullscreen page for vertical
   /// short-form content (e.g. MovieBox "TV courte" style videos). Reuses
   /// the same [Player]/[VideoController] so playback continues seamlessly.

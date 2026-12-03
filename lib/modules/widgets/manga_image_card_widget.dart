@@ -10,6 +10,7 @@ import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/manga/detail/manga_detail_main.dart';
+import 'package:watchtower/modules/short/short_reel_page.dart';
 import 'package:watchtower/modules/library/providers/isar_providers.dart';
 import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/router/router.dart';
@@ -534,6 +535,28 @@ Future<void> pushToMangaReaderDetail({
       isar.mangas.putSync(mang..sourceId = sourceId);
     });
   }
+
+  // Short dramas play in the TikTok-style reel page, never on the manga/watch
+  // detail page. This is the single tap entry point for the home, library,
+  // search and history surfaces.
+  final isShort =
+      mang.itemType == ItemType.short ||
+      itemType == ItemType.short ||
+      mangaM?.itemType == ItemType.short;
+  if (!addToFavourite && isShort) {
+    if (useMaterialRoute) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ShortReelPage(mangaId: mangaId),
+        ),
+      );
+    } else {
+      await context.push('/short/reel', extra: mangaId);
+    }
+    return;
+  }
+
   final settings = (isar.settings.getSync(kSettingsId) ?? Settings());
   final sortList = settings.sortChapterList ?? [];
   final checkIfExist = sortList

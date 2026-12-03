@@ -75,6 +75,7 @@ import 'package:watchtower/modules/music/pages/search/music_search_screen.dart';
 import 'package:watchtower/modules/game/game_discovery_screen.dart';
 import 'package:watchtower/modules/short/short_home_screen.dart';
 import 'package:watchtower/modules/short/short_library_screen.dart';
+import 'package:watchtower/modules/short/short_reel_page.dart';
 import 'package:watchtower/modules/plugin/nfile/ui/screens/home_screen.dart'
     as nfile_home;
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
@@ -446,6 +447,19 @@ class RouterNotifier extends ChangeNotifier {
       },
     ),
     _genericRoute<int>(
+      name: "shortReel",
+      path: "/short/reel",
+      builder: (mangaId) => ShortReelPage(mangaId: mangaId),
+    ),
+    _genericRoute<(Source, String)>(
+      name: "shortSearch",
+      path: "/short/search",
+      builder: (data) => ShortHomeScreen(
+        source: data.$1,
+        initialSearchQuery: data.$2,
+      ),
+    ),
+    _genericRoute<int>(
       name: "mangaReaderView",
       builder: (id) => MangaReaderView(chapterId: id),
     ),
@@ -755,6 +769,8 @@ class RouterNotifier extends ChangeNotifier {
       'GameLibrary',
       'ShortLibrary',
       'shortHome',
+      'shortReel',
+      'shortSearch',
     };
     // Crash-safe builder: state.extra can be null if a route is opened via
     // context.go('/routeName') without passing extra. The unchecked cast
