@@ -19,14 +19,23 @@ class StartupBreadcrumb {
 
   static File? _file;
   static String? _lastMarked;
+  static DateTime? _unavailableUntil;
 
   static Future<File?> _resolve() async {
     final cached = _file;
     if (cached != null) return cached;
+    final until = _unavailableUntil;
+    if (until != null && DateTime.now().isBefore(until)) return null;
     try {
-      final directory = await getApplicationSupportDirectory();
+      // The breadcrumb exists to diagnose the launch, so it must never be the
+      // reason the launch hangs: bound the platform-channel call and stop
+      // retrying for a while when it does not answer.
+      final directory = await getApplicationSupportDirectory().timeout(
+        const Duration(seconds: 3),
+      );
       return _file = File(p.join(directory.path, _fileName));
     } catch (_) {
+      _unavailableUntil = DateTime.now().add(const Duration(seconds: 30));
       return null;
     }
   }

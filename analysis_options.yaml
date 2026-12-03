@@ -15,6 +15,7 @@ analyzer:
     # Sous-module: Reel a sa propre analyse (et ses propres lints).
     - reel/**
     - packages/excel/**
+    - packages/flutter_tts/**
     - android/**
     - ios/**
     - web/**

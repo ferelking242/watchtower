@@ -254,6 +254,12 @@ dependency_overrides:
       url: https://github.com/ferelking242/desktop_webview_window.git
   excel:
     path: packages/excel
+  # Upstream creates the Android TextToSpeech engine in onAttachedToEngine,
+  # on the platform thread, before the first frame. A slow TTS engine then
+  # blocks every platform-channel reply and the app stays on the launch
+  # splash. The vendored copy builds it on first use instead.
+  flutter_tts:
+    path: packages/flutter_tts
   # better_player_plus currently requests wakelock_plus 1.7, whose Win32 6
   # constraint conflicts with Watchtower/file_picker Win32 5 support.
   wakelock_plus: 1.4.0

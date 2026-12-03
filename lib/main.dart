@@ -258,9 +258,15 @@ void main(List<String> args) async {
       }
       // Detect real device RAM and apply adaptive image-cache limits.
       // Must run before any other init so the cache is sized correctly from
-      // the very first image load. Safe to await — it is a single fast
-      // platform-channel call (< 5 ms).
-      await DeviceCapabilities.initialize();
+      // the very first image load. It is a single fast platform-channel call,
+      // but it is still the first reply the platform thread owes us: if a
+      // plugin's attach hook blocks that thread (the TTS engine used to do
+      // exactly that), the await never returns and the splash never goes away.
+      await _startupStage(
+        'device capabilities',
+        DeviceCapabilities.initialize,
+        timeout: const Duration(seconds: 5),
+      );
       if (!kIsWeb && Platform.isLinux && runWebViewTitleBarWidget(args)) return;
 
       // Widget-layer errors (build / layout / paint)
@@ -316,7 +322,17 @@ void main(List<String> args) async {
         return true; // handled — prevent app termination
       };
 
-      MediaKit.ensureInitialized();
+      try {
+        MediaKit.ensureInitialized();
+      } catch (e, st) {
+        // A missing/broken native media library must not stop the launch;
+        // playback screens can surface their own error later.
+        debugPrint('[main] MediaKit.ensureInitialized() failed: $e\n$st');
+        AppLogger.log(
+          'MediaKit.ensureInitialized failed: $e\n$st',
+          logLevel: LogLevel.error,
+        );
+      }
       if (!kIsWeb) {
         // Wrap each native-library init in its own try-catch.
         // Without this, an UnsatisfiedLinkError (e.g. missing .so in the APK,
@@ -420,27 +436,29 @@ void main(List<String> args) async {
           await AutoBackupService.restoreOnFreshInstall();
         }, timeout: const Duration(seconds: 60));
         var dbReady = false;
-        try {
-          isar = await storage.initDB(
-            null,
-            inspector: false,
-            restoreBackup: () =>
-                AutoBackupService.restoreFromBackup(force: true),
-          );
-          dbReady = true;
-        } catch (e, st) {
-          // initDB retries the same database and then restores the automatic
-          // snapshot. If it still cannot open, staying on the splash helps
-          // nobody: log it, start the app, and let the user reach Settings →
-          // Data & storage. The database files are left untouched.
-          debugPrint('[startup] initDB failed: $e');
-          AppLogger.log(
-            'initDB failed — starting without a database: $e',
-            logLevel: LogLevel.error,
-            error: e,
-            stackTrace: st,
-          );
-        }
+        await _startupStage('database open', () async {
+          try {
+            isar = await storage.initDB(
+              null,
+              inspector: false,
+              restoreBackup: () =>
+                  AutoBackupService.restoreFromBackup(force: true),
+            );
+            dbReady = true;
+          } catch (e, st) {
+            // initDB retries the same database and then restores the automatic
+            // snapshot. If it still cannot open, staying on the splash helps
+            // nobody: log it, start the app, and let the user reach Settings →
+            // Data & storage. The database files are left untouched.
+            debugPrint('[startup] initDB failed: $e');
+            AppLogger.log(
+              'initDB failed — starting without a database: $e',
+              logLevel: LogLevel.error,
+              error: e,
+              stackTrace: st,
+            );
+          }
+        }, timeout: const Duration(seconds: 60));
         // Auto-réparation du record `Settings` : un record corrompu (ex. cache
         // de pages embarqué dont les préfixes de taille dépassent les octets
         // présents → `RangeError (length)` à la désérialisation) rendait
@@ -472,8 +490,12 @@ void main(List<String> args) async {
       final hivePath = (!kIsWeb && (Platform.isIOS || Platform.isMacOS))
           ? "databases"
           : p.join("Watchtower", "databases");
-      await Hive.initFlutter(
-        kIsWeb ? null : ((!kIsWeb && Platform.isAndroid) ? "" : hivePath),
+      await _startupStage(
+        'hive init',
+        () => Hive.initFlutter(
+          kIsWeb ? null : ((!kIsWeb && Platform.isAndroid) ? "" : hivePath),
+        ),
+        timeout: const Duration(seconds: 10),
       );
       Hive.registerAdapter(TrackSearchAdapter());
       for (final box in const [
@@ -490,7 +512,11 @@ void main(List<String> args) async {
       }
       // Fresh install: put the snapshotted preference boxes back before any
       // provider reads them. No-op on a normal launch.
-      await AutoBackupService.restoreHiveBoxes();
+      await _startupStage(
+        'hive restore',
+        AutoBackupService.restoreHiveBoxes,
+        timeout: const Duration(seconds: 15),
+      );
 
       // --- Music module init ---
       // Both carry their own fallback (see EncryptedKvStoreService.initialize),
@@ -510,22 +536,36 @@ void main(List<String> args) async {
       }
 
       // --- NFile service initialisation ---
-      try {
+      await _startupStage('nfile services', () async {
         await nfile_prefs.PreferencesService.init();
         await nfile_pin.PinService.init();
         await nfile_network.NetworkConnectionsService.init();
         await nfile_recycle.RecycleBinService.init();
-      } catch (e) {
-        debugPrint('[NFile] Service init error: $e');
-      }
+      }, timeout: const Duration(seconds: 10));
 
-      await _startupStage('account profile', AccountStore.instance.load);
-      await AccountStore.instance.registerDailyVisit();
+      await _startupStage(
+        'account profile',
+        AccountStore.instance.load,
+        timeout: const Duration(seconds: 8),
+      );
+      await _startupStage(
+        'account daily visit',
+        AccountStore.instance.registerDailyVisit,
+        timeout: const Duration(seconds: 5),
+      );
 
-      needsOnboarding = !await onboardingIsComplete();
+      var onboardingDone = false;
+      await _startupStage('onboarding state', () async {
+        onboardingDone = await onboardingIsComplete();
+      }, timeout: const Duration(seconds: 5));
+      needsOnboarding = !onboardingDone;
       // Read the screen the previous run ended on before the router exists, so
       // the shell can open on the tab the user left instead of the first one.
-      await SessionRestore.instance.load();
+      await _startupStage(
+        'session restore',
+        SessionRestore.instance.load,
+        timeout: const Duration(seconds: 5),
+      );
       runApp(
         MultiProvider(
           providers: [
