@@ -30,6 +30,22 @@ class Download {
   String? filePath;
   String? status;
 
+  /// Series snapshot taken when the download is queued.
+  ///
+  /// The library lets the user delete a series (which removes its `Manga` and
+  /// `Chapter` rows) while its downloads stay on disk. Without these copies the
+  /// queue could no longer name the series, resolve its extension (and therefore
+  /// the Referer its CDN needs for the cover), or group the chapters together —
+  /// everything fell back to "Autre" with a placeholder cover. They also let the
+  /// scheduler rebuild a transient `Manga` so an unfinished chapter can still
+  /// resume after its row is gone.
+  int? seriesId;
+  String? seriesName;
+  String? sourceName;
+  int? sourceId;
+  String? sourceLang;
+  int? itemType;
+
   final chapter = IsarLink<Chapter>();
 
   Download({
@@ -46,6 +62,12 @@ class Download {
     this.posterUrl,
     this.filePath,
     this.status,
+    this.seriesId,
+    this.seriesName,
+    this.sourceName,
+    this.sourceId,
+    this.sourceLang,
+    this.itemType,
   });
   Download.fromJson(Map<String, dynamic> json) {
     failed = json['failed'];
@@ -61,6 +83,12 @@ class Download {
     posterUrl = json['posterUrl'];
     filePath = json['filePath'];
     status = json['status'];
+    seriesId = json['seriesId'];
+    seriesName = json['seriesName'];
+    sourceName = json['sourceName'];
+    sourceId = json['sourceId'];
+    sourceLang = json['sourceLang'];
+    itemType = json['itemType'];
   }
 
   Map<String, dynamic> toJson() => {
@@ -77,5 +105,11 @@ class Download {
     'posterUrl': posterUrl,
     'filePath': filePath,
     'status': status,
+    'seriesId': seriesId,
+    'seriesName': seriesName,
+    'sourceName': sourceName,
+    'sourceId': sourceId,
+    'sourceLang': sourceLang,
+    'itemType': itemType,
   };
 }

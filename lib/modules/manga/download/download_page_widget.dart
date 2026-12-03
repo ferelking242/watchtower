@@ -13,6 +13,7 @@ import 'package:watchtower/modules/more/settings/downloads/providers/downloads_s
 import 'package:watchtower/modules/plugin/nfile/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/services/download_manager/active_download_registry.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
+import 'package:watchtower/utils/chapter_label.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
 import 'package:watchtower/utils/global_style.dart';
 import 'package:watchtower/utils/log/logger.dart';
@@ -125,17 +126,18 @@ class ChapterPageDownload extends ConsumerWidget {
 
     List<XFile> files = [];
 
-    final cbzFile = File(p.join(mangaDir!.path, "${chapter.name}.cbz"));
+    final chapterLabel = chapterDisplayName(chapter) ?? chapter.name;
+    final cbzFile = File(p.join(mangaDir!.path, "$chapterLabel.cbz"));
     // The downloader names the MP4 after the chapter title *and* the quality
     // tag it actually fetched; rebuild it the same way or the share sheet
     // silently falls through to listing the whole directory.
     final mp4File = File(
       p.join(
         mangaDir.path,
-        '${animeMp4BaseName(chapterName: chapter.name, chapterId: chapter.id, quality: _storedQuality(chapter.id))}.mp4',
+        '${animeMp4BaseName(chapterName: chapterLabel, chapterId: chapter.id, quality: _storedQuality(chapter.id))}.mp4',
       ),
     );
-    final htmlFile = File(p.join(mangaDir.path, "${chapter.name}.html"));
+    final htmlFile = File(p.join(mangaDir.path, "$chapterLabel.html"));
     if (cbzFile.existsSync()) {
       files = [XFile(cbzFile.path)];
     } else if (mp4File.existsSync()) {
@@ -150,7 +152,7 @@ class ChapterPageDownload extends ConsumerWidget {
       SharePlus.instance.share(
         ShareParams(
           files: files,
-          text: chapter.name,
+          text: chapterDisplayName(chapter) ?? chapter.name,
           sharePositionOrigin: box!.localToGlobal(Offset.zero) & box.size,
         ),
       );
@@ -167,7 +169,9 @@ class ChapterPageDownload extends ConsumerWidget {
 
     try {
       try {
-        final cbzFile = File(p.join(mangaDir!.path, "${chapter.name}.cbz"));
+        final cbzFile = File(
+          p.join(mangaDir!.path, "${chapterDisplayName(chapter) ?? chapter.name}.cbz"),
+        );
         if (cbzFile.existsSync()) {
           cbzFile.deleteSync();
         }
@@ -176,7 +180,7 @@ class ChapterPageDownload extends ConsumerWidget {
         final mp4File = File(
           p.join(
             mangaDir!.path,
-            '${animeMp4BaseName(chapterName: chapter.name, chapterId: chapter.id, quality: _storedQuality(chapter.id))}.mp4',
+            '${animeMp4BaseName(chapterName: chapterDisplayName(chapter) ?? chapter.name, chapterId: chapter.id, quality: _storedQuality(chapter.id))}.mp4',
           ),
         );
         if (mp4File.existsSync()) {
@@ -184,7 +188,9 @@ class ChapterPageDownload extends ConsumerWidget {
         }
       } catch (_) {}
       try {
-        final htmlFile = File(p.join(mangaDir!.path, "${chapter.name}.html"));
+        final htmlFile = File(
+          p.join(mangaDir!.path, "${chapterDisplayName(chapter) ?? chapter.name}.html"),
+        );
         if (htmlFile.existsSync()) {
           htmlFile.deleteSync();
         }

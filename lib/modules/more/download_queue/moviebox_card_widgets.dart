@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
@@ -270,9 +269,6 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
   // while a transfer is active.
   late final AnimationController _sweep;
 
-  // Drives the up/down wave drawn on the filled region.
-  late final AnimationController _wave;
-
   // Progress is eased towards the latest value instead of snapping, so noisy
   // byte/page counters do not make the bar jitter on every rebuild.
   late final AnimationController _valueAnim;
@@ -306,10 +302,6 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
       vsync: this,
       duration: const Duration(milliseconds: 1400),
     );
-    _wave = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
     final start = _target ?? 0;
     _from = start;
     _to = start;
@@ -318,10 +310,7 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
       duration: _valueDuration,
       value: 1,
     );
-    if (_sweepEnabled) {
-      _sweep.repeat();
-      _wave.repeat();
-    }
+    if (_sweepEnabled) _sweep.repeat();
   }
 
   /// Whether the fill runs its wave + pulse animation.
@@ -356,23 +345,15 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
     }
     if (_sweepEnabled) {
       if (!_sweep.isAnimating) _sweep.repeat();
-      if (!_wave.isAnimating) _wave.repeat();
-    } else {
-      if (_sweep.isAnimating) {
-        _sweep.stop();
-        _sweep.value = 0;
-      }
-      if (_wave.isAnimating) {
-        _wave.stop();
-        _wave.value = 0;
-      }
+    } else if (_sweep.isAnimating) {
+      _sweep.stop();
+      _sweep.value = 0;
     }
   }
 
   @override
   void dispose() {
     _sweep.dispose();
-    _wave.dispose();
     _valueAnim.dispose();
     super.dispose();
   }
@@ -430,18 +411,11 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        // The fill ripples (a shallow sine on its top edge)
-                        // while the transfer is active, and is a plain bar
-                        // otherwise.
-                        AnimatedBuilder(
-                          animation: _wave,
-                          builder: (context, _) => CustomPaint(
-                            painter: _FillWavePainter(
-                              gradient: gradient,
-                              phase: _wave.value,
-                              animate: _sweepEnabled,
-                            ),
-                          ),
+                        // Flat fill: the old sine ripple on the top edge
+                        // undulated forever and read as the bar going up and
+                        // down in a loop.
+                        DecoratedBox(
+                          decoration: BoxDecoration(gradient: gradient),
                         ),
                         if (_sweepEnabled) _buildPulse(),
                       ],
@@ -501,51 +475,6 @@ class _MbGradientProgressBarState extends State<MbGradientProgressBar>
       },
     );
   }
-}
-
-/// Paints the progress fill, optionally with a shallow travelling sine on its
-/// top edge so the filled region visibly ripples while the transfer is active.
-class _FillWavePainter extends CustomPainter {
-  _FillWavePainter({
-    required this.gradient,
-    required this.phase,
-    required this.animate,
-  });
-
-  final LinearGradient gradient;
-  final double phase;
-  final bool animate;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..shader = gradient.createShader(
-      Offset.zero & size,
-    );
-    if (!animate || size.height < 3) {
-      canvas.drawRect(Offset.zero & size, paint);
-      return;
-    }
-    // Two full waves across the fill, bobbing within the bar height.
-    final amplitude = size.height * 0.28;
-    final mid = size.height / 2;
-    final path = Path()..moveTo(0, mid);
-    const step = 2.0;
-    for (double x = 0; x <= size.width; x += step) {
-      final t = (x / size.width) * 2 * 2 * math.pi + phase * 2 * math.pi;
-      path.lineTo(x, mid + math.sin(t) * amplitude);
-    }
-    path
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_FillWavePainter old) =>
-      old.phase != phase ||
-      old.animate != animate ||
-      old.gradient != gradient;
 }
 
 /// Compact circular pause/resume, retry, or open action for grouped rows.

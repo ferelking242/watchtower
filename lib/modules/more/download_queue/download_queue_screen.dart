@@ -36,6 +36,7 @@ import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/utils/log/log.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/cover_url.dart';
+import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
@@ -191,10 +192,11 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
   /// callback, so opening the queue on a large library froze the first frame for
   /// as long as the scan took. Yielding between rows lets frames render.
   Future<void> _cleanupOrphanedDownloads() async {
-    // On ne supprime QUE les entrées dont le chapitre n'existe plus.
-    // Avant, celles dont seul le lien manga manquait étaient supprimées :
-    // le gestionnaire se vidait donc tout seul au moindre lien effacé.
-    final orphanIds = <int>[];
+    // A download outlives the library on purpose: deleting a series removes its
+    // Manga and Chapter rows while the files stay on disk. Rows whose chapter
+    // is gone are therefore kept (they still hold the title, cover and
+    // progress) and only get their snapshot backfilled; deleting them silently
+    // emptied the manager every time the user cleaned up their library.
     final repaired = <Chapter>[];
     final repairedDownloads = <Download>[];
     List<Download> all;
@@ -213,7 +215,15 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
         chapter = null;
       }
       if (chapter == null) {
-        if (download.id != null) orphanIds.add(download.id!);
+        // Keep the row readable without its chapter: a blank title is what
+        // made the card show a bare progress counter with no name.
+        if ((download.title ?? '').trim().isEmpty) {
+          final fallback = (download.seriesName ?? '').trim();
+          if (fallback.isNotEmpty) {
+            download.title = fallback;
+            repairedDownloads.add(download);
+          }
+        }
         continue;
       }
       // Répare la relation chapitre → manga quand elle a été perdue
@@ -238,19 +248,31 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
         chapter.name = displayName;
         if (!repaired.contains(chapter)) repaired.add(chapter);
       }
-      final manga = chapter.manga.value;
       var downloadChanged = false;
       if ((download.title ?? '').trim().isEmpty && displayName != null) {
         download.title = displayName;
         downloadChanged = true;
       }
-      final cover = manga?.imageUrl?.trim();
-      if ((download.posterUrl ?? '').trim().isEmpty &&
-          cover != null &&
-          cover.isNotEmpty) {
-        download.posterUrl = cover;
-        downloadChanged = true;
-      }
+      final before = [
+        download.seriesId,
+        download.seriesName,
+        download.sourceName,
+        download.sourceId,
+        download.sourceLang,
+        download.itemType,
+        download.posterUrl,
+      ];
+      applySeriesSnapshot(download, chapter);
+      final after = [
+        download.seriesId,
+        download.seriesName,
+        download.sourceName,
+        download.sourceId,
+        download.sourceLang,
+        download.itemType,
+        download.posterUrl,
+      ];
+      if (!listEquals(before, after)) downloadChanged = true;
       // Do not rewrite a row a live worker may be updating: the display
       // fallback already covers active rows.
       final isLive =
@@ -266,18 +288,12 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
     }
     if (repairedDownloads.isNotEmpty) {
       try {
-        await isar.writeTxn(() async => isar.downloads.putAll(repairedDownloads));
+        await isar.writeTxn(
+          () async => isar.downloads.putAll(repairedDownloads),
+        );
       } catch (_) {}
     }
-    if (orphanIds.isEmpty) return;
-    try {
-      await isar.writeTxn(() async => isar.downloads.deleteAll(orphanIds));
-    } catch (_) {}
   }
-
-  /// Returns to the page the queue was opened from. `go('/WatchtowerHome')`
-  /// used to be hardcoded here, which threw the user back to the Hub even when
-  /// they had opened the queue from Downloads settings or another page.
   void _goBack(BuildContext context) {
     if (context.canPop()) {
       context.pop();
@@ -2610,6 +2626,13 @@ class _GroupedDownloadTabListState
   /// Rows kept visible in every section, chosen from a header's filter button.
   QueueRowFilter _filter = QueueRowFilter.all;
 
+  /// Highest percentage each series header has shown.
+  ///
+  /// The page denominator grows while a chapter is being scanned, which makes
+  /// the computed fraction dip; keeping the maximum stops the header from
+  /// bouncing up and down on every tick.
+  final _seriesProgressFloor = <String, double>{};
+
   /// Entries this section renders after [_filter] is applied.
   List<Download> get _visibleEntries =>
       _filter.apply(widget.entries, pausedIds: _queueState.pausedIds);
@@ -2686,13 +2709,7 @@ class _GroupedDownloadTabListState
 
   /// Series key of [download]'s parent, matching [groupDownloadsBySeries] so the
   /// reveal can expand the collapsed series that holds the focused chapter.
-  String? _seriesKeyOf(Download download) {
-    final chapter = download.chapter.value;
-    final manga = chapter?.manga.value;
-    final mangaId = manga?.id ?? chapter?.mangaId;
-    final itemId = download.id ?? chapter?.id;
-    return mangaId != null ? 'manga:$mangaId' : 'chapter:$itemId';
-  }
+  String? _seriesKeyOf(Download download) => downloadSeriesKey(download);
 
   /// Scrolls the focused row into view.
   ///
@@ -2939,15 +2956,15 @@ class _GroupedDownloadTabListState
     final items = row.items;
     final scheme = Theme.of(context).colorScheme;
     final isCollapsed = _collapsed.contains(src);
-    final itemType = items.first.chapter.value?.manga.value?.itemType;
-    final sourceManga = items.first.chapter.value?.manga.value;
-    final sourceIconUrl = sourceManga == null
-        ? null
-        : getSource(
-            sourceManga.lang ?? '',
-            src,
-            sourceManga.sourceId,
-          )?.iconUrl?.trim();
+    final firstItem = items.first;
+    final itemType = downloadItemType(firstItem);
+    // The icon comes from the installed extension, not from the library row:
+    // the series may have been deleted while its downloads remain.
+    final sourceIconUrl = getSource(
+      downloadSourceLang(firstItem),
+      src,
+      downloadSourceId(firstItem),
+    )?.iconUrl?.trim();
     final sourceFallbackIcon = itemType == ItemType.anime
         ? Icons.play_circle_outline
         : itemType == ItemType.novel
@@ -3232,6 +3249,26 @@ class _GroupedDownloadTabListState
     );
   }
 
+  /// Headers needed to fetch [download]'s cover.
+  ///
+  /// The cover lives on the extension's CDN, which is usually hotlink-protected:
+  /// without the extension's Referer/UA the request goes out headerless and the
+  /// card shows a placeholder. The manga row provides them normally; when the
+  /// series was deleted from the library the snapshot stored on the download
+  /// still names the extension.
+  Map<String, String>? _coverHeadersFor(Download download) {
+    final manga = download.chapter.value?.manga.value;
+    final source = (manga?.source ?? download.sourceName ?? '').trim();
+    if (source.isEmpty) return null;
+    return ref.watch(
+      headersProvider(
+        source: source,
+        lang: (manga?.lang ?? download.sourceLang ?? '').trim(),
+        sourceId: manga?.sourceId ?? download.sourceId,
+      ),
+    );
+  }
+
   // ── Series header ─────────────────────────────────────────────────────────
   Widget _buildSeriesHeader(DownloadSeriesHeaderRow row) {
     final items = row.items;
@@ -3241,55 +3278,25 @@ class _GroupedDownloadTabListState
     // Resolve the parent from any entry that still knows its cover, so the
     // header never renders blank just because the first row is the broken one.
     final parentDownload = items.firstWhere(
-      (download) =>
-          (download.chapter.value?.manga.value?.imageUrl ?? '').trim().isNotEmpty,
+      (download) => _resolveCover(download) != null,
       orElse: () => firstDownload,
     );
-    final manga = parentDownload.chapter.value?.manga.value ??
-        firstDownload.chapter.value?.manga.value;
-    final itemType = manga?.itemType ?? ItemType.manga;
-    // The parent cover is fetched from the extension's CDN, which is often
-    // hotlink-protected: it needs the extension's own headers (Referer/UA).
-    // Without them the card renders headerless and falls back to a placeholder.
-    final coverHeaders = manga == null
-        ? null
-        : ref.watch(
-            headersProvider(
-              source: manga.source ?? '',
-              lang: manga.lang ?? '',
-              sourceId: manga.sourceId,
-            ),
-          );
-    final mangaName = (manga?.name ?? '').trim();
-    final downloadTitle = (firstDownload.title ?? '').trim();
-    final chapterName = chapterDisplayName(firstDownload.chapter.value) ?? '';
-    final title = mangaName.isNotEmpty
-        ? mangaName
-        : downloadTitle.isNotEmpty
-        ? downloadTitle
-        : chapterName.isNotEmpty
-        ? chapterName
-        : context.l10n.queue_transfer;
+    final itemType = downloadItemType(parentDownload);
+    final coverHeaders = _coverHeadersFor(parentDownload);
+    // Only the series name belongs on this card: a chapter label here made the
+    // header read "Chapter 1" whenever the manga link was missing.
+    final title = seriesNameOf(parentDownload) ?? context.l10n.queue_transfer;
     final itemUnit = itemType == ItemType.anime
         ? context.l10n.queue_unit_episodes
         : context.l10n.queue_unit_chapters;
-    final animeHasExactTotals =
-        itemType == ItemType.anime &&
-        items.every((download) => (download.totalBytes ?? 0) > 0);
-    final animeDownloadedBytes = items.fold<int>(
-      0,
-      (sum, download) => sum + (download.downloadedBytes ?? 0),
-    );
-    final animeTotalBytes = items.fold<int>(
-      0,
-      (sum, download) => sum + (download.totalBytes ?? 0),
-    );
+
+    final liveProgress = _queueState.liveProgress;
     final mangaChapterProgresses = itemType == ItemType.manga
         ? items
               .map((download) {
                 final live = download.id == null
                     ? null
-                    : _queueState.liveProgress[download.id!];
+                    : liveProgress[download.id!];
                 return mangaChapterProgress(
                   storedCompleted: download.succeeded,
                   storedTotal: download.total,
@@ -3300,42 +3307,56 @@ class _GroupedDownloadTabListState
               })
               .toList(growable: false)
         : const <MangaChapterProgress>[];
-    final mangaProgress = itemType == ItemType.manga
-        ? mangaSeriesProgress(mangaChapterProgresses)
-        : null;
-    final double? seriesProgress;
+    final double seriesProgress;
     if (itemType == ItemType.manga) {
-      // While the first chapter is still scanning its pages there is no page
-      // total to weigh, so count finished chapters instead of sweeping the bar
-      // left→right: a determinate 0% is honest and then only moves up.
+      // Page-weighted while the denominators are known; finished chapters
+      // otherwise. Both only move up, so the header never oscillates.
       seriesProgress =
-          mangaProgress ??
+          mangaSeriesProgress(mangaChapterProgresses) ??
           equalWeightedProgress(
             items.map((download) => download.isDownload == true ? 1.0 : 0.0),
-          );
-    } else if (animeHasExactTotals && animeTotalBytes > 0) {
-      seriesProgress = (animeDownloadedBytes / animeTotalBytes).clamp(0.0, 1.0);
+          ) ??
+          0;
     } else {
-      // Episodes whose byte total is still unknown (queued behind the active
-      // one, or a CDN that never sent a length) used to leave the header with
-      // no value at all, so the whole series swept indefinitely. Count the
-      // finished episodes instead: coarse, but it moves.
-      seriesProgress = equalWeightedProgress(
-        items.map(
-          (download) => download.isDownload == true ? 1.0 : 0.0,
-        ),
+      final totalBytes = items.fold<int>(
+        0,
+        (sum, download) => sum + (download.totalBytes ?? 0),
       );
+      final downloadedBytes = items.fold<int>(
+        0,
+        (sum, download) => sum + (download.downloadedBytes ?? 0),
+      );
+      seriesProgress = totalBytes > 0
+          ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
+          : equalWeightedProgress(
+                  items.map(
+                    (download) => download.isDownload == true ? 1.0 : 0.0,
+                  ),
+                ) ??
+                0;
     }
-    final seriesPercent = seriesProgress == null
-        ? null
-        : (seriesProgress * 100).round();
-    final showSeriesProgress =
-        seriesProgress != null ||
-        unfinishedItems.any(
-          (download) =>
-              download.status == 'downloading' ||
-              download.status == 'initializing',
-        );
+    final finishedCount = items
+        .where((download) => download.isDownload == true)
+        .length;
+    final totalCount = items.length;
+    final computedProgress = seriesProgress;
+    final floor = _seriesProgressFloor[row.seriesKey] ?? 0;
+    final stableProgress = computedProgress < floor
+        ? floor
+        : computedProgress;
+    if (stableProgress > floor) {
+      _seriesProgressFloor[row.seriesKey] = stableProgress;
+    }
+    final percent = (stableProgress * 100).round();
+    final hasFailedChild = unfinishedItems.any(
+      (download) =>
+          download.status == 'failed' || (download.failed ?? 0) > 0,
+    );
+    final isActive = unfinishedItems.any(
+      (download) =>
+          download.status == 'downloading' ||
+          download.status == 'initializing',
+    );
     final isCollapsed = _collapsedSeries.contains(row.seriesKey);
     final scheme = Theme.of(context).colorScheme;
     final controllableItems = unfinishedItems
@@ -3410,74 +3431,74 @@ class _GroupedDownloadTabListState
               children: [
                 _CoverThumbnail(
                   imageUrl: _resolveCover(parentDownload),
-                  customBytes: manga?.customCoverOrNull?.cast<int>(),
+                  customBytes: parentDownload
+                      .chapter
+                      .value
+                      ?.manga
+                      .value
+                      ?.customCoverOrNull
+                      ?.cast<int>(),
                   itemType: itemType,
                   width: 56,
                   height: 78,
                   headers: coverHeaders,
-                  sourceId: manga?.sourceId,
+                  sourceId: downloadSourceId(parentDownload),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child:
-                      itemType == ItemType.manga || itemType == ItemType.anime
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              style: TextStyle(
-                                fontSize: 15,
-                                height: 1.2,
-                                fontWeight: FontWeight.w700,
-                                color: scheme.onSurface,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (showSeriesProgress) ...[
-                              const SizedBox(height: 8),
-                              MbGradientProgressBar(
-                                value: seriesProgress,
-                                height: 4,
-                                // Animate while a child transfers, and keep the
-                                // pulse running when the whole series is paused
-                                // so the saved position reads as a resume marker.
-                                active: unfinishedItems.any(
-                                  (download) =>
-                                      download.status == 'downloading' ||
-                                      download.status == 'initializing',
-                                ),
-                                paused: allUnfinishedPaused,
-                              ),
-                              const SizedBox(height: 5),
-                            ],
-                            Text(
-                              seriesPercent == null
-                                  ? '${controllableItems.length} '
-                                        '$itemUnit actifs'
-                                  : '$seriesPercent% · '
-                                        '${controllableItems.length} '
-                                        '$itemUnit actifs',
-                              style: TextStyle(
-                                color: scheme.onSurfaceVariant,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        )
-                      : Text(
-                          title,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: scheme.onSurface,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      // Percentage sits at the far right of the bar, the
+                      // chapter counter under it: `12/23 chapitres`.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: MbGradientProgressBar(
+                              value: stableProgress,
+                              height: 4,
+                              active: isActive,
+                              paused: allUnfinishedPaused,
+                              failed: hasFailedChild,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '$percent%',
+                            style: TextStyle(
+                              color: hasFailedChild
+                                  ? Colors.redAccent
+                                  : scheme.onSurfaceVariant,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '$finishedCount/$totalCount $itemUnit',
+                        style: TextStyle(
+                          color: scheme.onSurfaceVariant,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(width: 8),
                 if (controllableItems.isNotEmpty)
@@ -3506,28 +3527,14 @@ class _GroupedDownloadTabListState
                           : Colors.orange,
                     ),
                   ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${items.length}',
-                      style: TextStyle(
-                        color: scheme.onSurfaceVariant,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    AnimatedRotation(
-                      turns: isCollapsed ? -0.25 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: Icon(
-                        Icons.expand_more_rounded,
-                        size: 21,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                AnimatedRotation(
+                  turns: isCollapsed ? -0.25 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: Icon(
+                    Icons.expand_more_rounded,
+                    size: 21,
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -3536,7 +3543,6 @@ class _GroupedDownloadTabListState
       ),
     );
   }
-
   Widget _swipeBackground({
     required Alignment alignment,
     required Color color,
@@ -4121,13 +4127,18 @@ class _DownloadCard extends ConsumerWidget {
         (exactTotalBytes != null && exactTotalBytes > 0) ||
         hasKnownUnitProgress ||
         storedUnitFraction != null;
-    final isProgressIndeterminate = queueProgressIsIndeterminate(
-      hasDeterminateFraction: hasDeterminateFraction,
-      isRetrievingMetadata: isRetrievingMetadata,
-      isPreparing: isPreparingDownload,
-      isMangaTransferWithoutTotal: isMangaTransferIndeterminate,
-      isByteTransferWithoutTotal: isIndeterminateTransfer,
-    );
+    // Manga never sweeps: a page count that is still unknown shows a static 0%
+    // that only fills as pages land. The looping indeterminate animation read
+    // as "the bar goes up and down forever" on every queued chapter.
+    final isProgressIndeterminate = itemType == ItemType.manga
+        ? false
+        : queueProgressIsIndeterminate(
+            hasDeterminateFraction: hasDeterminateFraction,
+            isRetrievingMetadata: isRetrievingMetadata,
+            isPreparing: isPreparingDownload,
+            isMangaTransferWithoutTotal: isMangaTransferIndeterminate,
+            isByteTransferWithoutTotal: isIndeterminateTransfer,
+          );
 
     // The bar's sweep/wave tickers run only while bytes are actually moving.
     // A queued item waiting for a concurrency slot or Wi-Fi, or an item that is
@@ -4229,12 +4240,7 @@ class _DownloadCard extends ConsumerWidget {
                 : 6,
             compressing: true,
           )
-        : !isComplete &&
-              (progress > 0 ||
-                  isProgressIndeterminate ||
-                  hasDeterminateFraction ||
-                  hasKnownUnitProgress ||
-                  (itemType == ItemType.manga && total > 1))
+        : !isComplete
         ? MbGradientProgressBar(
             value: isProgressIndeterminate ? null : progress,
             height: layout == DownloadCardLayout.minimal
@@ -4351,6 +4357,13 @@ class _DownloadCard extends ConsumerWidget {
                   if (progressBar != null) ...[
                     const SizedBox(height: 4),
                     progressBar,
+                  ],
+                  if (hasFailed && (failureReason ?? '').trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: _failureDetailsLink(context, failureReason),
+                    ),
                   ],
                 ],
               ),
@@ -4704,7 +4717,8 @@ class _DownloadCard extends ConsumerWidget {
     final isMediaLayout = layout == DownloadCardLayout.media;
     final thumbnailWidth = isMediaLayout ? 120.0 : 106.0;
     final thumbnailHeight = isMediaLayout ? 68.0 : 64.0;
-    final hasTransferDetails = transferSizeLabel.isNotEmpty || speedLabel != null;
+    final hasTransferDetails =
+        transferSizeLabel.isNotEmpty || speedLabel != null || hasFailed;
     final queueProgressBar = isCompressing
         ? progressBar!
         : MbGradientProgressBar(
@@ -4755,7 +4769,7 @@ class _DownloadCard extends ConsumerWidget {
                       ],
                       Expanded(
                         child: Text(
-                          _cardTitle(chapter, manga),
+                          _cardTitle(download, chapter, manga),
                           style: TextStyle(
                             color: scheme.onSurface,
                             fontSize: 13.5,
@@ -4791,7 +4805,9 @@ class _DownloadCard extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            transferSizeLabel,
+                            hasFailed && (failureReason ?? '').trim().isNotEmpty
+                                ? failureReason!.split('\n').first
+                                : transferSizeLabel,
                             style: TextStyle(
                               color: bottomColor,
                               fontSize: 10.5,
@@ -4802,6 +4818,11 @@ class _DownloadCard extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (hasFailed &&
+                            (failureReason ?? '').trim().isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          _failureDetailsLink(context, failureReason),
+                        ],
                         if (speedLabel != null) ...[
                           const SizedBox(width: 8),
                           Text(
@@ -4838,18 +4859,55 @@ class _DownloadCard extends ConsumerWidget {
     caseSensitive: false,
   );
 
-  static String _cardTitle(Chapter? chapter, Manga? manga) {
-    final label = (chapterDisplayName(chapter) ?? '').trim();
-    final seriesName = (manga?.name ?? '').trim();
+  /// `Voir plus` under a failed row: opens the full stored reason.
+  ///
+  /// The queue only keeps the first line of the reason on the card; the whole
+  /// message (HTTP status, stack, retry hint) was otherwise unreachable.
+  Widget _failureDetailsLink(BuildContext context, String? reason) {
+    final message = (reason ?? '').trim();
+    if (message.isEmpty) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    return InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(l10n.queue_status_failed),
+          content: SingleChildScrollView(child: SelectableText(message)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: Text(l10n.ok),
+            ),
+          ],
+        ),
+      ),
+      child: Text(
+        l10n.catalog_card_see_more,
+        style: const TextStyle(
+          color: Colors.redAccent,
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.underline,
+        ),
+      ),
+    );
+  }
+
+  static String _cardTitle(Download download, Chapter? chapter, Manga? manga) {
+    final label = (chapterDisplayName(chapter) ?? download.title ?? '').trim();
+    final seriesName = (manga?.name ?? download.seriesName ?? '').trim();
     final series = seriesName.isNotEmpty
         ? seriesName
-        : (label.isNotEmpty ? label : 'Inconnu');
+        : (seriesNameOf(download) ??
+              (label.isNotEmpty ? label : 'Inconnu'));
     if (label.isEmpty) return series;
     final em = _episodeMarker.firstMatch(label);
+    final itemType = manga?.itemType ?? downloadItemType(download);
     if (em == null) {
       // Manga rows have no season/episode marker, so keep the chapter number
       // visible next to the series instead of dropping it from the card.
-      return manga?.itemType == ItemType.manga ? '$series · $label' : series;
+      return itemType == ItemType.manga ? '$series · $label' : series;
     }
     final season = (em.group(1) ?? '1').padLeft(2, '0');
     final episode = (em.group(2) ?? '1').padLeft(2, '0');
@@ -4883,7 +4941,7 @@ class _DownloadCard extends ConsumerWidget {
         // Manga has no transfer speed: show how many pages are already on disk
         // out of the chapter's total instead.
         final unit = context.l10n.browse_diag_pages.toLowerCase();
-        if (total > 1) return '$succeeded/$total $unit';
+        if (total >= 1) return '$succeeded/$total $unit';
         return succeeded > 0 ? '$succeeded $unit' : '';
       case ItemType.anime || ItemType.short:
         final downloaded = trustedDownloadByteCount(

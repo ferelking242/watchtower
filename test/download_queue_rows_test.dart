@@ -160,6 +160,43 @@ void main() {
       expect(rows.whereType<DownloadSeriesHeaderRow>().length, 1);
     });
 
+    test('a series deleted from the library keeps its snapshot source', () {
+      // The Manga and Chapter rows are gone; only the download snapshot knows
+      // the series. One chapter still carries the extension name, the others
+      // only the id, and every row must stay under the same source instead of
+      // splitting the series between "harimanga" and "autre".
+      Download snapshot(int id, {required bool withSource}) {
+        final download = Download(
+          id: id,
+          succeeded: 0,
+          failed: 0,
+          total: 1,
+          isDownload: false,
+          isStartDownload: true,
+          status: 'queued',
+        )
+          ..seriesId = 10
+          ..seriesName = 'I Married the Dragon'
+          ..sourceId = 46
+          ..sourceLang = 'en';
+        if (withSource) download.sourceName = 'harimanga';
+        return download;
+      }
+
+      final rows = flattenDownloadQueue(
+        entries: [
+          snapshot(1, withSource: true),
+          snapshot(2, withSource: false),
+          snapshot(3, withSource: false),
+        ],
+      );
+
+      expect(rows.whereType<DownloadSourceHeaderRow>().map((r) => r.source), [
+        'harimanga',
+      ]);
+      expect(rows.whereType<DownloadSeriesHeaderRow>().length, 1);
+    });
+
     test('children are listed from chapter 1 down, matching the scheduler', () {
       final rows = flattenDownloadQueue(
         entries: [

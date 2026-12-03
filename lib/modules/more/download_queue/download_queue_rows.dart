@@ -1,5 +1,6 @@
 import 'package:watchtower/models/download.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_grouping.dart';
+import 'package:watchtower/utils/download_series.dart';
 
 /// One flat row of the download queue.
 ///
@@ -82,19 +83,14 @@ extension QueueRowFilterMatch on QueueRowFilter {
 
 /// Stable key of the series a download belongs to.
 ///
-/// [mangaId] is denormalized on the chapter and survives a link that was not
-/// persisted, so every chapter of a series keeps the same key even when its
-/// IsarLink could not be resolved.
-String? downloadSeriesKey(Download download) {
-  final chapter = download.chapter.value;
-  final manga = chapter?.manga.value;
-  final mangaId = manga?.id ?? chapter?.mangaId;
-  return mangaId == null ? null : 'manga:$mangaId';
-}
+/// [seriesKeyOf] prefers the denormalized `mangaId`, which survives a link that
+/// was not persisted, then the snapshot stored at enqueue time (so a series
+/// deleted from the library keeps its chapters together), then the series slug
+/// in the chapter URL.
+String? downloadSeriesKey(Download download) => seriesKeyOf(download);
 
 /// The source an entry belongs to (extension name, or `autre` when unknown).
-String downloadSourceOf(Download download) =>
-    download.chapter.value?.manga.value?.source ?? 'autre';
+String downloadSourceOf(Download download) => downloadSourceKey(download);
 
 /// Groups [entries] by extension, dropping extensions whose entries are all
 /// finished — a completed download must not keep an empty section visible.
@@ -110,13 +106,13 @@ Map<String, List<Download>> groupDownloadsBySource(Iterable<Download> entries) {
   for (final download in downloads) {
     final key = downloadSeriesKey(download);
     if (key == null) continue;
-    final source = (download.chapter.value?.manga.value?.source ?? '').trim();
+    final source = _rawSourceOf(download);
     if (source.isNotEmpty) seriesSource[key] = source;
   }
 
   final groups = <String, List<Download>>{};
   for (final download in downloads) {
-    var source = (download.chapter.value?.manga.value?.source ?? '').trim();
+    var source = _rawSourceOf(download);
     if (source.isEmpty) {
       final key = downloadSeriesKey(download);
       if (key != null) source = seriesSource[key] ?? '';
@@ -131,6 +127,14 @@ Map<String, List<Download>> groupDownloadsBySource(Iterable<Download> entries) {
   );
   return groups;
 }
+
+/// Extension name as stored on the manga or captured in the download snapshot.
+///
+/// Empty (not `autre`) when unknown, so [groupDownloadsBySource] can tell "this
+/// chapter lost its link" from "this series really has no extension".
+String _rawSourceOf(Download download) =>
+    (download.chapter.value?.manga.value?.source ?? download.sourceName ?? '')
+        .trim();
 
 /// Returns the source keys in [preferredOrder] first, then any source that is
 /// not listed yet appended in first-seen order.
@@ -160,11 +164,11 @@ List<String> orderDownloadSources(
 Map<String, List<Download>> groupDownloadsBySeries(Iterable<Download> items) {
   final groups = <String, List<Download>>{};
   for (final download in items) {
-    final chapter = download.chapter.value;
-    final manga = chapter?.manga.value;
-    final mangaId = manga?.id ?? chapter?.mangaId;
-    final itemId = download.id ?? chapter?.id ?? identityHashCode(download);
-    final key = mangaId != null ? 'manga:$mangaId' : 'chapter:$itemId';
+    final itemId =
+        download.id ??
+        download.chapter.value?.id ??
+        identityHashCode(download);
+    final key = downloadSeriesKey(download) ?? 'chapter:$itemId';
     groups.putIfAbsent(key, () => []).add(download);
   }
   return groups;

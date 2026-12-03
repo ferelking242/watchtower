@@ -6,24 +6,25 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path/path.dart' as p;
+import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/local_indexer/engine/pipeline/discovery_stage.dart';
 import 'package:watchtower/main.dart';
-import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/download.dart';
-import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/library/services/local_provider_reassignment.dart';
 import 'package:watchtower/modules/mass_migration/services/mass_migration_service.dart';
+import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/providers/storage_provider.dart';
+import 'package:watchtower/services/cache_storage_manager.dart';
+import 'package:watchtower/services/download_manager/media_file_name.dart';
+import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/services/get_detail.dart';
 import 'package:watchtower/services/search_.dart';
-import 'package:watchtower/services/download_manager/media_file_name.dart';
-import 'package:watchtower/services/cache_storage_manager.dart';
-import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/services/video_cover_extractor.dart';
+import 'package:watchtower/utils/chapter_label.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/intelligent_search.dart';
 import 'package:watchtower/utils/log/logger.dart';
@@ -1031,7 +1032,7 @@ Future<_FoundFile?> _locateChapterFile(
   if (manga.itemType == ItemType.anime) {
     final candidates = {
       animeMp4BaseName(
-        chapterName: chapter.name,
+        chapterName: chapterDisplayName(chapter) ?? chapter.name,
         chapterId: chapter.id,
         quality: quality,
       ),

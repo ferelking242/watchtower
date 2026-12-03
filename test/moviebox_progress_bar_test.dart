@@ -87,23 +87,36 @@ void main() {
     expect(second, isNot(equals(first)));
   });
 
-  testWidgets('the fill ripples (wave painter) while active', (tester) async {
+  testWidgets('an active fill is a flat gradient, never a ripple', (
+    tester,
+  ) async {
     await tester.pumpWidget(_host(0.6));
     await tester.pump(const Duration(milliseconds: 100));
+    // The old sine wave on the fill's top edge undulated forever and read as
+    // the bar going up and down in a loop; the fill is a plain gradient now.
     expect(
       find.descendant(
         of: find.byType(MbGradientProgressBar),
         matching: find.byType(CustomPaint),
       ),
-      findsWidgets,
+      findsNothing,
     );
+    final fill = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byType(MbGradientProgressBar),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect((fill.decoration as BoxDecoration).gradient, isA<LinearGradient>());
   });
 
-  testWidgets('a paused row keeps the pulse + wave on the saved position', (
+  testWidgets('a paused row keeps the pulse on the saved position', (
     tester,
   ) async {
     // Pausing must not freeze the bar: the saved position is the resume marker,
-    // so the pulse travels from the left up to it and the fill ripples.
+    // so the pulse travels from the left up to it.
     await tester.pumpWidget(_host(0.4, paused: true));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byType(Positioned), findsOneWidget);

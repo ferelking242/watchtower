@@ -10,6 +10,7 @@ import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
 import 'package:watchtower/services/download_manager/partial/hls_segment_manifest.dart';
 import 'package:watchtower/services/download_manager/partial/partial_playback_plan.dart';
+import 'package:watchtower/utils/chapter_label.dart';
 
 /// Whether a plan describes an episode worth playing from the fragments on
 /// disk.
@@ -194,7 +195,7 @@ class PartialPlaybackResolver {
   /// name), conclude the merge is missing and rebuild a playlist for an
   /// episode that is actually complete.
   String _chapterName(Chapter chapter, Download download) => animeMp4BaseName(
-    chapterName: chapter.name,
+    chapterName: chapterDisplayName(chapter) ?? chapter.name,
     chapterId: chapter.id,
     quality: download.quality,
   );

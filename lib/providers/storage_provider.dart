@@ -31,6 +31,7 @@ import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/services/isar_open_guard.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/services/watchtower_storage_layout.dart';
+import 'package:watchtower/utils/chapter_label.dart';
 
 enum _DbSchemaState { current, legacy, unknown, absent }
 
@@ -504,10 +505,13 @@ class StorageProvider {
         ? "${chapter.scanlator!.replaceForbiddenCharacters('_')}_"
         : "";
     // A blank title must not reach `chapter.name!` ("Null check operator used
-    // on a null value") and abort the download before it starts. Fall back to
-    // the chapter id, the same way the file name does, so the folder is still
-    // findable by the readers that rebuild this path.
-    final title = (chapter.name ?? '').replaceForbiddenCharacters('_').trim();
+    // on a null value") and abort the download before it starts. Derive the
+    // number from the URL first, then fall back to the chapter id, so the
+    // folder is named like the row the user sees and stays findable by the
+    // readers that rebuild this path.
+    final title = (chapterDisplayName(chapter) ?? chapter.name ?? '')
+        .replaceForbiddenCharacters('_')
+        .trim();
     final folderName = title.isNotEmpty
         ? title
         : 'chapter_${chapter.id ?? 'unknown'}';

@@ -69,6 +69,7 @@ import 'package:watchtower/services/download_manager/media_file_name.dart';
 import 'package:watchtower/services/download_manager/speed_meter.dart';
 import 'package:watchtower/utils/chapter_link.dart';
 import 'package:watchtower/utils/chapter_recognition.dart';
+import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/utils/extensions/chapter.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/headers.dart';
@@ -1350,6 +1351,100 @@ bool _isPendingDownload(Download download) {
   return download.isStartDownload == true || _pendingDownloadStatuses.contains(download.status);
 }
 
+/// Backfills what older builds did not persist on a queue row.
+///
+/// Two gaps: rows queued before the series snapshot existed carry no
+/// `sourceName`/`seriesId`/`posterUrl` (so the queue showed them under "Autre"
+/// without a cover even though their chapter still resolves its series), and
+/// chapters stored by an extension that omitted the name have no label at all.
+/// Only rows that actually change are written.
+void _repairLegacyRows(List<Download> rows) {
+  final changedDownloads = <Download>[];
+  final changedChapters = <Chapter>[];
+  for (final row in rows) {
+    final chapter = row.chapter.value;
+    if (chapter == null) continue;
+    if ((chapter.name ?? '').trim().isEmpty) {
+      final label = chapterDisplayName(chapter);
+      if (label != null) {
+        chapter.name = label;
+        changedChapters.add(chapter);
+      }
+    }
+    final before = (
+      row.seriesId,
+      row.seriesName,
+      row.sourceName,
+      row.sourceId,
+      row.sourceLang,
+      row.itemType,
+      row.posterUrl,
+    );
+    applySeriesSnapshot(row, chapter);
+    final after = (
+      row.seriesId,
+      row.seriesName,
+      row.sourceName,
+      row.sourceId,
+      row.sourceLang,
+      row.itemType,
+      row.posterUrl,
+    );
+    if (before != after) changedDownloads.add(row);
+  }
+  if (changedDownloads.isEmpty && changedChapters.isEmpty) return;
+  try {
+    isar.writeTxnSync(() {
+      for (final chapter in changedChapters) {
+        isar.chapters.putSync(chapter);
+      }
+      for (final row in changedDownloads) {
+        isar.downloads.putSync(row);
+      }
+    });
+  } catch (_) {
+    // A failed backfill only costs the label, never the download.
+  }
+}
+
+/// Pending rows in the order the queue displays them.
+///
+/// `findAllSync()` returns rows by storage id, so a batch added series-first
+/// used to start in the middle of the list (whichever chapter happened to get
+/// the lowest id) instead of the top chapter the user sees. Series keep their
+/// first-seen order and each series dispatches its chapters in display order,
+/// so "download all" always starts with the row at the top.
+
+List<Download> _orderPendingForDispatch(List<Download> rows) {
+  for (final row in rows) {
+    if (row.chapter.value != null) continue;
+    final id = row.id;
+    if (id == null) continue;
+    try {
+      final chapter = isar.chapters.getSync(id);
+      if (chapter != null) row.chapter.value = chapter;
+    } catch (_) {
+      // Unreadable chapter: the main loop marks the row failed.
+    }
+  }
+  final seriesOrder = <String, int>{};
+  final buckets = <String, List<Download>>{};
+  for (final row in rows) {
+    final key = seriesKeyOf(row) ?? 'chapter:${row.id}';
+    seriesOrder.putIfAbsent(key, () => seriesOrder.length);
+    buckets.putIfAbsent(key, () => []).add(row);
+  }
+  final keys = buckets.keys.toList(growable: false)
+    ..sort((a, b) => seriesOrder[a]!.compareTo(seriesOrder[b]!));
+  return [
+    for (final key in keys)
+      ...sortedByChapterOrder(
+        buckets[key]!,
+        (download) => chapterDisplayName(download.chapter.value),
+      ),
+  ];
+}
+
 @riverpod
 Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
   final id = chapter.id;
@@ -1417,6 +1512,7 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
 
     final storedChapter = isar.chapters.getSync(id);
     final linkedChapter = storedChapter ?? chapter;
+    applySeriesSnapshot(download, linkedChapter);
     final chapterNameMissing = (linkedChapter.name ?? '').trim().isEmpty;
     if (chapterNameMissing && derivedName != null) {
       linkedChapter.name = derivedName;
@@ -1541,8 +1637,28 @@ Future<void> downloadChapter(
     // `resolveChapterManga()` et levait auparavant un "Null check operator used
     // on a null value" (→ téléchargement marqué en échec avant même de
     // commencer) quand le lien Isar n'était pas chargé.
-    final manga = resolveChapterManga(chapter);
-    if (manga == null) {
+    var resolvedManga = resolveChapterManga(chapter);
+    if (resolvedManga == null && chapterId != null) {
+      // The library lets the user delete a series while keeping its downloads;
+      // the download row still carries the identity the transfer needs. Rebuild
+      // the series in memory instead of failing a chapter that is still on disk.
+      try {
+        final row = isar.downloads.getSync(chapterId);
+        final rebuilt = row == null ? null : transientMangaFor(row);
+        if (rebuilt != null) {
+          chapter.manga.value = rebuilt;
+          resolvedManga = rebuilt;
+          AppLogger.log(
+            '[ch:$chapterId] rebuilt missing series from the download snapshot',
+            logLevel: LogLevel.warning,
+            tag: LogTag.download,
+          );
+        }
+      } catch (_) {
+        // Corrupt row: fall through to the failure path below.
+      }
+    }
+    if (resolvedManga == null) {
       log('[downloadChapter] cannot resolve manga for chapter ${chapter.id} '
           '(mangaId=${chapter.mangaId})');
       _notifyDownloadFailure('Manga introuvable pour ce chapitre.');
@@ -1575,6 +1691,9 @@ Future<void> downloadChapter(
       keepAlive.close();
       return;
     }
+    // Non-null from here on. Kept in a `final` local so the compiler can
+    // promote it inside the nested closures below.
+    final manga = resolvedManga;
     // Canonical source name. The queue scheduler gates dispatching on
     // `manga.source`, so every cooldown record/clear in this worker must use
     // the same value or the gate can never match.
@@ -1610,15 +1729,17 @@ Future<void> downloadChapter(
     // One source of truth for the on-disk name (see animeMp4BaseName): the
     // downloader, the share sheet and the delete path must derive it the same
     // way, otherwise a ` [360p]`-tagged MP4 is written but never found again.
-    // A null/blank title falls back to the chapter id instead of crashing on
-    // `chapter.name!` with "Null check operator used on a null value".
+    // A null/blank title falls back to the label derived from the chapter URL
+    // and only then to the chapter id instead of crashing on `chapter.name!`
+    // with "Null check operator used on a null value".
+    final chapterLabel = chapterDisplayName(chapter) ?? chapter.name;
     final chapterName = itemType == ItemType.anime
         ? animeMp4BaseName(
-            chapterName: chapter.name,
+            chapterName: chapterLabel,
             chapterId: chapter.id,
             quality: storedQuality,
           )
-        : safeChapterBaseName(chapterName: chapter.name, chapterId: chapter.id);
+        : safeChapterBaseName(chapterName: chapterLabel, chapterId: chapter.id);
     final chapterDirectory = (await storageProvider.getMangaChapterDirectory(
       chapter,
       mangaMainDirectory: mangaMainDirectory,
@@ -2134,6 +2255,7 @@ Future<void> downloadChapter(
               posterUrl: chapter.thumbnailUrl ?? chapter.manga.value?.imageUrl,
               status: progressStatus,
             );
+            applySeriesSnapshot(newDl, chapter);
             isar.writeTxnSync(() {
               _putDownloadForChapter(newDl, chapter);
             });
@@ -2147,6 +2269,7 @@ Future<void> downloadChapter(
         final downloadNonNull = download;
         if (shouldPersistProgress && (progress.total != 0 || progress.downloadedBytes != null)) {
           try {
+            applySeriesSnapshot(downloadNonNull, chapter);
             isar.writeTxnSync(() {
               isar.downloads.putSync(
                 downloadNonNull
@@ -3828,7 +3951,13 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
         // isar_community rejects filters on these nullable bool properties at
         // runtime ("Property does not support this filter"). Read the
         // collection and apply the same predicate in Dart.
-        final ongoingRaw = isar.downloads.where().findAllSync().where(_isPendingDownload).toList();
+        final pendingRows = isar.downloads
+            .where()
+            .findAllSync()
+            .where(_isPendingDownload)
+            .toList();
+        _repairLegacyRows(pendingRows);
+        final ongoingRaw = _orderPendingForDispatch(pendingRows);
 
         // Release registry entries whose worker died without unregistering.
         // A paused/cancelled worker is kept registered until its own `finally`
@@ -4003,6 +4132,13 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
               // Manga corrompu : on laisse le champ null, le chapitre sera
               // ignoré plus tard dans la boucle (ch == null ? continue).
             }
+          }
+          if (ch.manga.value == null) {
+            // The series was deleted from the library but its downloads remain:
+            // rebuild it from the snapshot so the row still dispatches, keeps
+            // its extension (cooldown gate) and resumes where it stopped.
+            final rebuilt = transientMangaFor(dl);
+            if (rebuilt != null) ch.manga.value = rebuilt;
           }
         }
 

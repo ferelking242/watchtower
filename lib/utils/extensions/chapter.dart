@@ -10,6 +10,7 @@ import 'package:watchtower/services/download_manager/download_isolate_pool.dart'
 import 'package:watchtower/services/download_manager/active_download_registry.dart';
 import 'package:watchtower/services/download_manager/m_downloader.dart';
 import 'package:watchtower/services/download_manager/media_file_name.dart';
+import 'package:watchtower/utils/chapter_label.dart';
 import 'package:watchtower/utils/chapter_link.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:path/path.dart' as p;
@@ -67,11 +68,24 @@ extension ChapterExtension on Chapter {
       this,
       mangaMainDirectory: mangaDir,
     );
+    // The writer names an unnamed chapter from its URL (`Chapter 25`) since the
+    // queue started repairing blank names; rows downloaded before that live in
+    // `chapter_<id>`. Both are removed so an old folder cannot linger.
+    final label = chapterDisplayName(this) ?? name;
+    final legacyDir = mangaDir == null
+        ? null
+        : Directory(p.join(mangaDir.path, 'chapter_${id ?? 'unknown'}'));
+    final staleDirs = {
+      if (legacyDir != null &&
+          legacyDir.path != chapterDir?.path &&
+          legacyDir.existsSync())
+        legacyDir,
+    };
 
     try {
       final archivePaths = [
         for (final extension in ['.cbz', '.zip', '.cbr', '.cb7'])
-          p.join(mangaDir!.path, '$name$extension'),
+          p.join(mangaDir!.path, '$label$extension'),
       ];
       for (final archivePath in archivePaths) {
         final candidatePaths = [archivePath, '$archivePath.part'];
@@ -88,11 +102,11 @@ extension ChapterExtension on Chapter {
       final mp4Paths = {
         p.join(
           mangaDir!.path,
-          '${animeMp4BaseName(chapterName: name, chapterId: id, quality: download.quality)}.mp4',
+          '${animeMp4BaseName(chapterName: label, chapterId: id, quality: download.quality)}.mp4',
         ),
         p.join(
           mangaDir.path,
-          '${safeChapterBaseName(chapterName: name, chapterId: id)}.mp4',
+          '${safeChapterBaseName(chapterName: label, chapterId: id)}.mp4',
         ),
       };
       for (final mp4Path in mp4Paths) {
@@ -107,7 +121,7 @@ extension ChapterExtension on Chapter {
       }
     } catch (_) {}
     try {
-      final htmlFile = File(p.join(mangaDir!.path, "$name.html"));
+      final htmlFile = File(p.join(mangaDir!.path, "$label.html"));
       if (htmlFile.existsSync()) htmlFile.deleteSync();
     } catch (_) {}
     final savedPath = download.filePath;
@@ -122,6 +136,11 @@ extension ChapterExtension on Chapter {
     try {
       chapterDir?.deleteSync(recursive: true);
     } catch (_) {}
+    for (final staleDir in staleDirs) {
+      try {
+        staleDir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
 
     cancelDownloads(download.id);
   }

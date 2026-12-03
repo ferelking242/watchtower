@@ -57,6 +57,24 @@ const DownloadSchema = CollectionSchema(
       type: IsarType.string,
     ),
     r'status': PropertySchema(id: 11, name: r'status', type: IsarType.string),
+    r'seriesId': PropertySchema(id: 12, name: r'seriesId', type: IsarType.long),
+    r'seriesName': PropertySchema(
+      id: 13,
+      name: r'seriesName',
+      type: IsarType.string,
+    ),
+    r'sourceName': PropertySchema(
+      id: 14,
+      name: r'sourceName',
+      type: IsarType.string,
+    ),
+    r'sourceId': PropertySchema(id: 15, name: r'sourceId', type: IsarType.long),
+    r'sourceLang': PropertySchema(
+      id: 16,
+      name: r'sourceLang',
+      type: IsarType.string,
+    ),
+    r'itemType': PropertySchema(id: 17, name: r'itemType', type: IsarType.long),
   },
 
   estimateSize: _downloadEstimateSize,
@@ -117,6 +135,24 @@ int _downloadEstimateSize(
       bytesCount += 3 + value.length * 3;
     }
   }
+  {
+    final value = object.seriesName;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
+    final value = object.sourceName;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
+    final value = object.sourceLang;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
   return bytesCount;
 }
 
@@ -138,6 +174,12 @@ void _downloadSerialize(
   writer.writeString(offsets[9], object.posterUrl);
   writer.writeString(offsets[10], object.filePath);
   writer.writeString(offsets[11], object.status);
+  writer.writeLong(offsets[12], object.seriesId);
+  writer.writeString(offsets[13], object.seriesName);
+  writer.writeString(offsets[14], object.sourceName);
+  writer.writeLong(offsets[15], object.sourceId);
+  writer.writeString(offsets[16], object.sourceLang);
+  writer.writeLong(offsets[17], object.itemType);
 }
 
 Download _downloadDeserialize(
@@ -160,6 +202,12 @@ Download _downloadDeserialize(
     posterUrl: reader.readStringOrNull(offsets[9]),
     filePath: reader.readStringOrNull(offsets[10]),
     status: reader.readStringOrNull(offsets[11]),
+    seriesId: reader.readLongOrNull(offsets[12]),
+    seriesName: reader.readStringOrNull(offsets[13]),
+    sourceName: reader.readStringOrNull(offsets[14]),
+    sourceId: reader.readLongOrNull(offsets[15]),
+    sourceLang: reader.readStringOrNull(offsets[16]),
+    itemType: reader.readLongOrNull(offsets[17]),
   );
   return object;
 }
@@ -195,6 +243,18 @@ P _downloadDeserializeProp<P>(
       return (reader.readStringOrNull(offset)) as P;
     case 11:
       return (reader.readStringOrNull(offset)) as P;
+    case 12:
+      return (reader.readLongOrNull(offset)) as P;
+    case 13:
+      return (reader.readStringOrNull(offset)) as P;
+    case 14:
+      return (reader.readStringOrNull(offset)) as P;
+    case 15:
+      return (reader.readLongOrNull(offset)) as P;
+    case 16:
+      return (reader.readStringOrNull(offset)) as P;
+    case 17:
+      return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
