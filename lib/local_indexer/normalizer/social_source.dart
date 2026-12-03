@@ -207,11 +207,13 @@ class SocialSource {
   );
 
   /// `VID_20261202_063536`, `PXL_20261202_063536123`, `GOPR0123`,
-  /// `DJI_0001`, or a bare timestamp. The date is required for the generic
-  /// prefixes so a film called "Video 2" is not swallowed.
+  /// `DJI_0001`, `IMG_1234`, or a bare timestamp. A date (or the underscore
+  /// form of the old camera prefixes) is required so a film called
+  /// "Video 2" is not swallowed.
   static final _cameraName = RegExp(
     r'^(?:(?:vid|img|pxl|mvimg|gopr|gopro|dji|camera|video)[_\-]?'
     r'(?:20\d{6}[_\-]?\d{6}|gopr\d+|dji[_\-]?\d+)|'
+    r'(?:vid|img|pxl|mvimg)[_\-]\d{3,}|'
     r'20\d{6}[_\-]?\d{6})',
     caseSensitive: false,
   );
