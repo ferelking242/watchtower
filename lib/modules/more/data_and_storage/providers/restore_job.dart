@@ -963,19 +963,27 @@ class RestoreJob {
     return false;
   }
 
+  /// Aggregators first: they are the extensions most likely to carry a title
+  /// imported from a dead single-site source. Keys are [normalizeSourceName]
+  /// output, matching the extensions published by the Watchtower catalogue.
   static const _preferredDestinations = <String>[
     'mangadex',
     'comick',
     'mangafire',
-    'mangakakalot',
-    'manganato',
     'mangapark',
-    'bato',
+    'mangakakalot',
+    'mangapill',
+    'weebcentral',
+    'allmanga',
+    'atsumaru',
+    'batotov2',
+    'mangakatana',
+    'mangasee',
+    'namicomi',
     'asurascans',
     'flamecomics',
-    'mangabuddy',
-    'manhwaweb',
     'harimanga',
+    'mangaball',
   ];
 
   /// A row that is neither local nor backed by a named provider.
