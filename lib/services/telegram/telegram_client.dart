@@ -176,6 +176,162 @@ class TelegramMedia {
   }
 }
 
+/// One row of the Telegram chat list.
+///
+/// It carries both what the list paints (avatar, unread badge, last message)
+/// and the peer identity the bridge needs to open the chat.
+class TelegramDialog {
+  const TelegramDialog({
+    required this.id,
+    required this.accessHash,
+    required this.title,
+    this.username = '',
+    this.kind = 'channel',
+    this.hasPhoto = false,
+    this.verified = false,
+    this.members = 0,
+    this.unread = 0,
+    this.mentions = 0,
+    this.pinned = false,
+    this.muted = false,
+    this.lastId = 0,
+    this.lastDate,
+    this.lastText = '',
+    this.lastSender = '',
+    this.lastKind = 'text',
+    this.lastOut = false,
+    this.hasMedia = false,
+  });
+
+  final int id;
+  final int accessHash;
+  final String title;
+  final String username;
+
+  /// `channel`, `group`, `chat`, `user`, `bot` or `self`.
+  final String kind;
+  final bool hasPhoto;
+  final bool verified;
+  final int members;
+  final int unread;
+  final int mentions;
+  final bool pinned;
+  final bool muted;
+  final int lastId;
+  final DateTime? lastDate;
+  final String lastText;
+  final String lastSender;
+  final String lastKind;
+  final bool lastOut;
+  final bool hasMedia;
+
+  bool get isChannel => kind == 'channel';
+  bool get isGroup => kind == 'group' || kind == 'chat';
+  bool get isPerson => kind == 'user' || kind == 'bot' || kind == 'self';
+
+  /// Peer parameters understood by `/tg/messages`, `/tg/files`, `/tg/stream`
+  /// and `/tg/thumb`.
+  Map<String, String> get peerParams => username.isNotEmpty
+      ? {'username': username}
+      : {'id': '$id', if (accessHash != 0) 'accessHash': '$accessHash'};
+
+  TelegramChannel toChannel() => TelegramChannel(
+    id: id,
+    accessHash: accessHash,
+    title: title,
+    username: username,
+    kind: kind,
+  );
+
+  factory TelegramDialog.fromJson(Map<String, dynamic> json) {
+    final seconds = (json['lastDate'] as num?)?.toInt() ?? 0;
+    return TelegramDialog(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      accessHash: (json['accessHash'] as num?)?.toInt() ?? 0,
+      title: '${json['title'] ?? ''}',
+      username: '${json['username'] ?? ''}',
+      kind: '${json['kind'] ?? 'channel'}',
+      hasPhoto: json['photo'] == true,
+      verified: json['verified'] == true,
+      members: (json['members'] as num?)?.toInt() ?? 0,
+      unread: (json['unread'] as num?)?.toInt() ?? 0,
+      mentions: (json['mentions'] as num?)?.toInt() ?? 0,
+      pinned: json['pinned'] == true,
+      muted: json['muted'] == true,
+      lastId: (json['lastId'] as num?)?.toInt() ?? 0,
+      lastDate: seconds > 0
+          ? DateTime.fromMillisecondsSinceEpoch(seconds * 1000)
+          : null,
+      lastText: '${json['lastText'] ?? ''}',
+      lastSender: '${json['lastSender'] ?? ''}',
+      lastKind: '${json['lastKind'] ?? 'text'}',
+      lastOut: json['lastOut'] == true,
+      hasMedia: json['hasMedia'] == true,
+    );
+  }
+}
+
+/// One bubble of a chat: text, a file, or a service notice.
+class TelegramMessage {
+  const TelegramMessage({
+    required this.id,
+    required this.date,
+    this.text = '',
+    this.out = false,
+    this.sender = '',
+    this.senderId = 0,
+    this.service = '',
+    this.views = 0,
+    this.grouped = 0,
+    this.edited = false,
+    this.forward = '',
+    this.replyTo = 0,
+    this.media,
+  });
+
+  final int id;
+  final DateTime date;
+  final String text;
+  final bool out;
+  final String sender;
+  final int senderId;
+
+  /// Non-empty for "X joined", "Message pinned"… rendered as a centred pill.
+  final String service;
+  final int views;
+
+  /// Album id; consecutive messages sharing it belong to one grid.
+  final int grouped;
+  final bool edited;
+  final String forward;
+  final int replyTo;
+  final TelegramMedia? media;
+
+  bool get isService => service.isNotEmpty;
+
+  factory TelegramMessage.fromJson(Map<String, dynamic> json) {
+    final seconds = (json['date'] as num?)?.toInt() ?? 0;
+    final media = json['media'];
+    return TelegramMessage(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      date: DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
+      text: '${json['text'] ?? ''}',
+      out: json['out'] == true,
+      sender: '${json['sender'] ?? ''}',
+      senderId: (json['senderId'] as num?)?.toInt() ?? 0,
+      service: '${json['service'] ?? ''}',
+      views: (json['views'] as num?)?.toInt() ?? 0,
+      grouped: (json['grouped'] as num?)?.toInt() ?? 0,
+      edited: json['edited'] == true,
+      forward: '${json['forward'] ?? ''}',
+      replyTo: (json['replyTo'] as num?)?.toInt() ?? 0,
+      media: media is Map<String, dynamic>
+          ? TelegramMedia.fromJson(media)
+          : null,
+    );
+  }
+}
+
 /// A login code was sent; the user must type it back.
 class TelegramCodeRequest {
   const TelegramCodeRequest({
@@ -271,7 +427,9 @@ class TelegramClient {
       log('GET $path -> failed after ${watch.elapsedMilliseconds} ms: $e');
       throw TelegramException('$e');
     }
-    log('GET $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms');
+    log(
+      'GET $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms',
+    );
     return _decode(response);
   }
 
@@ -296,7 +454,9 @@ class TelegramClient {
       log('POST $path -> failed after ${watch.elapsedMilliseconds} ms: $e');
       throw TelegramException('$e');
     }
-    log('POST $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms');
+    log(
+      'POST $path -> ${response.statusCode} in ${watch.elapsedMilliseconds} ms',
+    );
     return _decode(response);
   }
 
@@ -369,6 +529,40 @@ class TelegramClient {
 
   /// Forgets the session (the credentials stay stored).
   Future<void> logout() => _post('/tg/logout', const {});
+
+  /// Every dialog of the account, most recent activity first: channels,
+  /// groups, private chats and bots. This is what the Telegram home paints.
+  Future<List<TelegramDialog>> dialogs({int limit = 200}) async {
+    final json = await _get('/tg/dialogs', {'limit': '$limit'});
+    if (json is! List) return const [];
+    return json
+        .whereType<Map<String, dynamic>>()
+        .map(TelegramDialog.fromJson)
+        .toList(growable: false);
+  }
+
+  /// One page of a chat, newest first. [offsetId] is the oldest id on screen;
+  /// pass it to fetch what came before.
+  Future<List<TelegramMessage>> messages(
+    TelegramChannel channel, {
+    int limit = 40,
+    int offsetId = 0,
+  }) async {
+    final json = await _get('/tg/messages', {
+      ...channel.peerParams,
+      'limit': '$limit',
+      if (offsetId > 0) 'offset': '$offsetId',
+    });
+    if (json is! List) return const [];
+    return json
+        .whereType<Map<String, dynamic>>()
+        .map(TelegramMessage.fromJson)
+        .toList(growable: false);
+  }
+
+  /// Profile photo of a dialog, served by the bridge (404 when there is none,
+  /// and the UI falls back to coloured initials).
+  Uri avatarUrl(TelegramDialog dialog) => _uri('/tg/avatar', dialog.peerParams);
 
   /// Every dialog that carries files, most recent activity first.
   Future<List<TelegramChannel>> channels({int limit = 200}) async {

@@ -94,6 +94,7 @@ type Manager struct {
 
 	cacheMu sync.Mutex
 	cache   map[string]cachedMedia
+	avatars map[int64]avatarEntry
 }
 
 // NewManager loads the stored credentials. A broken credentials file is not

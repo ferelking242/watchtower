@@ -37,6 +37,9 @@ func Register(mux *http.ServeMux, m *Manager) {
 	mux.HandleFunc("/tg/login/password", h.guard(h.loginPassword))
 	mux.HandleFunc("/tg/logout", h.guard(h.logout))
 	mux.HandleFunc("/tg/channels", h.guard(h.channels))
+	mux.HandleFunc("/tg/dialogs", h.guard(h.dialogs))
+	mux.HandleFunc("/tg/messages", h.guard(h.messages))
+	mux.HandleFunc("/tg/avatar", h.guard(h.avatar))
 	mux.HandleFunc("/tg/files", h.guard(h.files))
 	mux.HandleFunc("/tg/thumb", h.guard(h.thumb))
 	mux.HandleFunc("/tg/stream", h.guard(h.stream))
@@ -240,6 +243,55 @@ func (h *handler) channels(w http.ResponseWriter, r *http.Request) {
 		list = []ChannelInfo{}
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *handler) dialogs(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.ctx(r)
+	defer cancel()
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := h.m.Dialogs(ctx, limit)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if list == nil {
+		list = []Dialog{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *handler) messages(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.ctx(r)
+	defer cancel()
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	list, err := h.m.Messages(ctx, peerFromQuery(r), limit, offset)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if list == nil {
+		list = []Message{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (h *handler) avatar(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := h.ctx(r)
+	defer cancel()
+	data, err := h.m.Avatar(ctx, peerFromQuery(r))
+	if err != nil {
+		if errors.Is(err, errNoAvatar) {
+			writeError(w, http.StatusNotFound, "no profile photo")
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "public, max-age=21600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func peerFromQuery(r *http.Request) PeerRef {
