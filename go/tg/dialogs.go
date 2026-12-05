@@ -308,6 +308,14 @@ func (m *Manager) Avatar(ctx context.Context, ref PeerRef) ([]byte, error) {
 	if ok && entry.bytes != nil && time.Since(entry.fetched) < 6*time.Hour {
 		return entry.bytes, nil
 	}
+
+	select {
+	case m.avatarLimiter() <- struct{}{}:
+		defer func() { <-m.avatarLimiter() }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
 	if !ok || entry.loc == nil {
 		// The list has not been read yet: one dialogs call fills the cache.
 		if _, err := m.Dialogs(ctx, 200); err != nil {
@@ -370,3 +378,14 @@ func (m *Manager) ResetAvatars() {
 }
 
 var errNoAvatar = fmt.Errorf("telegram: no profile photo")
+
+// avatarLimiter lazily creates the avatar semaphore so a zero-value Manager
+// (tests) still works.
+func (m *Manager) avatarLimiter() chan struct{} {
+	m.cacheMu.Lock()
+	defer m.cacheMu.Unlock()
+	if m.avatarSem == nil {
+		m.avatarSem = make(chan struct{}, 4)
+	}
+	return m.avatarSem
+}

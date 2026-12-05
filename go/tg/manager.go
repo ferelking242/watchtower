@@ -95,6 +95,9 @@ type Manager struct {
 	cacheMu sync.Mutex
 	cache   map[string]cachedMedia
 	avatars map[int64]avatarEntry
+	// avatarSem caps concurrent photo downloads: a chat list asks for every
+	// avatar at once, and each miss is an MTProto RPC plus a file transfer.
+	avatarSem chan struct{}
 }
 
 // NewManager loads the stored credentials. A broken credentials file is not
