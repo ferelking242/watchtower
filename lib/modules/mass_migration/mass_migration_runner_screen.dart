@@ -10,6 +10,7 @@ import 'package:watchtower/modules/mass_migration/widgets/mass_migration_widgets
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/get_detail.dart';
 import 'package:watchtower/utils/language.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 
 enum _MassMigrationPhase { matching, review, applying, summary }
 
@@ -577,7 +578,7 @@ class _MassMigrationRunnerScreenState
         _currentIndex = i;
       });
       final resolvedItem = await resolveMassMigrationItem(
-        ref: ref,
+        ref: widgetRefBridge(ref),
         manga: widget.sourceGroup.items[i],
         destinationSource: widget.destinationSource,
       );
@@ -717,7 +718,7 @@ class _MassMigrationRunnerScreenState
 
       try {
         await migrateLibraryItem(
-          ref: ref,
+          ref: widgetRefBridge(ref),
           oldManga: item.sourceItem,
           selectedManga: item.selectedCandidate!,
           preview: item.destinationPreview!,

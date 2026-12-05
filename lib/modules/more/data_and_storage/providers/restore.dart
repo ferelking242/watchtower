@@ -33,6 +33,7 @@ import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/router/router.dart';
 import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'restore.g.dart';
@@ -363,42 +364,15 @@ typedef MihonRestoreProgress = void Function(String phase, int done, int total);
 /// The two Riverpod operations a restore needs. `Ref` (provider side) and
 /// `WidgetRef` (screen side) both offer them but share no base type, so the
 /// restore code talks to this thin interface instead of duplicating itself.
-abstract interface class RestoreRef {
-  T read<T>(dynamic provider);
-  void invalidate(dynamic provider);
-}
-
-class _ProviderRestoreRef implements RestoreRef {
-  _ProviderRestoreRef(this._ref);
-
-  final Ref _ref;
-
-  @override
-  T read<T>(dynamic provider) => _ref.read(provider);
-
-  @override
-  void invalidate(dynamic provider) => _ref.invalidate(provider);
-}
-
-class _WidgetRestoreRef implements RestoreRef {
-  _WidgetRestoreRef(this._ref);
-
-  final WidgetRef _ref;
-
-  @override
-  T read<T>(dynamic provider) => _ref.read(provider);
-
-  @override
-  void invalidate(dynamic provider) => _ref.invalidate(provider);
-}
+typedef RestoreRef = RefBridge;
 
 /// Adapts a provider [Ref] to [RestoreRef], for callers that already hold one
 /// (the restore job).
-RestoreRef providerRestoreRef(Ref ref) => _ProviderRestoreRef(ref);
+RestoreRef providerRestoreRef(Ref ref) => providerRefBridge(ref);
 
 @riverpod
 void restoreMihonBackup(Ref ref, String path) {
-  unawaited(restoreMihonBackupAsync(_ProviderRestoreRef(ref), path));
+  unawaited(restoreMihonBackupAsync(providerRefBridge(ref), path));
 }
 
 /// Restores a Mihon backup from a screen that only holds a [WidgetRef].
@@ -407,7 +381,7 @@ Future<void> restoreMihonBackupFromWidget(
   String path, {
   MihonRestoreProgress? onProgress,
 }) => restoreMihonBackupAsync(
-  _WidgetRestoreRef(ref),
+  widgetRefBridge(ref),
   path,
   onProgress: onProgress,
 );

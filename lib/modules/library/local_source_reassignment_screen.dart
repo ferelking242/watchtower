@@ -4,6 +4,7 @@ import 'package:watchtower/eval/model/m_bridge.dart' show botToast;
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/modules/library/services/local_provider_reassignment.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 import 'package:watchtower/modules/mass_migration/widgets/mass_migration_widgets.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/language.dart';
@@ -125,7 +126,7 @@ class _LocalSourceReassignmentScreenState
       if (!mounted) return;
       setState(() => _currentTitle = item.name);
       final result = await reassignLocalItemToSource(
-        ref: ref,
+        ref: widgetRefBridge(ref),
         manga: item,
         destination: destination,
       );

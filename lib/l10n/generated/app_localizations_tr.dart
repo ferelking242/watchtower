@@ -13739,4 +13739,97 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get restore_done_restart_hint =>
       'Restart the app to apply every setting.';
+
+  @override
+  String get restore_phase_migrating => 'Fixing covers and dead sources…';
+
+  @override
+  String get restore_report_title => 'Restore report';
+
+  @override
+  String restore_report_notif_body(int mangas, int chapters, int extensions) {
+    return '$mangas titles · $chapters chapters · $extensions extension(s) ready';
+  }
+
+  @override
+  String get restore_report_entries => 'Titles';
+
+  @override
+  String get restore_report_chapters => 'Chapters';
+
+  @override
+  String get restore_report_history => 'History';
+
+  @override
+  String get restore_report_read => 'Read';
+
+  @override
+  String get restore_report_providers => 'Extensions';
+
+  @override
+  String get restore_report_section_sources => 'Restored by extension';
+
+  @override
+  String restore_report_source_counts(
+    int mangas,
+    int chapters,
+    int read,
+    int history,
+  ) {
+    return '$mangas titles · $chapters chapters · $read read · $history history';
+  }
+
+  @override
+  String restore_report_source_migrated(int count) {
+    return '$count migrated';
+  }
+
+  @override
+  String restore_report_source_repaired(int count) {
+    return '$count cover(s) recovered';
+  }
+
+  @override
+  String get restore_report_status_installed => 'Installed';
+
+  @override
+  String get restore_report_status_installed_now => 'Installed now';
+
+  @override
+  String get restore_report_status_migrated => 'Migrated';
+
+  @override
+  String get restore_report_status_unresolved => 'Not found';
+
+  @override
+  String get restore_report_unknown_extension => 'Unknown extension';
+
+  @override
+  String get restore_report_failed_title =>
+      'Extensions that could not be installed';
+
+  @override
+  String get restore_report_unresolved_title => 'Titles without a source';
+
+  @override
+  String get restore_report_unresolved_body =>
+      'No installed extension serves these titles and no match was found. Open one from the library to migrate it by hand.';
+
+  @override
+  String get restore_report_copy => 'Copy';
+
+  @override
+  String restore_report_elapsed(String duration) {
+    return 'Done in $duration';
+  }
+
+  @override
+  String get restore_report_close => 'Close';
+
+  @override
+  String get restore_report_restart => 'Restart';
+
+  @override
+  String get restore_report_keep_open =>
+      'This window closes by itself once every cover and provider is repaired.';
 }

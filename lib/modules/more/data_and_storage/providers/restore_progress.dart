@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:watchtower/modules/more/data_and_storage/providers/restore_report.dart';
 
 /// Steps a restore walks through, in execution order.
 enum RestorePhase {
@@ -7,6 +8,7 @@ enum RestorePhase {
   parsing,
   applying,
   extensions,
+  migrating,
   finished,
   failed,
 }
@@ -44,6 +46,7 @@ class RestoreProgressState {
     this.total = 0,
     this.detail,
     this.missing = const [],
+    this.report,
     this.error,
   });
 
@@ -56,6 +59,9 @@ class RestoreProgressState {
 
   /// Extensions the backup asked for that are not installed.
   final List<RestoreMissingExtension> missing;
+
+  /// Final summary, set once the restore and its repair pass are done.
+  final RestoreReport? report;
 
   final String? error;
 
@@ -79,6 +85,7 @@ class RestoreProgressState {
     int? total,
     String? detail,
     List<RestoreMissingExtension>? missing,
+    RestoreReport? report,
     String? error,
     bool clearDetail = false,
     bool clearError = false,
@@ -89,6 +96,7 @@ class RestoreProgressState {
       total: total ?? this.total,
       detail: clearDetail ? null : (detail ?? this.detail),
       missing: missing ?? this.missing,
+      report: report ?? this.report,
       error: clearError ? null : (error ?? this.error),
     );
   }
@@ -127,10 +135,11 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
     state = state.copyWith(missing: missing);
   }
 
-  void finish() {
+  void finish({RestoreReport? report}) {
     state = state.copyWith(
       phase: RestorePhase.finished,
       done: state.total,
+      report: report,
       detail: null,
     );
   }

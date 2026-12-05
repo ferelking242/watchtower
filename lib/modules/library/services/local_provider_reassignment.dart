@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:path/path.dart' as p;
 import 'package:watchtower/eval/model/m_chapter.dart';
@@ -15,6 +14,7 @@ import 'package:watchtower/modules/mass_migration/services/mass_migration_servic
 import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/download_series_metadata.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 
 /// Outcome of linking one local series to an extension.
 class LocalProviderReassignmentResult {
@@ -97,7 +97,7 @@ List<Source> localReassignmentSources(ItemType itemType) {
 /// under the destination extension's directory and every local path is
 /// rewritten.
 Future<LocalProviderReassignmentResult> reassignLocalItemToSource({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga manga,
   required Source destination,
   MManga? selectedCandidate,

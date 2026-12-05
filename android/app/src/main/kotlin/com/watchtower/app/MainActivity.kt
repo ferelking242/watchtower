@@ -599,8 +599,10 @@ package com.watchtower.app
                           result.success(null)
                       }
                       "restart" -> {
-                          restartApp()
                           result.success(null)
+                          restartApp(
+                              clearSession = call.argument<Boolean>("clearSession") ?: false
+                          )
                       }
                       else -> result.notImplemented()
                   }
@@ -760,31 +762,55 @@ package com.watchtower.app
       /**
        * Relaunches the app after a restore.
        *
-       * `System.exit(0)` on its own leaves the launcher with a dead task, so an
-       * alarm schedules the launch intent first and the process exits right
-       * after. A restore rewrites the database and the settings, and several of
-       * them are only read at startup.
+       * A restore rewrites the database and the settings, and several of them
+       * are only read at startup, so the only correct end state is a fresh
+       * launch. `CLEAR_TASK` rebuilds the activity (and its FlutterEngine)
+       * without waiting for an alarm, which is what made the old
+       * "restart" action merely close the app.
        */
       private fun restartApp(clearSession: Boolean = false) {
-          val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
           if (clearSession) {
               try {
                   File(filesDir, "clean_restart.flag").writeText("1")
               } catch (_: Exception) {
               }
           }
+          val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
           launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+
+          // Relaunch in place: CLEAR_TASK destroys this activity and creates a
+          // fresh one, which builds a new FlutterEngine and reruns `main()` —
+          // the fresh read of the restored settings the user expects. The old
+          // implementation only scheduled an alarm and then called exit(0):
+          // once the process was gone the pending alarm launch was treated as
+          // a background activity start and dropped, so the button just closed
+          // the app. Starting the activity while we are still foreground is
+          // allowed and needs no alarm permission.
+          try {
+              startActivity(launch)
+              return
+          } catch (e: Exception) {
+              Log.w("AppRestart", "in-place relaunch failed, using alarm", e)
+          }
+
+          // Fallback for OEMs that refuse the foreground relaunch: an
+          // alarm-clock launch is exempt from Doze and exact-alarm limits, and
+          // the exit is delayed so the alarm is committed first.
           val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
               PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
           else PendingIntent.FLAG_UPDATE_CURRENT
           val pending = PendingIntent.getActivity(this, 4711, launch, flags)
           val alarm = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-          alarm.set(
-              android.app.AlarmManager.RTC,
-              System.currentTimeMillis() + 150,
-              pending
+          val triggerAt = System.currentTimeMillis() + 800
+          try {
+              alarm.setAlarmClock(android.app.AlarmManager.AlarmClockInfo(triggerAt, pending), pending)
+          } catch (_: Exception) {
+              alarm.set(android.app.AlarmManager.RTC_WAKEUP, triggerAt, pending)
+          }
+          android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+              { Runtime.getRuntime().exit(0) },
+              700
           )
-          Runtime.getRuntime().exit(0)
       }
 
       private fun openDownloadedFile(filePath: String?) {

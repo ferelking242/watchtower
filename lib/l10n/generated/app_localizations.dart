@@ -24407,6 +24407,161 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart the app to apply every setting.'**
   String get restore_done_restart_hint;
+
+  /// No description provided for @restore_phase_migrating.
+  ///
+  /// In en, this message translates to:
+  /// **'Fixing covers and dead sources…'**
+  String get restore_phase_migrating;
+
+  /// No description provided for @restore_report_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore report'**
+  String get restore_report_title;
+
+  /// No description provided for @restore_report_notif_body.
+  ///
+  /// In en, this message translates to:
+  /// **'{mangas} titles · {chapters} chapters · {extensions} extension(s) ready'**
+  String restore_report_notif_body(int mangas, int chapters, int extensions);
+
+  /// No description provided for @restore_report_entries.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles'**
+  String get restore_report_entries;
+
+  /// No description provided for @restore_report_chapters.
+  ///
+  /// In en, this message translates to:
+  /// **'Chapters'**
+  String get restore_report_chapters;
+
+  /// No description provided for @restore_report_history.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get restore_report_history;
+
+  /// No description provided for @restore_report_read.
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get restore_report_read;
+
+  /// No description provided for @restore_report_providers.
+  ///
+  /// In en, this message translates to:
+  /// **'Extensions'**
+  String get restore_report_providers;
+
+  /// No description provided for @restore_report_section_sources.
+  ///
+  /// In en, this message translates to:
+  /// **'Restored by extension'**
+  String get restore_report_section_sources;
+
+  /// No description provided for @restore_report_source_counts.
+  ///
+  /// In en, this message translates to:
+  /// **'{mangas} titles · {chapters} chapters · {read} read · {history} history'**
+  String restore_report_source_counts(
+    int mangas,
+    int chapters,
+    int read,
+    int history,
+  );
+
+  /// No description provided for @restore_report_source_migrated.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} migrated'**
+  String restore_report_source_migrated(int count);
+
+  /// No description provided for @restore_report_source_repaired.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} cover(s) recovered'**
+  String restore_report_source_repaired(int count);
+
+  /// No description provided for @restore_report_status_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get restore_report_status_installed;
+
+  /// No description provided for @restore_report_status_installed_now.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed now'**
+  String get restore_report_status_installed_now;
+
+  /// No description provided for @restore_report_status_migrated.
+  ///
+  /// In en, this message translates to:
+  /// **'Migrated'**
+  String get restore_report_status_migrated;
+
+  /// No description provided for @restore_report_status_unresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Not found'**
+  String get restore_report_status_unresolved;
+
+  /// No description provided for @restore_report_unknown_extension.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown extension'**
+  String get restore_report_unknown_extension;
+
+  /// No description provided for @restore_report_failed_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Extensions that could not be installed'**
+  String get restore_report_failed_title;
+
+  /// No description provided for @restore_report_unresolved_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Titles without a source'**
+  String get restore_report_unresolved_title;
+
+  /// No description provided for @restore_report_unresolved_body.
+  ///
+  /// In en, this message translates to:
+  /// **'No installed extension serves these titles and no match was found. Open one from the library to migrate it by hand.'**
+  String get restore_report_unresolved_body;
+
+  /// No description provided for @restore_report_copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get restore_report_copy;
+
+  /// No description provided for @restore_report_elapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'Done in {duration}'**
+  String restore_report_elapsed(String duration);
+
+  /// No description provided for @restore_report_close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get restore_report_close;
+
+  /// No description provided for @restore_report_restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart'**
+  String get restore_report_restart;
+
+  /// No description provided for @restore_report_keep_open.
+  ///
+  /// In en, this message translates to:
+  /// **'This window closes by itself once every cover and provider is repaired.'**
+  String get restore_report_keep_open;
 }
 
 class _AppLocalizationsDelegate

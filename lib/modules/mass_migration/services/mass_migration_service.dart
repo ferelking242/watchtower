@@ -1,6 +1,5 @@
 import 'dart:collection';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/main.dart';
@@ -19,9 +18,10 @@ import 'package:watchtower/services/get_latest_updates.dart';
 import 'package:watchtower/services/get_popular.dart';
 import 'package:watchtower/services/search_.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 
 Future<void> migrateLibraryItem({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga oldManga,
   required MManga selectedManga,
   required MManga preview,
@@ -59,7 +59,7 @@ class _MigrationSnapshot {
 }
 
 _MigrationSnapshot _captureMigrationSnapshot({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga oldManga,
 }) {
   String? historyChapter;
@@ -240,7 +240,7 @@ void _restoreMigrationProgress({
 }
 
 Future<MassMigrationSearchResult> findBestMassMigrationMatch({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga manga,
   required Source destinationSource,
 }) async {
@@ -305,7 +305,7 @@ Future<MassMigrationSearchResult> findBestMassMigrationMatch({
 }
 
 Future<List<MManga>> _catalogCandidates(
-  WidgetRef ref,
+  RefBridge ref,
   Source source,
 ) async {
   final seenLinks = <String>{};
@@ -338,7 +338,7 @@ Future<List<MManga>> _catalogCandidates(
 }
 
 Future<MassMigrationResolvedItem> resolveMassMigrationItem({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga manga,
   required Source destinationSource,
 }) async {
@@ -363,7 +363,7 @@ Future<MassMigrationResolvedItem> resolveMassMigrationItem({
 }
 
 Future<MassMigrationSearchResult> _resolveSearchResult({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga manga,
   required Source destinationSource,
 }) {
@@ -375,7 +375,7 @@ Future<MassMigrationSearchResult> _resolveSearchResult({
 }
 
 Future<MassMigrationResolvedItem> _resolveMatchedPreview({
-  required WidgetRef ref,
+  required RefBridge ref,
   required Manga manga,
   required Source destinationSource,
   required MassMigrationSearchResult searchResult,
@@ -530,6 +530,38 @@ String? extractMigrationChapterNumber(String chapterName) {
         multiLine: true,
       ).firstMatch(chapterName)?.group(0) ??
       RegExp(r'\s*(\d+)\s*', multiLine: true).firstMatch(chapterName)?.group(0);
+}
+
+/// Best candidate for [manga] among [candidates], or `null` when even the
+/// best one scores below [minScore].
+///
+/// The manual mass-migration flow lets the user review a weak match; the
+/// restore repair pass migrates without a human in the loop, so it needs the
+/// same scoring with a floor.
+MManga? pickBestMassMigrationCandidate({
+  required Manga manga,
+  required List<String> queries,
+  required List<MManga> candidates,
+  double minScore = 55,
+}) {
+  if (candidates.isEmpty) return null;
+  final ranked = [...candidates]
+    ..sort((left, right) {
+      final leftScore = _scoreCandidate(
+        manga: manga,
+        queries: queries,
+        candidate: left,
+      );
+      final rightScore = _scoreCandidate(
+        manga: manga,
+        queries: queries,
+        candidate: right,
+      );
+      return rightScore.compareTo(leftScore);
+    });
+  final best = ranked.first;
+  final score = _scoreCandidate(manga: manga, queries: queries, candidate: best);
+  return score >= minScore ? best : null;
 }
 
 MManga _selectBestCandidate({

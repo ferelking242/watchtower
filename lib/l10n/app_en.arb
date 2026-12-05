@@ -4605,5 +4605,80 @@
     }
   },
   "restore_missing_none": "Every extension used by this backup is installed.",
-  "restore_done_restart_hint": "Restart the app to apply every setting."
+  "restore_done_restart_hint": "Restart the app to apply every setting.",
+  "restore_phase_migrating": "Fixing covers and dead sources…",
+  "restore_report_title": "Restore report",
+  "restore_report_notif_body": "{mangas} titles · {chapters} chapters · {extensions} extension(s) ready",
+  "@restore_report_notif_body": {
+    "placeholders": {
+      "mangas": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      },
+      "extensions": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_report_entries": "Titles",
+  "restore_report_chapters": "Chapters",
+  "restore_report_history": "History",
+  "restore_report_read": "Read",
+  "restore_report_providers": "Extensions",
+  "restore_report_section_sources": "Restored by extension",
+  "restore_report_source_counts": "{mangas} titles · {chapters} chapters · {read} read · {history} history",
+  "@restore_report_source_counts": {
+    "placeholders": {
+      "mangas": {
+        "type": "int"
+      },
+      "chapters": {
+        "type": "int"
+      },
+      "read": {
+        "type": "int"
+      },
+      "history": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_report_source_migrated": "{count} migrated",
+  "@restore_report_source_migrated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_report_source_repaired": "{count} cover(s) recovered",
+  "@restore_report_source_repaired": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_report_status_installed": "Installed",
+  "restore_report_status_installed_now": "Installed now",
+  "restore_report_status_migrated": "Migrated",
+  "restore_report_status_unresolved": "Not found",
+  "restore_report_unknown_extension": "Unknown extension",
+  "restore_report_failed_title": "Extensions that could not be installed",
+  "restore_report_unresolved_title": "Titles without a source",
+  "restore_report_unresolved_body": "No installed extension serves these titles and no match was found. Open one from the library to migrate it by hand.",
+  "restore_report_copy": "Copy",
+  "restore_report_elapsed": "Done in {duration}",
+  "@restore_report_elapsed": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_report_close": "Close",
+  "restore_report_restart": "Restart",
+  "restore_report_keep_open": "This window closes by itself once every cover and provider is repaired."
 }

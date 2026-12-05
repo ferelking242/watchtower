@@ -210,13 +210,16 @@ class RestoreNotificationService {
     }
   }
 
-  /// Asks the platform to relaunch the app. Android kills the process after
-  /// scheduling the launch intent; other platforms fall back to nothing (the
-  /// user is told to restart manually).
-  Future<void> restartApp() async {
+  /// Relaunches the app so the restored settings are read again.
+  ///
+  /// `clearSession` drops the saved screen: otherwise the relaunch would
+  /// reopen this very restore box on top of the freshly restored library.
+  Future<void> restartApp({bool clearSession = true}) async {
     if (kIsWeb || !Platform.isAndroid) return;
     try {
-      await _ch.invokeMethod<void>('restart');
+      await _ch.invokeMethod<void>('restart', {
+        'clearSession': clearSession,
+      });
     } catch (e) {
       AppLogger.log(
         'RestoreNotificationService restart failed: $e',

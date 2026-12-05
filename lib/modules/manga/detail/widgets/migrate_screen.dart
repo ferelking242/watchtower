@@ -22,6 +22,7 @@ import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/constant.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/utils/language.dart';
 import 'package:watchtower/modules/widgets/bottom_text_widget.dart';
@@ -620,7 +621,7 @@ class _MigrationMangaGlobalImageCardState
 
   Future<void> _migrateManga(MManga preview) async {
     await migrateLibraryItem(
-      ref: ref,
+      ref: widgetRefBridge(ref),
       oldManga: widget.oldManga,
       selectedManga: widget.manga,
       preview: preview,

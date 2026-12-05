@@ -26,6 +26,7 @@ import 'package:watchtower/services/search_.dart';
 import 'package:watchtower/services/video_cover_extractor.dart';
 import 'package:watchtower/utils/chapter_label.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/ref_bridge.dart';
 import 'package:watchtower/utils/intelligent_search.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/utils.dart';
@@ -256,7 +257,7 @@ Future<int> linkLocalDownloadsToExtensions({
     }
 
     final result = await reassignLocalItemToSource(
-      ref: ref,
+      ref: widgetRefBridge(ref),
       manga: manga,
       destination: source,
       selectedCandidate: candidate,

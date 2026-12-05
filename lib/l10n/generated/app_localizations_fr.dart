@@ -13891,4 +13891,98 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get restore_done_restart_hint =>
       'Redémarrez l’application pour appliquer tous les réglages.';
+
+  @override
+  String get restore_phase_migrating =>
+      'Réparation des couvertures et des sources mortes…';
+
+  @override
+  String get restore_report_title => 'Compte rendu de la restauration';
+
+  @override
+  String restore_report_notif_body(int mangas, int chapters, int extensions) {
+    return '$mangas titres · $chapters chapitres · $extensions extension(s) prête(s)';
+  }
+
+  @override
+  String get restore_report_entries => 'Titres';
+
+  @override
+  String get restore_report_chapters => 'Chapitres';
+
+  @override
+  String get restore_report_history => 'Historique';
+
+  @override
+  String get restore_report_read => 'Lus';
+
+  @override
+  String get restore_report_providers => 'Extensions';
+
+  @override
+  String get restore_report_section_sources => 'Restauré par extension';
+
+  @override
+  String restore_report_source_counts(
+    int mangas,
+    int chapters,
+    int read,
+    int history,
+  ) {
+    return '$mangas titres · $chapters chapitres · $read lus · $history historique';
+  }
+
+  @override
+  String restore_report_source_migrated(int count) {
+    return '$count migré(s)';
+  }
+
+  @override
+  String restore_report_source_repaired(int count) {
+    return '$count couverture(s) récupérée(s)';
+  }
+
+  @override
+  String get restore_report_status_installed => 'Installée';
+
+  @override
+  String get restore_report_status_installed_now => 'Installée maintenant';
+
+  @override
+  String get restore_report_status_migrated => 'Migré';
+
+  @override
+  String get restore_report_status_unresolved => 'Introuvable';
+
+  @override
+  String get restore_report_unknown_extension => 'Extension inconnue';
+
+  @override
+  String get restore_report_failed_title =>
+      'Extensions qui n’ont pas pu être installées';
+
+  @override
+  String get restore_report_unresolved_title => 'Titres sans source';
+
+  @override
+  String get restore_report_unresolved_body =>
+      'Aucune extension installée ne sert ces titres et aucune correspondance n’a été trouvée. Ouvrez-en un depuis la bibliothèque pour le migrer à la main.';
+
+  @override
+  String get restore_report_copy => 'Copier';
+
+  @override
+  String restore_report_elapsed(String duration) {
+    return 'Terminé en $duration';
+  }
+
+  @override
+  String get restore_report_close => 'Fermer';
+
+  @override
+  String get restore_report_restart => 'Redémarrer';
+
+  @override
+  String get restore_report_keep_open =>
+      'Cette fenêtre se ferme d’elle-même quand toutes les couvertures et tous les fournisseurs sont réparés.';
 }
