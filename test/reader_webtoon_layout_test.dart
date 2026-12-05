@@ -50,7 +50,7 @@ void main() {
     test('open in paged vertical with page gaps', () {
       final settings = Settings();
       expect(settings.defaultReaderMode, ReaderMode.vertical);
-      expect(settings.showPageGaps, isTrue);
+      expect(settings.showPageGaps, isFalse);
     });
   });
 

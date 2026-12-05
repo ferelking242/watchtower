@@ -1,4 +1,5 @@
 import 'package:isar_community/isar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/log/logger.dart';
@@ -150,6 +151,66 @@ void healSettingsRecord({required Isar isar}) {
     AppLogger.log(
       'healSettingsRecord: erreur inattendue pendant la vérification du '
       'record Settings (ignorée, l\'app continue)',
+      logLevel: LogLevel.error,
+      error: e,
+      stackTrace: st,
+    );
+  }
+}
+
+
+const _readerPagedDefaultsMigrationKey = 'readerPagedDefaultsV1';
+
+/// One-off correction of reader defaults that shipped wrong.
+///
+/// A previous build defaulted to a continuous strip with page gaps and applied
+/// border cropping in that strip. On real manga pages this merged separate
+/// images into one column (bad seams) and cropped into white art/bubbles
+/// (unreadable), and a stored mode kept it on after the default changed.
+///
+/// Runs once, guarded by a SharedPreferences flag: stored continuous modes
+/// become paged, gaps are hidden and border cropping is turned off, matching
+/// Mihon's defaults. The user can re-enable any of them afterwards.
+Future<void> migrateReaderDefaults({required Isar isar}) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_readerPagedDefaultsMigrationKey) ?? false) return;
+
+    final stored = isar.settings.getSync(kSettingsId);
+    if (stored != null) {
+      var modeChanged = false;
+      final modes = (stored.personalReaderModeList ?? <PersonalReaderMode>[])
+          .map((mode) {
+            if (mode.readerMode != ReaderMode.verticalContinuous) return mode;
+            modeChanged = true;
+            return PersonalReaderMode()
+              ..mangaId = mode.mangaId
+              ..readerMode = ReaderMode.vertical;
+          })
+          .toList();
+      final defaultChanged =
+          stored.defaultReaderMode == ReaderMode.verticalContinuous;
+      if (modeChanged ||
+          defaultChanged ||
+          stored.showPageGaps != false ||
+          stored.cropBorders != false) {
+        isar.writeTxnSync(() {
+          isar.settings.putAllSync([
+            stored
+              ..defaultReaderMode = defaultChanged
+                  ? ReaderMode.vertical
+                  : stored.defaultReaderMode
+              ..personalReaderModeList = modes
+              ..showPageGaps = false
+              ..cropBorders = false,
+          ]);
+        });
+      }
+    }
+    await prefs.setBool(_readerPagedDefaultsMigrationKey, true);
+  } catch (e, st) {
+    AppLogger.log(
+      'migrateReaderDefaults: correction des défauts de lecture ignorée',
       logLevel: LogLevel.error,
       error: e,
       stackTrace: st,

@@ -818,7 +818,7 @@ class _MangaChapterPageGalleryState
     _continuousScrollAxis = isHorizontalContinuaous
         ? Axis.horizontal
         : Axis.vertical;
-    if (cropBorders) {
+    if (cropBorders && !_isContinuousMode()) {
       // Pass a flat [pages] index: the paged view counts double-page spreads
       // (one index = two pages), the continuous list counts pages.
       final flatCenter = _isContinuousMode()
@@ -1585,13 +1585,9 @@ class _MangaChapterPageGalleryState
           _triggerPrevChapterPreload();
         }
 
-        // ── "Rogner les bordures" in continuous modes ──
-        // Paged modes crop through onPageChanged; the continuous list never
-        // fires it, so without this the option did nothing while scrolling
-        // (only the handful of pages the initial window covered got cropped).
-        if (ref.read(cropBordersStateProvider)) {
-          _processCropBorders(center: _currentIndex);
-        }
+        // Mihon's webtoon/long-strip reader does not crop borders: cropping
+        // changes a page's height after it is laid out, so the strip reflows
+        // and the pages stop lining up. Paged modes still crop onPageChanged.
 
         final idx = pages[_currentIndex!].index;
         if (idx != null) {

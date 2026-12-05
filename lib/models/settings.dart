@@ -527,7 +527,7 @@ class Settings {
     this.libraryFilterNovelTrackingType = 0,
     this.keepScreenOnReader = true,
     this.webtoonSidePadding = 0,
-    this.showPageGaps = true,
+    this.showPageGaps = false,
     this.volumeButtonNavigation = false,
     this.invertVolumeButtonNavigation = false,
     this.autoReadDuplicateChapters = false,

@@ -672,7 +672,7 @@ class ShowPageGapsState extends _$ShowPageGapsState {
   @override
   bool build() {
     return (isar.settings.getSync(kSettingsId) ?? Settings()).showPageGaps ??
-        true;
+        false;
   }
 
   void set(bool value) {

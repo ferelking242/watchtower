@@ -1120,11 +1120,15 @@ must not leak into watch code paths or logs:
   the same edges and the strip zigzags. Loading/failed placeholders reserve the
   same width for the same reason. Paged and horizontal readers keep their
   natural width.
-- A fresh install opens in paged `vertical` with page gaps shown, matching
+- A fresh install opens in paged `vertical` with page gaps hidden, matching
   Mihon's default reading mode. Do not default to a continuous strip: it merges
   separate page images into one column and upscales them, which reads as badly
   merged and blurry. Changing either default must update the `Settings`
   constructor, the `Settings.fromJson` fallback and `ShowPageGapsState.build`.
+- `migrateReaderDefaults` (`settings_store.dart`, called once from `main.dart`)
+  rewrites a stored `verticalContinuous` mode (default and per-manga), hides
+  page gaps and turns border cropping off. A previous build shipped those
+  defaults and users kept them after the default changed.
 
 ## Crop borders (Rust isolate)
 - `process_crop_image` (`rust/src/api/image.rs`) must only drop **whole uniform
@@ -1138,6 +1142,9 @@ must not leak into watch code paths or logs:
   it, and `_processCropBordersAt` drops the page marker on a null result so the
   next window pass retries instead of leaving the page uncropped for the
   session. `_processCropBorders` crops the visible page first.
+- Never crop in continuous/webtoon modes, like Mihon's long-strip reader:
+  cropping changes a page's height after layout, so the strip reflows and the
+  pages stop lining up. Only paged modes crop, from `onPageChanged`.
 
 ## Library automatic updates
 - `LibraryAutoUpdater` (`lib/services/library_auto_updater.dart`) is started and

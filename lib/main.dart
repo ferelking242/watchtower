@@ -468,7 +468,10 @@ void main(List<String> args) async {
         // `isar` is a `late` global: touching it after a failed open throws a
         // LateInitializationError out of `main()`, which is the very freeze
         // this block is here to prevent.
-        if (dbReady) healSettingsRecord(isar: isar);
+        if (dbReady) {
+          healSettingsRecord(isar: isar);
+          await migrateReaderDefaults(isar: isar);
+        }
         // _ensureLocalSources() is intentionally deferred to _postLaunchInit().
         // Running it here (before runApp) triggers Isar Rust FFI string_to_bytes
         // malloc on the main thread while memory is tight on iPhone 7 (2 GB).
