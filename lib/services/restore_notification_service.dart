@@ -197,7 +197,14 @@ class RestoreNotificationService {
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
         try {
-          GoRouter.of(context).push(progressRoute);
+          final router = GoRouter.of(context);
+          // The box is already on screen when the restore was started from the
+          // app; pushing it again would stack two copies of the same state.
+          if (router.routerDelegate.currentConfiguration.uri.toString() ==
+              progressRoute) {
+            return;
+          }
+          router.push(progressRoute);
         } catch (e) {
           AppLogger.log(
             'RestoreNotificationService could not open the progress box: $e',
