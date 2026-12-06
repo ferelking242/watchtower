@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive/hive.dart';
 import 'package:http/http.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/manga.dart';
@@ -30,23 +31,54 @@ class OnlyIncludePinnedSourceState extends _$OnlyIncludePinnedSourceState {
   }
 }
 
+const _kUiPrefsBox = 'ui_prefs';
+const _kShowNsfwKey = 'show_nsfw';
+
+Box? get _uiPrefs =>
+    Hive.isBoxOpen(_kUiPrefsBox) ? Hive.box(_kUiPrefsBox) : null;
+
+bool _readShowNsfw() {
+  final stored = _uiPrefs?.get(_kShowNsfwKey);
+  if (stored is bool) return stored;
+  // One-time migration from the legacy Isar Settings field. A corrupt Settings
+  // record must not hide adult sources, so a failed read falls back to on.
+  bool? legacy;
+  try {
+    legacy = isar.settings.getSync(kSettingsId)?.showNSFW;
+  } catch (_) {}
+  final value = legacy ?? true;
+  try {
+    _uiPrefs?.put(_kShowNsfwKey, value);
+  } catch (_) {}
+  return value;
+}
+
 @riverpod
 class ShowNSFWState extends _$ShowNSFWState {
   @override
-  bool build() {
-    return (isar.settings.getSync(kSettingsId) ?? Settings()).showNSFW ?? true;
-  }
+  bool build() => _readShowNsfw();
 
   void set(bool value) {
-    final settings = isar.settings.getSync(kSettingsId);
+    // Hive is the source of truth: it survives a repair or restore of the
+    // Isar Settings record, which is what used to turn this switch off on
+    // every restart.
+    try {
+      _uiPrefs?.put(_kShowNsfwKey, value);
+    } catch (_) {}
+    // Best-effort mirror for backup/sync consumers that still read Settings.
+    try {
+      final settings = isar.settings.getSync(kSettingsId);
+      if (settings != null) {
+        isar.writeTxnSync(
+          () => isar.settings.putSync(
+            settings
+              ..showNSFW = value
+              ..updatedAt = DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
+      }
+    } catch (_) {}
     state = value;
-    isar.writeTxnSync(
-      () => isar.settings.putSync(
-        settings!
-          ..showNSFW = value
-          ..updatedAt = DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
   }
 }
 

@@ -510,7 +510,7 @@ const _kTabGames = 4;
 const _kTabMusic = 5;
 const _kTabShort = 8;
 const _kTabBinary = 6;
-const _kTabTools = 7;
+const _kTabPlugins = 7;
 
 class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     with TickerProviderStateMixin {
@@ -1243,7 +1243,7 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
             .toList();
       case _kTabBinary:
         return [];
-      case _kTabTools:
+      case _kTabPlugins:
         return [];
       default:
         return _all;
@@ -5512,6 +5512,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           case 4:
           case 5:
           case 6:
+          case _kTabPlugins:
             if (!_tabMatches(entry)) continue;
         }
       }
@@ -5592,6 +5593,8 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         return entry.itemType == 2;
       case 6:
         return entry.itemType == 6;
+      case _kTabPlugins:
+        return false;
     }
     return true;
   }
@@ -6041,7 +6044,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             ),
           ),
           if (!_searching) _buildTabs(),
-          if (widget.error != null && widget.entries.isEmpty)
+          if (!_searching && _tab == _kTabPlugins) ...[
+            ..._buildPluginsSlivers(),
+          ] else if (widget.error != null && widget.entries.isEmpty)
             SliverFillRemaining(hasScrollBody: false, child: _buildError())
           else if (widget.loading && widget.entries.isEmpty)
             SliverToBoxAdapter(
@@ -6069,7 +6074,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             SliverToBoxAdapter(
               child: _buildSectionTitle(
                 l10n.marketplace_all_extensions(
-                  _tabLabelsFor(context.l10n)[_tab],
+                  _tabLabelsFor(context.l10n)[
+                    _tab < MarketplaceTab.values.length
+                        ? _tab
+                        : MarketplaceTab.values.length - 1
+                  ],
                 ),
               ),
             ),
@@ -7005,6 +7014,13 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
       if (mounted) _searchFocus.requestFocus();
     });
   }
+
+  List<Widget> _buildPluginsSlivers() => const [
+    SliverToBoxAdapter(child: SizedBox(height: 4)),
+    SliverToBoxAdapter(child: PluginsSection()),
+    SliverToBoxAdapter(child: _MusicPluginsSection()),
+    SliverToBoxAdapter(child: SizedBox(height: 120)),
+  ];
 
   Widget _buildSearchDiscovery() {
     final popular = _popularSearches;

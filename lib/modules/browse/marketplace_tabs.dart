@@ -17,7 +17,10 @@ enum MarketplaceTab {
   novels(Broken.book_1),
 
   /// Vertical short dramas (ReelShort-style sources).
-  short(Broken.video_vertical);
+  short(Broken.video_vertical),
+
+  /// Native plugins, tools and downloadable engines.
+  plugins(Broken.element_4);
 
   const MarketplaceTab(this.icon);
 
@@ -31,5 +34,6 @@ enum MarketplaceTab {
     games => l10n.catalog_tab_games,
     novels => l10n.catalog_tab_novels,
     short => 'Short',
+    plugins => l10n.nav_plugin,
   };
 }

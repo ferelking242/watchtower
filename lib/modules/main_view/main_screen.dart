@@ -406,63 +406,36 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           }
         }
 
-        // ── Browse always in dock, Marketplace always in menu ─────────
-        final inMarketplaceSubDock =
-            location == '/marketplace' ||
-            location == '/marketplace/plugins' ||
-            location == '/marketplace/search';
-        if (inMarketplaceSubDock) {
-          dest = [
-            '_disableMarketplaceSwitch',
-            '/marketplace',
-            '/marketplace/plugins',
-            '/marketplace/search',
-          ];
-          final marketIndex = dest.indexOf(location ?? '/marketplace');
-          currentIndex = marketIndex >= 0 ? marketIndex : 1;
-        } else {
-          // Marketplace is menu-only in the normal dock. Browse keeps its place
-          // in the user's navigation order instead of being forced into the
-          // first row.
-          final _mktI = dest.indexOf('/marketplace');
-          if (_mktI >= 0 && _mktI < 4) {
-            dest = List<String>.from(dest)
-              ..removeAt(_mktI)
-              ..add('/marketplace');
-          }
-        }
-
         // ── NFile sub-dock: show back button when inside nfile routes ─
         if (location?.startsWith('/nfile') == true) {
           dest = ['_nfileBack', ...dest];
         }
 
         // ── 5-item dock cap ───────────────────────────────────────────
-        // Marketplace is a menu-only route in the normal dock. Keep it in
-        // the menu explicitly even when a custom navigation order has fewer
-        // than four visible destinations.
-        final _dockDest = inMarketplaceSubDock
-            ? dest
-            : dest.where((nav) => nav != '/marketplace').toList();
-        if (!inMarketplaceSubDock) {
-          final effectiveLocation = location ?? _defaultLocation;
-          final dockIndex = _dockDest.indexOf(effectiveLocation);
-          if (dockIndex >= 0) {
-            currentIndex = dockIndex;
-          } else if (libLocationRegex.hasMatch(effectiveLocation) &&
-              _dockDest.contains('_enableLibSwitch')) {
-            // The Hub entry stands in for every individual library route on
-            // the classic dock / tablet rail, which select by index. Without
-            // this the highlighted item stayed on the previous tab (Hub was
-            // left uncoloured when a library page was open).
-            currentIndex = _dockDest.indexOf('_enableLibSwitch');
-          }
+        // Marketplace is menu-only: the Marketplace page now carries its own
+        // Plugins tab, so it no longer injects a Store / Plugins / Search
+        // sub-dock over the normal navigation.
+        final _dockDest = dest.where((nav) => nav != '/marketplace').toList();
+        final effectiveLocation = location ?? _defaultLocation;
+        final dockIndex = _dockDest.indexOf(effectiveLocation);
+        if (dockIndex >= 0) {
+          currentIndex = dockIndex;
+        } else if (libLocationRegex.hasMatch(effectiveLocation) &&
+            _dockDest.contains('_enableLibSwitch')) {
+          // The Hub entry stands in for every individual library route on
+          // the classic dock / tablet rail, which select by index. Without
+          // this the highlighted item stayed on the previous tab (Hub was
+          // left uncoloured when a library page was open).
+          currentIndex = _dockDest.indexOf('_enableLibSwitch');
         }
         final _cappedDest = _dockDest.take(5).toList();
         final _overflowRoutes = <String>[
-          if (!inMarketplaceSubDock) '/marketplace',
+          '/marketplace',
           if (_dockDest.length > 5) ..._dockDest.sublist(5),
         ];
+        if (currentIndex >= _cappedDest.length) {
+          currentIndex = _cappedDest.isEmpty ? 0 : _cappedDest.length - 1;
+        }
 
         final menuOpen = ref.watch(menuOpenProvider);
         final incognitoMode = ref.watch(incognitoModeStateProvider);
