@@ -4349,5 +4349,35 @@
         "type": "int"
       }
     }
-  }
+  },
+  "restore_export_report": "Exporter le compte rendu",
+  "restore_export_failed": "Export impossible : {error}",
+  "@restore_export_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_source_details": "{covers} sur {titles} titres ont une couverture dans la sauvegarde",
+  "@restore_source_details": {
+    "placeholders": {
+      "covers": {
+        "type": "int"
+      },
+      "titles": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_source_show_titles": "Voir {count} titres",
+  "@restore_source_show_titles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_source_error_unpublished": "Publiée par aucun dépôt",
+  "restore_source_error_repo": "Son dépôt a disparu"
 }

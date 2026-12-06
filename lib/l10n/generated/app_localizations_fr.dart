@@ -14064,4 +14064,28 @@ class AppLocalizationsFr extends AppLocalizations {
   String restore_report_source_unresolved(int count) {
     return '$count introuvable(s)';
   }
+
+  @override
+  String get restore_export_report => 'Exporter le compte rendu';
+
+  @override
+  String restore_export_failed(String error) {
+    return 'Export impossible : $error';
+  }
+
+  @override
+  String restore_source_details(int covers, int titles) {
+    return '$covers sur $titles titres ont une couverture dans la sauvegarde';
+  }
+
+  @override
+  String restore_source_show_titles(int count) {
+    return 'Voir $count titres';
+  }
+
+  @override
+  String get restore_source_error_unpublished => 'Publiée par aucun dépôt';
+
+  @override
+  String get restore_source_error_repo => 'Son dépôt a disparu';
 }

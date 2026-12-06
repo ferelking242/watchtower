@@ -1,7 +1,13 @@
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -33,6 +39,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
 
   int _tab = _progressTab;
   bool _installing = false;
+  final Set<String> _expanded = {};
 
   @override
   Widget build(BuildContext context) {
@@ -88,13 +95,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               Text(
-                state.isFailed
-                    ? l10n.restore_screen_failed
-                    : state.isFinished
-                    ? l10n.restore_screen_done
-                    : state.isRunning
-                    ? _phaseLabel(l10n, state.phase)
-                    : l10n.restore_screen_waiting,
+                _headerSubtitle(l10n, state),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
@@ -119,21 +120,24 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     );
   }
 
+  String _headerSubtitle(AppLocalizations l10n, RestoreProgressState state) {
+    if (state.isFailed) return l10n.restore_screen_failed;
+    if (state.isFinished) return l10n.restore_screen_done;
+    if (state.isRunning) return _phaseLabel(l10n, state.phase);
+    return l10n.restore_screen_waiting;
+  }
+
   // ── Dock ───────────────────────────────────────────────────────────────
 
   Widget _dock(AppLocalizations l10n, RestoreProgressState state) {
-    final items = <(IconData, String, String?)>[
+    final items = <(IconData, String, int?)>[
       (Icons.timeline_rounded, l10n.restore_tab_progress, null),
       (
         Icons.extension_rounded,
         l10n.restore_tab_extensions,
-        state.sources.isEmpty ? null : '${state.sources.length}',
+        state.failedSourceCount == 0 ? null : state.failedSourceCount,
       ),
-      (
-        Icons.history_rounded,
-        l10n.restore_tab_log,
-        state.log.isEmpty ? null : '${state.log.length}',
-      ),
+      (Icons.history_rounded, l10n.restore_tab_log, null),
       (Icons.receipt_long_rounded, l10n.restore_tab_report, null),
     ];
     return SizedBox(
@@ -185,21 +189,16 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: selected
-                            ? cs.onPrimary.withValues(alpha: 0.22)
-                            : cs.onSurface.withValues(alpha: 0.10),
+                            ? cs.onPrimary.withValues(alpha: 0.24)
+                            : cs.error.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
-                        badge,
+                        '$badge',
                         style: Theme.of(context).textTheme.labelSmall
                             ?.copyWith(
-                              color: selected
-                                  ? cs.onPrimary
-                                  : cs.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
+                              color: selected ? cs.onPrimary : cs.error,
+                              fontWeight: FontWeight.w800,
                             ),
                       ),
                     ),
@@ -227,101 +226,92 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
   Widget _progressTabView(AppLocalizations l10n, RestoreProgressState state) {
     final cs = Theme.of(context).colorScheme;
     final detail = state.detail;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-      children: [
-        Center(child: _ProgressRing(state: state, phaseIcon: _phaseIcon)),
-        const SizedBox(height: 22),
-        Text(
-          state.isFailed
-              ? l10n.restore_screen_failed
-              : state.isFinished
-              ? l10n.restore_screen_done
-              : state.isRunning
-              ? _phaseLabel(l10n, state.phase)
-              : l10n.restore_screen_title,
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        if (detail != null && detail.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            detail,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-        ],
-        const SizedBox(height: 6),
-        Text(
-          state.total > 0
-              ? l10n.restore_progress_count(state.done, state.total)
-              : l10n.restore_screen_waiting,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: cs.onSurfaceVariant,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 22),
-        _statWrap(l10n, state),
-        if (state.error != null && state.error!.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: cs.errorContainer.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: cs.error.withValues(alpha: 0.22)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Broken.danger, size: 18, color: cs.error),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    state.error!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: cs.onErrorContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-        if (state.isRunning) ...[
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Icon(
-                Icons.cloud_sync_rounded,
-                size: 16,
-                color: cs.onSurfaceVariant,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final ringSize = (constraints.maxWidth * 0.66).clamp(200.0, 320.0);
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+          children: [
+            Center(
+              child: _ProgressRing(
+                state: state,
+                size: ringSize,
+                phaseIcon: _phaseIcon,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.restore_background_hint,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              state.isFailed
+                  ? l10n.restore_screen_failed
+                  : state.isFinished
+                  ? l10n.restore_screen_done
+                  : state.isRunning
+                  ? _phaseLabel(l10n, state.phase)
+                  : l10n.restore_screen_title,
+              textAlign: TextAlign.center,
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            if (detail != null && detail.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                detail,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
                 ),
               ),
             ],
-          ),
-        ],
-      ],
+            if (state.total > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                l10n.restore_progress_count(state.done, state.total),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 22),
+            _statStrip(l10n, state),
+            if (state.error != null && state.error!.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: cs.errorContainer.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: cs.error.withValues(alpha: 0.22)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Broken.danger, size: 18, color: cs.error),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        state.error!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _statWrap(AppLocalizations l10n, RestoreProgressState state) {
+  /// Five coloured tiles: the numbers of the restore at a glance.
+  Widget _statStrip(AppLocalizations l10n, RestoreProgressState state) {
     final report = state.report;
     final titles =
         report?.mangaCount ??
@@ -335,56 +325,86 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     final history =
         report?.historyCount ??
         state.sources.fold<int>(0, (sum, source) => sum + source.historyCount);
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        _statTile(l10n.restore_report_entries, '$titles'),
-        _statTile(l10n.restore_report_chapters, '$chapters'),
-        _statTile(l10n.restore_report_read, '$read'),
-        _statTile(l10n.restore_report_history, '$history'),
-        _statTile(
-          l10n.restore_report_providers,
-          report != null
-              ? '${report.installedProviderCount}/${report.providerCount}'
-              : '${state.installedSourceCount}/${state.sources.length}',
-        ),
-      ],
-    );
-  }
+    final installed = report != null
+        ? report.installedProviderCount
+        : state.installedSourceCount;
+    final providers = report != null
+        ? report.providerCount
+        : state.sources.length;
 
-  Widget _statTile(String label, String value) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      width: 104,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        color: cs.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.onSurface.withValues(alpha: 0.06)),
+    final tiles = <(IconData, Color, String, String)>[
+      (Icons.menu_book_rounded, const Color(0xFF6C8CFF), '$titles', l10n.restore_report_entries),
+      (Icons.list_alt_rounded, const Color(0xFFB07CFF), '$chapters', l10n.restore_report_chapters),
+      (Icons.check_circle_rounded, const Color(0xFF3DDC97), '$read', l10n.restore_report_read),
+      (Icons.history_rounded, const Color(0xFFFFB020), '$history', l10n.restore_report_history),
+      (
+        Icons.extension_rounded,
+        const Color(0xFF2FD3E1),
+        '$installed/$providers',
+        l10n.restore_report_providers,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    ];
+
+    return SizedBox(
+      height: 112,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        itemCount: tiles.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 10),
+        itemBuilder: (context, index) {
+          final (icon, color, value, label) = tiles[index];
+          return Container(
+            width: 132,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  color.withValues(alpha: 0.22),
+                  color.withValues(alpha: 0.06),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 17, color: color),
+                ),
+                const Spacer(),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -395,7 +415,6 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     AppLocalizations l10n,
     RestoreProgressState state,
   ) {
-    final cs = Theme.of(context).colorScheme;
     if (state.sources.isEmpty) {
       return _emptyState(
         icon: Icons.extension_off_rounded,
@@ -418,67 +437,78 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
               source.state == RestoreSourceState.failed ||
               source.state == RestoreSourceState.unavailable,
         );
-    return ListView(
+
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l10n.restore_extensions_summary(
-                    state.installedSourceCount,
-                    state.sources.length,
-                  ),
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (state.failedSourceCount > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.error.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '${state.failedSourceCount}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: cs.error,
-                      fontWeight: FontWeight.w700,
+      itemCount: sources.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          final cs = Theme.of(context).colorScheme;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l10n.restore_extensions_summary(
+                          state.installedSourceCount,
+                          state.sources.length,
+                        ),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (state.failedSourceCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.error.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${state.failedSourceCount}',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: cs.error,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-        ),
-        if (canRetry) ...[
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: _installing ? null : () => _install(l10n, retryable),
-              icon: _installing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.download_rounded, size: 18),
-              label: Text(l10n.restore_extensions_retry),
+                if (canRetry) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _installing
+                        ? null
+                        : () => _install(l10n, retryable),
+                    icon: _installing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Broken.document_download, size: 18),
+                    label: Text(l10n.restore_extensions_retry),
+                  ),
+                ],
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        for (final source in sources) ...[
-          _sourceCard(l10n, source),
-          const SizedBox(height: 10),
-        ],
-      ],
+          );
+        }
+        final source = sources[index - 1];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _sourceCard(l10n, source),
+        );
+      },
     );
   }
 
@@ -486,7 +516,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     final cs = Theme.of(context).colorScheme;
     final (color, label, icon) = switch (source.state) {
       RestoreSourceState.installed => (
-        cs.primary,
+        const Color(0xFF3DDC97),
         l10n.restore_report_status_installed,
         Icons.check_circle_rounded,
       ),
@@ -511,41 +541,298 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
         Icons.schedule_rounded,
       ),
     };
+    final key = normalizeSourceName(source.name);
+    final expanded = _expanded.contains(key);
+
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withValues(alpha: 0.22)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            color.withValues(alpha: 0.16),
+            cs.surfaceContainerHigh.withValues(alpha: 0.45),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 20, color: color),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => setState(() {
+            if (expanded) {
+              _expanded.remove(key);
+            } else {
+              _expanded.add(key);
+            }
+          }),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      source.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    _SourceLogo(
+                      name: source.name,
+                      iconUrl: source.iconUrl,
+                      color: color,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _sourceLabel(l10n, source),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            l10n.restore_report_source_counts(
+                              source.mangaCount,
+                              source.chapterCount,
+                              source.readCount,
+                              source.historyCount,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      l10n.restore_report_source_counts(
-                        source.mangaCount,
-                        source.chapterCount,
-                        source.readCount,
-                        source.historyCount,
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(icon, size: 12, color: color),
+                              const SizedBox(width: 4),
+                              Text(
+                                label,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: color,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Icon(
+                          expanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 20,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (source.state == RestoreSourceState.installing) ...[
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      minHeight: 4,
+                      backgroundColor: cs.onSurface.withValues(alpha: 0.06),
+                      valueColor: AlwaysStoppedAnimation<Color>(cs.tertiary),
+                    ),
+                  ),
+                ],
+                if (source.error != null && source.error!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _errorLabel(l10n, source.error!),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: cs.error),
+                  ),
+                ],
+                if (source.previews.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _coverStrip(l10n, source),
+                ],
+                if (expanded) ...[
+                  const SizedBox(height: 12),
+                  _expandedDetails(l10n, source, color),
+                ],
+                if (source.migratedCount > 0 ||
+                    source.repairedCoverCount > 0 ||
+                    source.unresolvedCount > 0) ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (source.migratedCount > 0)
+                        _miniChip(
+                          l10n.restore_report_source_migrated(
+                            source.migratedCount,
+                          ),
+                          cs.primary,
+                        ),
+                      if (source.repairedCoverCount > 0)
+                        _miniChip(
+                          l10n.restore_report_source_repaired(
+                            source.repairedCoverCount,
+                          ),
+                          const Color(0xFF3DDC97),
+                        ),
+                      if (source.unresolvedCount > 0)
+                        _miniChip(
+                          l10n.restore_report_source_unresolved(
+                            source.unresolvedCount,
+                          ),
+                          cs.error,
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The 846 rows Mihon could not attribute have no extension name at all.
+  String _sourceLabel(AppLocalizations l10n, RestoreSourceProgress source) =>
+      source.name.trim().isEmpty
+      ? l10n.restore_report_unknown_extension
+      : source.label;
+
+  Widget _expandedDetails(
+    AppLocalizations l10n,
+    RestoreSourceProgress source,
+    Color color,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: cs.onSurface.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Icon(Broken.receipt_text, size: 14, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.restore_source_details(
+                    source.previewTotal,
+                    source.mangaCount,
+                  ),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (source.previews.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _showTitles(l10n, source),
+              icon: const Icon(Broken.gallery, size: 17),
+              label: Text(l10n.restore_source_show_titles(source.previews.length)),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Horizontal strip of the first covers of an extension.
+  Widget _coverStrip(AppLocalizations l10n, RestoreSourceProgress source) {
+    return SizedBox(
+      height: 104,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: source.previews.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final preview = source.previews[index];
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 70,
+              height: 104,
+              child: _Cover(url: preview.url, title: preview.title),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Grid of every cover kept for one extension.
+  void _showTitles(AppLocalizations l10n, RestoreSourceProgress source) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.75,
+          maxChildSize: 0.92,
+          builder: (context, controller) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Row(
+                  children: [
+                    _SourceLogo(
+                      name: source.name,
+                      iconUrl: source.iconUrl,
+                      color: cs.primary,
+                      size: 34,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _sourceLabel(l10n, source),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
+                    ),
+                    Text(
+                      l10n.restore_source_show_titles(source.previews.length),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: cs.onSurfaceVariant,
                       ),
@@ -553,80 +840,50 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w700,
-                  ),
+              Expanded(
+                child: GridView.builder(
+                  controller: controller,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 0.62,
+                      ),
+                  itemCount: source.previews.length,
+                  itemBuilder: (context, index) {
+                    final preview = source.previews[index];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: SizedBox.expand(
+                              child: _Cover(
+                                url: preview.url,
+                                title: preview.title,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          preview.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],
           ),
-          if (source.state == RestoreSourceState.installing) ...[
-            const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(
-                minHeight: 4,
-                backgroundColor: cs.onSurface.withValues(alpha: 0.06),
-                valueColor: AlwaysStoppedAnimation<Color>(cs.tertiary),
-              ),
-            ),
-          ],
-          if (source.error != null && source.error!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              source.error!,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: cs.error),
-            ),
-          ],
-          if (source.migratedCount > 0 ||
-              source.repairedCoverCount > 0 ||
-              source.unresolvedCount > 0) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (source.migratedCount > 0)
-                  _miniChip(
-                    l10n.restore_report_source_migrated(source.migratedCount),
-                    cs.primary,
-                  ),
-                if (source.repairedCoverCount > 0)
-                  _miniChip(
-                    l10n.restore_report_source_repaired(
-                      source.repairedCoverCount,
-                    ),
-                    cs.tertiary,
-                  ),
-                if (source.unresolvedCount > 0)
-                  _miniChip(
-                    l10n.restore_report_source_unresolved(
-                      source.unresolvedCount,
-                    ),
-                    cs.error,
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -668,8 +925,11 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
       itemBuilder: (context, index) {
         final entry = entries[index];
         final (color, icon) = switch (entry.level) {
-          RestoreLogLevel.success => (cs.primary, Icons.check_circle_rounded),
-          RestoreLogLevel.warning => (cs.tertiary, Icons.warning_amber_rounded),
+          RestoreLogLevel.success => (
+            const Color(0xFF3DDC97),
+            Icons.check_circle_rounded,
+          ),
+          RestoreLogLevel.warning => (const Color(0xFFFFB020), Icons.warning_amber_rounded),
           RestoreLogLevel.error => (cs.error, Icons.error_rounded),
           RestoreLogLevel.info => (cs.onSurfaceVariant, Icons.circle),
         };
@@ -719,56 +979,52 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
         message: l10n.restore_report_pending,
       );
     }
+    final cs = Theme.of(context).colorScheme;
+    final unavailable = [
+      for (final extension in state.missing)
+        if (!extension.installable) extension.label,
+    ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
       children: [
-        _reportSection(l10n, report),
-        if (state.missing.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _failedInstallsCard(
-            l10n,
-            [
-              for (final extension in state.missing)
-                if (!extension.installable) extension.label,
-            ],
-          ),
-        ],
-        if (report.unresolved.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _unresolvedCard(l10n, report.unresolved),
-        ],
-      ],
-    );
-  }
-
-  Widget _reportSection(AppLocalizations l10n, RestoreReport report) {
-    final cs = Theme.of(context).colorScheme;
-    final sources = report.sources;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
         Row(
           children: [
-            Icon(Icons.receipt_long_rounded, size: 18, color: cs.primary),
-            const SizedBox(width: 8),
             Expanded(
-              child: Text(
-                l10n.restore_report_title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.restore_report_title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    l10n.restore_report_elapsed(
+                      _formatDuration(report.elapsed),
+                    ),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
-            Text(
-              l10n.restore_report_elapsed(_formatDuration(report.elapsed)),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
+            _ReportAction(
+              icon: Broken.copy,
+              label: l10n.restore_report_copy,
+              onTap: () => _copyText(l10n, _reportText(l10n, state)),
+            ),
+            const SizedBox(width: 8),
+            _ReportAction(
+              icon: Broken.export,
+              label: l10n.restore_export_report,
+              onTap: () => _exportReport(l10n, state),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        _statWrap(l10n, RestoreProgressState(report: report)),
+        const SizedBox(height: 14),
+        _statStrip(l10n, RestoreProgressState(report: report)),
         if (report.repairedCoverCount > 0 ||
             report.migratedCount > 0 ||
             report.unresolvedCount > 0) ...[
@@ -785,7 +1041,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
               if (report.repairedCoverCount > 0)
                 _miniChip(
                   l10n.restore_report_source_repaired(report.repairedCoverCount),
-                  cs.tertiary,
+                  const Color(0xFF3DDC97),
                 ),
               if (report.unresolvedCount > 0)
                 _miniChip(
@@ -795,25 +1051,32 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
             ],
           ),
         ],
-        if (sources.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Text(
-            l10n.restore_report_section_sources,
-            style: Theme.of(
-              context,
-            ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          for (final source in sources) ...[
-            _sourceCard(l10n, _sourceFromReport(source)),
-            const SizedBox(height: 10),
-          ],
+        const SizedBox(height: 18),
+        Text(
+          l10n.restore_report_section_sources,
+          style: Theme.of(
+            context,
+          ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        for (final source in report.sources) ...[
+          _sourceCard(l10n, _sourceFromReport(source)),
+          const SizedBox(height: 10),
+        ],
+        if (unavailable.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          _failedInstallsCard(l10n, unavailable),
+        ],
+        if (report.unresolved.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _unresolvedCard(l10n, report.unresolved),
         ],
       ],
     );
   }
 
   RestoreSourceProgress _sourceFromReport(RestoreSourceReport source) {
+    final live = _liveSource(source.name);
     return RestoreSourceProgress(
       name: source.name,
       lang: source.lang,
@@ -824,14 +1087,24 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
       migratedCount: source.migratedCount,
       repairedCoverCount: source.repairedCoverCount,
       unresolvedCount: source.unresolvedCount,
+      iconUrl: live?.iconUrl,
+      previews: live?.previews ?? const [],
+      previewTotal: live?.previewTotal ?? 0,
       state: source.installed || source.installedNow
           ? RestoreSourceState.installed
           : RestoreSourceState.unavailable,
     );
   }
 
+  RestoreSourceProgress? _liveSource(String name) {
+    final key = normalizeSourceName(name);
+    for (final source in ref.read(restoreProgressProvider).sources) {
+      if (normalizeSourceName(source.name) == key) return source;
+    }
+    return null;
+  }
+
   Widget _failedInstallsCard(AppLocalizations l10n, List<String> extensions) {
-    if (extensions.isEmpty) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(14),
@@ -867,8 +1140,8 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () => _copyLines(l10n, extensions),
-              icon: const Icon(Icons.copy_rounded, size: 17),
+              onPressed: () => _copyText(l10n, extensions.join('\n')),
+              icon: const Icon(Broken.copy, size: 17),
               label: Text(l10n.restore_report_copy),
             ),
           ),
@@ -930,11 +1203,14 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
-              onPressed: () => _copyLines(l10n, [
-                for (final entry in entries)
-                  '${entry.title}\t${entry.sourceName}\t${entry.link}',
-              ]),
-              icon: const Icon(Icons.copy_rounded, size: 17),
+              onPressed: () => _copyText(
+                l10n,
+                [
+                  for (final entry in entries)
+                    '${entry.title}\t${entry.sourceName}\t${entry.link}',
+                ].join('\n'),
+              ),
+              icon: const Icon(Broken.copy, size: 17),
               label: Text(l10n.restore_report_copy),
             ),
           ),
@@ -969,58 +1245,31 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
   }
 
   Widget? _bottomBar(AppLocalizations l10n, RestoreProgressState state) {
-    if (state.isFinished || state.isFailed) {
-      return SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => context.pop(),
-                  child: Text(l10n.restore_report_close),
-                ),
-              ),
-              if (state.isFinished) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () =>
-                        RestoreNotificationService.instance.restartApp(),
-                    icon: const Icon(Broken.refresh_circle, size: 18),
-                    label: Text(l10n.restore_report_restart),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
-    }
-    if (!state.isRunning) return null;
-    final cs = Theme.of(context).colorScheme;
+    if (state.isRunning) return null;
+    if (!state.isFinished && !state.isFailed) return null;
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const SizedBox(
-              width: 13,
-              height: 13,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                l10n.restore_background_hint,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => context.pop(),
+                child: Text(l10n.restore_report_close),
               ),
             ),
+            if (state.isFinished) ...[
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () =>
+                      RestoreNotificationService.instance.restartApp(),
+                  icon: const Icon(Broken.refresh_circle, size: 18),
+                  label: Text(l10n.restore_report_restart),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -1056,14 +1305,117 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     );
   }
 
-  Future<void> _copyLines(AppLocalizations l10n, List<String> lines) async {
-    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+  Future<void> _copyText(AppLocalizations l10n, String text) async {
+    await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     showCenteredToast(
       context,
       l10n.restore_missing_copied,
       icon: Icons.copy_rounded,
     );
+  }
+
+  Future<void> _exportReport(
+    AppLocalizations l10n,
+    RestoreProgressState state,
+  ) async {
+    final report = state.report;
+    if (report == null) return;
+    try {
+      final dir = await getTemporaryDirectory();
+      final stamp = DateTime.now()
+          .toIso8601String()
+          .replaceAll(':', '-')
+          .split('.')
+          .first;
+      final file = File(
+        p.join(dir.path, 'watchtower_restauration_$stamp.txt'),
+      );
+      await file.writeAsString(_reportText(l10n, state));
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text: p.basename(file.path),
+          sharePositionOrigin:
+              box != null ? box.localToGlobal(Offset.zero) & box.size : null,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showCenteredToast(
+        context,
+        l10n.restore_export_failed('$error'),
+        icon: Icons.error_outline_rounded,
+      );
+    }
+  }
+
+  /// Plain-text account of the restore, shared or copied as is.
+  String _reportText(AppLocalizations l10n, RestoreProgressState state) {
+    final report = state.report;
+    final buffer = StringBuffer()
+      ..writeln(l10n.restore_report_title)
+      ..writeln('=' * 40)
+      ..writeln(l10n.restore_report_elapsed(_formatDuration(report?.elapsed ?? Duration.zero)))
+      ..writeln();
+    if (report != null) {
+      buffer
+        ..writeln('${l10n.restore_report_entries}: ${report.mangaCount}')
+        ..writeln('${l10n.restore_report_chapters}: ${report.chapterCount}')
+        ..writeln('${l10n.restore_report_read}: ${report.readCount}')
+        ..writeln('${l10n.restore_report_history}: ${report.historyCount}')
+        ..writeln(
+          '${l10n.restore_report_providers}: '
+          '${report.installedProviderCount}/${report.providerCount}',
+        )
+        ..writeln();
+      for (final source in report.sources) {
+        buffer.writeln(
+          '• ${source.name.isEmpty ? l10n.restore_report_unknown_extension : source.name} (${source.lang}) — '
+          '${l10n.restore_report_source_counts(source.mangaCount, source.chapterCount, source.readCount, source.historyCount)}',
+        );
+        if (source.migratedCount > 0) {
+          buffer.writeln(
+            '    ${l10n.restore_report_source_migrated(source.migratedCount)}',
+          );
+        }
+        if (source.repairedCoverCount > 0) {
+          buffer.writeln(
+            '    ${l10n.restore_report_source_repaired(source.repairedCoverCount)}',
+          );
+        }
+        if (source.unresolvedCount > 0) {
+          buffer.writeln(
+            '    ${l10n.restore_report_source_unresolved(source.unresolvedCount)}',
+          );
+        }
+      }
+      if (report.unresolved.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(l10n.restore_report_unresolved_title);
+        for (final entry in report.unresolved) {
+          buffer.writeln(
+            '• ${entry.title} — ${entry.sourceName} ${entry.link}'.trim(),
+          );
+        }
+      }
+    }
+    final unavailable = [
+      for (final extension in state.missing)
+        if (!extension.installable) extension.label,
+    ];
+    if (unavailable.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(l10n.restore_report_failed_title);
+      for (final extension in unavailable) {
+        buffer.writeln('• $extension');
+      }
+    }
+    return buffer.toString();
   }
 
   String _formatDuration(Duration duration) {
@@ -1080,6 +1432,15 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
       RestoreSourceState.unavailable => 2,
       RestoreSourceState.pending => 3,
       RestoreSourceState.installed => 4,
+    };
+  }
+
+  /// Translates the synthetic install errors sent by the job.
+  String _errorLabel(AppLocalizations l10n, String error) {
+    return switch (error) {
+      'unpublished' => l10n.restore_source_error_unpublished,
+      'repo-missing' => l10n.restore_source_error_repo,
+      _ => error,
     };
   }
 
@@ -1110,15 +1471,16 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
   }
 }
 
-/// Circular progress of the restore: a real ring with the percentage inside.
-///
-/// The old header used a looping Lottie file, which read as an endless spinner
-/// even when the job was 80% done. This one is determinate as soon as a total
-/// is known and only turns while the backup is being read.
+/// Big determinate ring: percentage inside, phase icon under it.
 class _ProgressRing extends StatelessWidget {
-  const _ProgressRing({required this.state, required this.phaseIcon});
+  const _ProgressRing({
+    required this.state,
+    required this.size,
+    required this.phaseIcon,
+  });
 
   final RestoreProgressState state;
+  final double size;
   final IconData Function(RestorePhase) phaseIcon;
 
   @override
@@ -1126,9 +1488,10 @@ class _ProgressRing extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final fraction = state.fraction;
     final color = state.isFailed ? cs.error : cs.primary;
+    final stroke = size < 240 ? 14.0 : 18.0;
     return SizedBox(
-      width: 208,
-      height: 208,
+      width: size,
+      height: size,
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -1136,25 +1499,20 @@ class _ProgressRing extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: RadialGradient(
-                colors: [color.withValues(alpha: 0.16), Colors.transparent],
-                stops: const [0.55, 1],
+                colors: [color.withValues(alpha: 0.18), Colors.transparent],
+                stops: const [0.62, 1],
               ),
             ),
             child: const SizedBox.expand(),
           ),
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: fraction ?? 0),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (context, value, _) => CircularProgressIndicator(
-                value: fraction == null ? null : value,
-                strokeWidth: 13,
-                strokeCap: StrokeCap.round,
-                backgroundColor: cs.onSurface.withValues(alpha: 0.07),
-                valueColor: AlwaysStoppedAnimation<Color>(color),
-              ),
+            padding: EdgeInsets.all(stroke),
+            child: CircularProgressIndicator(
+              value: fraction,
+              strokeWidth: stroke,
+              strokeCap: StrokeCap.round,
+              backgroundColor: cs.onSurface.withValues(alpha: 0.08),
+              valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
           Column(
@@ -1162,14 +1520,14 @@ class _ProgressRing extends StatelessWidget {
             children: [
               Text(
                 fraction == null ? '—' : '${(fraction * 100).round()}%',
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                style: Theme.of(context).textTheme.displayMedium?.copyWith(
                   fontWeight: FontWeight.w800,
                   color: color,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(height: 4),
-              Icon(phaseIcon(state.phase), size: 20, color: color),
+              const SizedBox(height: 2),
+              Icon(phaseIcon(state.phase), size: 22, color: color),
             ],
           ),
         ],
@@ -1178,7 +1536,148 @@ class _ProgressRing extends StatelessWidget {
   }
 }
 
-/// Small status pill in the app bar.
+/// Extension logo with an initials fallback.
+class _SourceLogo extends StatelessWidget {
+  const _SourceLogo({
+    required this.name,
+    required this.iconUrl,
+    required this.color,
+    this.size = 46,
+  });
+
+  final String name;
+  final String? iconUrl;
+  final Color color;
+  final double size;
+
+  String get _initials {
+    final words = name
+        .replaceAll(RegExp(r'[^A-Za-z0-9 ]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .take(2);
+    final letters = words.map((word) => word[0].toUpperCase()).join();
+    return letters.isEmpty ? '?' : letters;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (iconUrl ?? '').trim();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(size * 0.3),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: url.isEmpty
+          ? Center(
+              child: Text(
+                _initials,
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                  fontSize: size * 0.34,
+                ),
+              ),
+            )
+          : CachedNetworkImage(
+              imageUrl: url,
+              fit: BoxFit.cover,
+              errorWidget: (_, _, _) => Center(
+                child: Text(
+                  _initials,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                    fontSize: size * 0.34,
+                  ),
+                ),
+              ),
+              placeholder: (_, _) => Center(
+                child: SizedBox(
+                  width: size * 0.35,
+                  height: size * 0.35,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(color),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// One cover with a graceful placeholder.
+class _Cover extends StatelessWidget {
+  const _Cover({required this.url, required this.title});
+
+  final String? url;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final image = (url ?? '').trim();
+    if (image.isEmpty) return _placeholder(cs);
+    return CachedNetworkImage(
+      imageUrl: image,
+      fit: BoxFit.cover,
+      errorWidget: (_, _, _) => _placeholder(cs),
+      placeholder: (_, _) => Container(
+        color: cs.onSurface.withValues(alpha: 0.06),
+      ),
+    );
+  }
+
+  Widget _placeholder(ColorScheme cs) {
+    return Container(
+      color: cs.onSurface.withValues(alpha: 0.06),
+      alignment: Alignment.center,
+      child: Icon(Icons.menu_book_rounded, size: 20, color: cs.onSurfaceVariant),
+    );
+  }
+}
+
+/// Square icon+label action used in the report header.
+class _ReportAction extends StatelessWidget {
+  const _ReportAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: cs.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
+          ),
+          child: Icon(icon, size: 20, color: cs.primary),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact extension counter in the app bar.
 class _HeaderBadge extends StatelessWidget {
   const _HeaderBadge({required this.state});
 
@@ -1187,22 +1686,35 @@ class _HeaderBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    if (state.sources.isEmpty) return const SizedBox.shrink();
     final color = state.isFailed
         ? cs.error
-        : state.isFinished
-        ? cs.primary
-        : cs.tertiary;
+        : state.failedSourceCount > 0
+        ? const Color(0xFFFFB020)
+        : cs.primary;
     return Padding(
-      padding: const EdgeInsets.only(right: 12),
+      padding: const EdgeInsets.only(right: 14),
       child: Center(
         child: Container(
-          width: 10,
-          height: 10,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color,
-            boxShadow: [
-              BoxShadow(color: color.withValues(alpha: 0.45), blurRadius: 8),
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.extension_rounded, size: 13, color: color),
+              const SizedBox(width: 5),
+              Text(
+                '${state.installedSourceCount}/${state.sources.length}',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ],
           ),
         ),

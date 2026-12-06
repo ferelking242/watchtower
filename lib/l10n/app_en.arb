@@ -4772,5 +4772,35 @@
         "type": "int"
       }
     }
-  }
+  },
+  "restore_export_report": "Export report",
+  "restore_export_failed": "Could not export the report: {error}",
+  "@restore_export_failed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_source_details": "{covers} of {titles} titles have a cover in the backup",
+  "@restore_source_details": {
+    "placeholders": {
+      "covers": {
+        "type": "int"
+      },
+      "titles": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_source_show_titles": "See {count} titles",
+  "@restore_source_show_titles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_source_error_unpublished": "Not published by any repository",
+  "restore_source_error_repo": "Its repository is gone"
 }

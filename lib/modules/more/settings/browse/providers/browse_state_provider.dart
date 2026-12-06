@@ -116,17 +116,33 @@ class ExtensionsRepoState extends _$ExtensionsRepoState {
       ItemType.plugin => null,
     };
     if (existing != null) return existing;
-    final defaults = switch (itemType) {
-      ItemType.manga => _defaultMangaRepos(),
-      ItemType.anime => _defaultAnimeRepos(),
-      ItemType.short => _defaultShortRepos(),
-      ItemType.novel => _defaultNovelRepos(),
-      ItemType.game  => _defaultGameRepos(),
-      ItemType.music => _defaultMusicRepos(),
-      ItemType.plugin => <Repo>[],
-    };
+    final defaults = _defaultsFor(itemType);
     Future.microtask(() => set(defaults));
     return defaults;
+  }
+
+  List<Repo> _defaultsFor(ItemType itemType) => switch (itemType) {
+    ItemType.manga => _defaultMangaRepos(),
+    ItemType.anime => _defaultAnimeRepos(),
+    ItemType.short => _defaultShortRepos(),
+    ItemType.novel => _defaultNovelRepos(),
+    ItemType.game => _defaultGameRepos(),
+    ItemType.music => _defaultMusicRepos(),
+    ItemType.plugin => <Repo>[],
+  };
+
+  /// Puts the built-in repositories back when the list is empty.
+  ///
+  /// A Mihon restore overwrites the settings blob; an empty repo list then
+  /// means "no catalogue at all", and every extension of the backup looks
+  /// unpublished ("not published by any repository"). Returns true when a
+  /// default list was written.
+  bool ensureDefaults() {
+    if (state.isNotEmpty) return false;
+    final defaults = _defaultsFor(itemType);
+    if (defaults.isEmpty) return false;
+    set(defaults);
+    return true;
   }
 
   void setVisibility(Repo repo, bool hidden) {

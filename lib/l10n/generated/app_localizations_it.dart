@@ -13935,4 +13935,29 @@ class AppLocalizationsIt extends AppLocalizations {
   String restore_report_source_unresolved(int count) {
     return '$count not found';
   }
+
+  @override
+  String get restore_export_report => 'Export report';
+
+  @override
+  String restore_export_failed(String error) {
+    return 'Could not export the report: $error';
+  }
+
+  @override
+  String restore_source_details(int covers, int titles) {
+    return '$covers of $titles titles have a cover in the backup';
+  }
+
+  @override
+  String restore_source_show_titles(int count) {
+    return 'See $count titles';
+  }
+
+  @override
+  String get restore_source_error_unpublished =>
+      'Not published by any repository';
+
+  @override
+  String get restore_source_error_repo => 'Its repository is gone';
 }

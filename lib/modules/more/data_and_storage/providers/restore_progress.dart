@@ -16,6 +16,14 @@ enum RestorePhase {
 /// Where one extension named by the backup stands right now.
 enum RestoreSourceState { pending, installing, installed, failed, unavailable }
 
+/// A cover carried by the backup, shown on the extension card.
+class RestoreCoverPreview {
+  const RestoreCoverPreview({required this.title, this.url});
+
+  final String title;
+  final String? url;
+}
+
 /// Live row for the Extensions tab: one per extension the backup names.
 ///
 /// The counts come from the backup, so the list is complete before the write
@@ -34,6 +42,9 @@ class RestoreSourceProgress {
     this.migratedCount = 0,
     this.repairedCoverCount = 0,
     this.unresolvedCount = 0,
+    this.iconUrl,
+    this.previews = const [],
+    this.previewTotal = 0,
   });
 
   final String name;
@@ -51,6 +62,15 @@ class RestoreSourceProgress {
   final int repairedCoverCount;
   final int unresolvedCount;
 
+  /// Extension logo, from the installed source or its catalogue entry.
+  final String? iconUrl;
+
+  /// First covers of the extension, for the card strip.
+  final List<RestoreCoverPreview> previews;
+
+  /// How many titles of this extension actually carry a cover.
+  final int previewTotal;
+
   String get label => lang.isEmpty ? name : '$name ($lang)';
 
   bool get isInstalled => state == RestoreSourceState.installed;
@@ -67,6 +87,9 @@ class RestoreSourceProgress {
     int? migratedCount,
     int? repairedCoverCount,
     int? unresolvedCount,
+    String? iconUrl,
+    List<RestoreCoverPreview>? previews,
+    int? previewTotal,
   }) {
     return RestoreSourceProgress(
       name: name,
@@ -80,6 +103,9 @@ class RestoreSourceProgress {
       migratedCount: migratedCount ?? this.migratedCount,
       repairedCoverCount: repairedCoverCount ?? this.repairedCoverCount,
       unresolvedCount: unresolvedCount ?? this.unresolvedCount,
+      iconUrl: iconUrl ?? this.iconUrl,
+      previews: previews ?? this.previews,
+      previewTotal: previewTotal ?? this.previewTotal,
     );
   }
 }
@@ -108,12 +134,14 @@ class RestoreMissingExtension {
     required this.lang,
     this.catalogueId,
     this.repoName,
+    this.iconUrl,
   });
 
   final String name;
   final String lang;
   final int? catalogueId;
   final String? repoName;
+  final String? iconUrl;
 
   bool get installable => catalogueId != null;
 
@@ -284,6 +312,28 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
     state = state.copyWith(sources: sources);
   }
 
+  /// Attaches the logo of one extension once it is known (installed source or
+  /// catalogue entry).
+  void sourceIcon(String name, String? iconUrl) {
+    final url = (iconUrl ?? '').trim();
+    if (url.isEmpty) return;
+    final key = normalizeSourceName(name);
+    if (key.isEmpty) return;
+    var found = false;
+    final sources = <RestoreSourceProgress>[
+      for (final source in state.sources)
+        if (normalizeSourceName(source.name) == key)
+          () {
+            found = true;
+            return source.copyWith(iconUrl: url);
+          }()
+        else
+          source,
+    ];
+    if (!found) return;
+    state = state.copyWith(sources: sources);
+  }
+
   void log(String message, {RestoreLogLevel level = RestoreLogLevel.info}) {
     if (message.trim().isEmpty) return;
     final entries = [...state.log, RestoreLogEntry(message, level: level)];
@@ -316,7 +366,11 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
     state = const RestoreProgressState();
   }
 
-  List<RestoreSourceProgress> _sourcesFromReport(RestoreReport report) => [
+  List<RestoreSourceProgress> _sourcesFromReport(RestoreReport report) {
+    final live = {
+      for (final source in state.sources) normalizeSourceName(source.name): source,
+    };
+    return [
     for (final source in report.sources)
       RestoreSourceProgress(
         name: source.name,
@@ -331,8 +385,13 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
         state: source.installed || source.installedNow
             ? RestoreSourceState.installed
             : RestoreSourceState.unavailable,
+        iconUrl: live[normalizeSourceName(source.name)]?.iconUrl,
+        previews: live[normalizeSourceName(source.name)]?.previews ?? const [],
+        previewTotal:
+            live[normalizeSourceName(source.name)]?.previewTotal ?? 0,
       ),
-  ];
+    ];
+  }
 }
 
 final restoreProgressProvider =
@@ -348,6 +407,24 @@ final restoreProgressProvider =
 /// its extension instead of falling back to "Unknown".
 bool mihonSourceNamesMatch(String a, String b) =>
     normalizeSourceName(a) == normalizeSourceName(b);
+
+/// Source name without the decorations Mihon extensions like to add.
+///
+/// Mihon stores whatever the extension declared — `nHentai.com (unoriginal)`,
+/// `NHentai.xxx`, `Mangas-Origines.fr` — while the catalogue lists `NHentai`
+/// or `Mangas Origines`. Stripping the parentheses, the TLD and the
+/// "original" markers lets the restore find the extension instead of
+/// reporting it as unpublished.
+String baseSourceName(String name) {
+  var value = name.toLowerCase();
+  value = value.replaceAll(RegExp(r'\([^)]*\)'), ' ');
+  value = value.replaceAll(
+    RegExp(r'\.(com|net|org|xxx|io|co|to|fr|lol|cc|me)\b'),
+    ' ',
+  );
+  value = value.replaceAll(RegExp(r'\b(unoriginal|original)\b'), ' ');
+  return normalizeSourceName(value);
+}
 
 /// Lowercase, accent-free, alphanumeric-only form of a source name.
 String normalizeSourceName(String value) => value

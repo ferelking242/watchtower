@@ -49,6 +49,9 @@ const _minMigrationScore = 60.0;
 const _orphanMigrationScore = 78.0;
 
 /// Aggregates the backup rows of one extension.
+/// Covers kept per extension for the cards; the rest is only counted.
+const _maxPreviews = 24;
+
 class _SourceTally {
   _SourceTally(this.name, this.lang);
 
@@ -59,6 +62,8 @@ class _SourceTally {
   int historyCount = 0;
   int readCount = 0;
   int withCoverCount = 0;
+  String? iconUrl;
+  final List<RestoreCoverPreview> previews = [];
   bool installed = false;
   bool installedNow = false;
   bool installable = false;
@@ -214,6 +219,8 @@ class RestoreJob {
             chapterCount: tally.chapterCount,
             historyCount: tally.historyCount,
             readCount: tally.readCount,
+            previews: List<RestoreCoverPreview>.of(tally.previews),
+            previewTotal: tally.withCoverCount,
           ),
       ]);
       progress.log(
@@ -247,6 +254,9 @@ class RestoreJob {
                 ? RestoreSourceState.pending
                 : RestoreSourceState.unavailable,
           );
+        }
+        for (final extension in missing) {
+          progress.sourceIcon(extension.name, extension.iconUrl);
         }
         if (missing.isNotEmpty) {
           progress.log(
@@ -329,6 +339,7 @@ class RestoreJob {
           startedAt: startedAt,
           l10n: l10n,
           onLog: (message, level) => progress.log(message, level: level),
+          onIcon: progress.sourceIcon,
           onProgress: (done, total, detail) {
             progress.progress(
               phase: RestorePhase.migrating,
@@ -415,8 +426,14 @@ class RestoreJob {
       tally.chapterCount += manga.chapters.length;
       tally.historyCount += manga.history.length;
       tally.readCount += manga.chapters.where((c) => c.read).length;
-      if ((manga.thumbnailUrl ?? '').trim().isNotEmpty) {
+      final cover = (manga.thumbnailUrl ?? '').trim();
+      if (cover.isNotEmpty) {
         tally.withCoverCount++;
+        if (tally.previews.length < _maxPreviews) {
+          tally.previews.add(
+            RestoreCoverPreview(title: manga.title, url: cover),
+          );
+        }
       }
     }
     return tallies;
@@ -449,7 +466,15 @@ class RestoreJob {
     }
     if (wanted.isEmpty) return const [];
 
-    final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    // A Mihon restore overwrites the settings blob, and an empty repository
+    // list means "no catalogue": every extension then looked unpublished.
+    var repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    if (repos.isEmpty) {
+      _ref
+          .read(extensionsRepoStateProvider(ItemType.manga).notifier)
+          .ensureDefaults();
+      repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    }
     final catalogues = <(Repo, List<Source>)>[];
     for (final repo in repos) {
       if (repo.hidden == true) continue;
@@ -470,30 +495,69 @@ class RestoreJob {
 
     final missing = <RestoreMissingExtension>[];
     for (final entry in wanted.values) {
-      final key = normalizeSourceName(entry.name);
-      Source? match;
-      Repo? matchRepo;
-      for (final (repo, sources) in catalogues) {
-        for (final source in sources) {
-          if (normalizeSourceName(source.name ?? '') == key) {
-            match = source;
-            matchRepo = repo;
-            break;
-          }
-        }
-        if (match != null) break;
-      }
+      final (match, matchRepo) = _matchCatalogue(entry.name, catalogues);
       missing.add(
         RestoreMissingExtension(
           name: entry.name,
           lang: match?.lang ?? '',
           catalogueId: match?.id,
           repoName: matchRepo?.name,
+          iconUrl: match?.iconUrl,
         ),
       );
     }
     missing.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return missing;
+  }
+
+  /// Finds the catalogue entry that serves a Mihon source name.
+  ///
+  /// Mihon stores whatever the extension declared: `nHentai.com (unoriginal)`,
+  /// `NHentai.xxx`, `Mangas-Origines.fr`, while the catalogue lists `NHentai`
+  /// or `Mangas Origines`. An exact normalised match is tried first, then a
+  /// version with the decorations removed (parentheses, TLD, "original"), and
+  /// finally a unique containment match.
+  (Source?, Repo?) _matchCatalogue(
+    String name,
+    List<(Repo, List<Source>)> catalogues,
+  ) {
+    final key = normalizeSourceName(name);
+    if (key.isEmpty) return (null, null);
+
+    for (final (repo, sources) in catalogues) {
+      for (final source in sources) {
+        if (normalizeSourceName(source.name ?? '') == key) {
+          return (source, repo);
+        }
+      }
+    }
+
+    final base = baseSourceName(name);
+    if (base.isEmpty) return (null, null);
+    for (final (repo, sources) in catalogues) {
+      for (final source in sources) {
+        if (baseSourceName(source.name ?? '') == base) {
+          return (source, repo);
+        }
+      }
+    }
+
+    // Last resort: one catalogue name contains the other, but only when the
+    // containment is unambiguous — "Manga" must never swallow "MangaDex".
+    final candidates = <(Source, Repo)>[];
+    for (final (repo, sources) in catalogues) {
+      for (final source in sources) {
+        final other = baseSourceName(source.name ?? '');
+        if (other.length < 5) continue;
+        if (other.contains(base) || base.contains(other)) {
+          candidates.add((source, repo));
+        }
+      }
+    }
+    if (candidates.length == 1) {
+      return (candidates.first.$1, candidates.first.$2);
+    }
+    return (null, null);
   }
 
   /// Looks up one extension by name in the configured repositories.
@@ -505,7 +569,13 @@ class RestoreJob {
   Future<RestoreMissingExtension?> findCatalogueExtension(String name) async {
     final key = normalizeSourceName(name);
     if (key.isEmpty) return null;
-    final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    var repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    if (repos.isEmpty) {
+      _ref
+          .read(extensionsRepoStateProvider(ItemType.manga).notifier)
+          .ensureDefaults();
+      repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
+    }
     for (final repo in repos) {
       if (repo.hidden == true) continue;
       try {
@@ -513,13 +583,14 @@ class RestoreJob {
           repo: repo,
           itemType: ItemType.manga,
         );
-        for (final source in sources) {
-          if (normalizeSourceName(source.name ?? '') != key) continue;
+        final (match, _) = _matchCatalogue(name, [(repo, sources)]);
+        if (match != null) {
           return RestoreMissingExtension(
-            name: source.name ?? name,
-            lang: source.lang ?? '',
-            catalogueId: source.id,
+            name: match.name ?? name,
+            lang: match.lang ?? '',
+            catalogueId: match.id,
             repoName: repo.name,
+            iconUrl: match.iconUrl,
           );
         }
       } catch (error) {
@@ -572,18 +643,25 @@ class RestoreJob {
     var installed = 0;
     final total = missing.length;
     for (var index = 0; index < total; index++) {
-      final extension = missing[index];
+      var extension = missing[index];
+      if (extension.catalogueId == null) {
+        // The first pass may have run before the repository index was
+        // reachable; retry the lookup now instead of reporting "not published"
+        // for a provider that does exist.
+        final retry = await findCatalogueExtension(extension.name);
+        if (retry != null && retry.catalogueId != null) extension = retry;
+      }
       onProgress?.call(index + 1, total, extension.label);
       final id = extension.catalogueId;
       if (id == null) {
-        onFailed?.call(extension, 'not published by any repository');
+        onFailed?.call(extension, 'unpublished');
         continue;
       }
       final repo = repos
           .where((candidate) => candidate.name == extension.repoName)
           .firstOrNull;
       if (repo == null) {
-        onFailed?.call(extension, 'repository ${extension.repoName} is gone');
+        onFailed?.call(extension, 'repo-missing');
         continue;
       }
       onInstalling?.call(extension);
@@ -668,6 +746,7 @@ class RestoreJob {
     required DateTime startedAt,
     required AppLocalizations l10n,
     required void Function(String message, RestoreLogLevel level) onLog,
+    required void Function(String name, String? iconUrl) onIcon,
     required void Function(int done, int total, String detail) onProgress,
   }) async {
     final workingSources = await _loadWorkingSources();
@@ -688,6 +767,9 @@ class RestoreJob {
       tally.installedNow = tally.installed && installedNow.contains(key);
       tally.installable = missingKeys[key]?.installable ?? false;
       tally.lang = installedSource?.lang ?? tally.lang;
+      tally.iconUrl =
+          installedSource?.iconUrl ?? missingKeys[key]?.iconUrl ?? tally.iconUrl;
+      onIcon(tally.name, tally.iconUrl);
     }
 
     final destinations = _rankDestinations(workingSources);

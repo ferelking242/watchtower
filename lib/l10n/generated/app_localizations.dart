@@ -24682,6 +24682,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} not found'**
   String restore_report_source_unresolved(int count);
+
+  /// No description provided for @restore_export_report.
+  ///
+  /// In en, this message translates to:
+  /// **'Export report'**
+  String get restore_export_report;
+
+  /// No description provided for @restore_export_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not export the report: {error}'**
+  String restore_export_failed(String error);
+
+  /// No description provided for @restore_source_details.
+  ///
+  /// In en, this message translates to:
+  /// **'{covers} of {titles} titles have a cover in the backup'**
+  String restore_source_details(int covers, int titles);
+
+  /// No description provided for @restore_source_show_titles.
+  ///
+  /// In en, this message translates to:
+  /// **'See {count} titles'**
+  String restore_source_show_titles(int count);
+
+  /// No description provided for @restore_source_error_unpublished.
+  ///
+  /// In en, this message translates to:
+  /// **'Not published by any repository'**
+  String get restore_source_error_unpublished;
+
+  /// No description provided for @restore_source_error_repo.
+  ///
+  /// In en, this message translates to:
+  /// **'Its repository is gone'**
+  String get restore_source_error_repo;
 }
 
 class _AppLocalizationsDelegate

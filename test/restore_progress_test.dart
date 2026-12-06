@@ -189,6 +189,26 @@ void main() {
     });
   });
 
+  group('base source name', () {
+    test('strips the decorations Mihon extensions add', () {
+      expect(baseSourceName('nHentai.com (unoriginal)'), 'nhentai');
+      expect(baseSourceName('NHentai.xxx'), 'nhentai');
+      expect(baseSourceName('NHentai.to'), 'nhentai');
+      expect(baseSourceName('Mangas-Origines.fr'), 'mangasorigines');
+      expect(baseSourceName('3Hentai (FR)'), '3hentai');
+      expect(baseSourceName('Webtoons.com'), 'webtoons');
+    });
+
+    test('keeps distinct providers apart', () {
+      expect(
+        baseSourceName('MangaDex'),
+        isNot(baseSourceName('Manga District')),
+      );
+      expect(baseSourceName('AllPornComic.io'), 'allporncomic');
+      expect(baseSourceName('AllPornComics.co'), 'allporncomics');
+    });
+  });
+
   group('source name matching', () {
     test('ignores case, accents, spaces and punctuation', () {
       expect(mihonSourceNamesMatch('Harimanga', 'Hari Manga'), isTrue);
