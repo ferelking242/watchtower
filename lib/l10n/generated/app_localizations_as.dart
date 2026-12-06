@@ -13937,4 +13937,19 @@ class AppLocalizationsAs extends AppLocalizations {
 
   @override
   String get restore_source_error_repo => 'Its repository is gone';
+
+  @override
+  String get restore_filter_all => 'All';
+
+  @override
+  String get restore_filter_installed => 'Installed';
+
+  @override
+  String get restore_filter_failed => 'Failed';
+
+  @override
+  String get restore_filter_unavailable => 'Missing';
+
+  @override
+  String get restore_filter_empty => 'Nothing in this list.';
 }

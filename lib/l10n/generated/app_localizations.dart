@@ -24718,6 +24718,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Its repository is gone'**
   String get restore_source_error_repo;
+
+  /// No description provided for @restore_filter_all.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get restore_filter_all;
+
+  /// No description provided for @restore_filter_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get restore_filter_installed;
+
+  /// No description provided for @restore_filter_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get restore_filter_failed;
+
+  /// No description provided for @restore_filter_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing'**
+  String get restore_filter_unavailable;
+
+  /// No description provided for @restore_filter_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing in this list.'**
+  String get restore_filter_empty;
 }
 
 class _AppLocalizationsDelegate

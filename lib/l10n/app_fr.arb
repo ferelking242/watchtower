@@ -4379,5 +4379,10 @@
     }
   },
   "restore_source_error_unpublished": "Publiée par aucun dépôt",
-  "restore_source_error_repo": "Son dépôt a disparu"
+  "restore_source_error_repo": "Son dépôt a disparu",
+  "restore_filter_all": "Tout",
+  "restore_filter_installed": "Installées",
+  "restore_filter_failed": "Échecs",
+  "restore_filter_unavailable": "Absentes",
+  "restore_filter_empty": "Rien dans cette liste."
 }

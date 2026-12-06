@@ -14088,4 +14088,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get restore_source_error_repo => 'Son dépôt a disparu';
+
+  @override
+  String get restore_filter_all => 'Tout';
+
+  @override
+  String get restore_filter_installed => 'Installées';
+
+  @override
+  String get restore_filter_failed => 'Échecs';
+
+  @override
+  String get restore_filter_unavailable => 'Absentes';
+
+  @override
+  String get restore_filter_empty => 'Rien dans cette liste.';
 }

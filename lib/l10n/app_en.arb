@@ -4802,5 +4802,10 @@
     }
   },
   "restore_source_error_unpublished": "Not published by any repository",
-  "restore_source_error_repo": "Its repository is gone"
+  "restore_source_error_repo": "Its repository is gone",
+  "restore_filter_all": "All",
+  "restore_filter_installed": "Installed",
+  "restore_filter_failed": "Failed",
+  "restore_filter_unavailable": "Missing",
+  "restore_filter_empty": "Nothing in this list."
 }
