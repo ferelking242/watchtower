@@ -856,18 +856,27 @@ extension ToMapExtension on Map? {
 /// the whole request over a cosmetic argument mismatch.
 Map? _coerceHeaders(Object? raw) {
   if (raw == null) return null;
-  if (raw is Map) return raw;
-  if (raw is String) {
+  Map? map;
+  if (raw is Map) {
+    map = raw;
+  } else if (raw is String) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty || trimmed == 'undefined' || trimmed == 'null') {
       return null;
     }
     try {
       final decoded = jsonDecode(trimmed);
-      return decoded is Map ? decoded : null;
+      map = decoded is Map ? decoded : null;
     } catch (_) {
-      return null;
+      map = null;
     }
   }
-  return null;
+  if (map == null) return null;
+  // Extensions commonly call `get(url, { headers: {...} })` (the fetch-style
+  // signature) while the JS Client forwards its second argument verbatim.
+  // Unwrap that object so the User-Agent, Referer and cookies actually reach
+  // the request instead of being sent as a header literally named "headers".
+  final nested = map['headers'];
+  if (nested is Map) return nested;
+  return map;
 }
