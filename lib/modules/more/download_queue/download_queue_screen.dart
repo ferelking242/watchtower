@@ -36,6 +36,7 @@ import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/utils/log/log.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/cover_url.dart';
+import 'package:watchtower/services/downloads_store.dart';
 import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/headers.dart';
@@ -539,7 +540,9 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
       // listées — un téléchargement qui échouait disparaissait aussitôt et
       // l'écran paraissait vide. isar_community refuse par ailleurs certains
       // filtres sur les collections : on filtre/trie en Dart.
-      stream: isar.downloads.where().watch(fireImmediately: true),
+      // A single unreadable row used to close this stream with an error and
+      // blank the whole manager; the safe variant drops it and re-subscribes.
+      stream: watchDownloadsSafely(isar),
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return Scaffold(
