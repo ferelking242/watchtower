@@ -1280,6 +1280,9 @@ void _putDownloadForChapter(Download download, Chapter chapter) {
   isar.downloads.putSync(download);
 }
 
+Manga? _mangaOrNull(int? mangaId) =>
+    mangaId == null ? null : isar.mangas.getSync(mangaId);
+
 const _pendingDownloadStatuses = {
   'queued',
   'waiting_wifi',
@@ -1512,6 +1515,18 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
 
     final storedChapter = isar.chapters.getSync(id);
     final linkedChapter = storedChapter ?? chapter;
+    // `getSync` never loads links, so the stored row arrives with an empty
+    // `manga`. Snapshotting from it kept only the ids: the source name and the
+    // cover were lost and the queue filed the whole series under "Autre" with
+    // a placeholder. The caller's chapter was just rendered from the series and
+    // still carries it.
+    if (linkedChapter.manga.value == null) {
+      linkedChapter.manga.value =
+          chapter.manga.value ??
+          _mangaOrNull(chapter.mangaId) ??
+          _mangaOrNull(linkedChapter.mangaId) ??
+          _mangaOrNull(download.seriesId);
+    }
     applySeriesSnapshot(download, linkedChapter);
     final chapterNameMissing = (linkedChapter.name ?? '').trim().isEmpty;
     if (chapterNameMissing && derivedName != null) {

@@ -15,6 +15,7 @@ import 'package:watchtower/services/download_manager/download_connectivity.dart'
 import 'package:watchtower/services/download_manager/download_isolate_pool.dart'
     show DownloadPoolInitializationGate;
 import 'package:watchtower/utils/chapter_link.dart';
+import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/utils/mock_isar.dart';
 
 void main() {
@@ -267,6 +268,70 @@ void main() {
         testIsar.downloads.getSync(chapter.id!)!.chapter.value,
         same(chapter),
       );
+    });
+
+    test('snapshot keeps the source when the stored chapter has no manga',
+        () async {
+      // `chapters.getSync` never loads links: the stored row arrives with an
+      // empty `manga`, and snapshotting from it kept only the ids. The queue
+      // then filed every chapter under "Autre" with a placeholder cover.
+      final manga = _testManga(932101)
+        ..source = 'Harimanga'
+        ..imageUrl = 'https://img-r1.2xstorage.com/cover.webp';
+      testIsar.seed<Manga>(manga.id!, manga);
+      final stored = Chapter(
+        id: 930101,
+        mangaId: manga.id,
+        name: 'Chapter 62',
+        url: 'https://www.harimanga.co.uk/manga/x/chapter-62',
+      );
+      testIsar.seed<Chapter>(stored.id!, stored);
+      final caller = Chapter(
+        id: stored.id,
+        mangaId: manga.id,
+        name: 'Chapter 62',
+        url: stored.url,
+      )..manga.value = manga;
+
+      await container.read(addDownloadToQueueProvider(chapter: caller).future);
+
+      final row = testIsar.downloads.getSync(stored.id!)!;
+      expect(row.sourceName, 'Harimanga');
+      expect(row.seriesName, 'Test manga');
+      expect(row.posterUrl, 'https://img-r1.2xstorage.com/cover.webp');
+      expect(row.seriesId, manga.id);
+    });
+
+    test('legacy rows are backfilled from their chapter and manga', () async {
+      final manga = _testManga(932201)
+        ..source = 'Harimanga'
+        ..imageUrl = 'https://img-r1.2xstorage.com/legacy.webp';
+      testIsar.seed<Manga>(manga.id!, manga);
+      final chapter = Chapter(
+        id: 930201,
+        mangaId: manga.id,
+        name: 'Chapter 1',
+        url: 'https://www.harimanga.co.uk/manga/legacy/chapter-1',
+      );
+      testIsar.seed<Chapter>(chapter.id!, chapter);
+      final row = Download(
+        id: chapter.id,
+        succeeded: 0,
+        failed: 0,
+        total: 1,
+        isDownload: false,
+        isStartDownload: true,
+        title: 'Chapter 1',
+      );
+      testIsar.seed<Download>(row.id!, row);
+
+      final updated = await repairDownloadSnapshots(testIsar);
+
+      expect(updated, greaterThanOrEqualTo(1));
+      expect(row.sourceName, 'Harimanga');
+      expect(row.seriesName, 'Test manga');
+      expect(row.posterUrl, 'https://img-r1.2xstorage.com/legacy.webp');
+      expect(downloadSourceKey(row), 'Harimanga');
     });
 
     test('corrupt manga reads become a clear queue error', () {

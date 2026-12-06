@@ -175,3 +175,112 @@ Manga? transientMangaFor(Download download) {
     sourceId: download.sourceId,
   );
 }
+
+/// Fills the series snapshot of rows queued by builds that did not capture it.
+///
+/// `findAllSync()` returns rows with unloaded links, so a repair that only
+/// looked at `download.chapter.value` found no chapter and skipped every row —
+/// which is why the queue kept showing old downloads under "Autre" without a
+/// cover. Each row is resolved through its chapter row and that chapter's
+/// manga, falling back to the `seriesId` snapshot when an earlier `put` dropped
+/// the chapter's manga link.
+///
+/// Returns the number of rows updated. Never throws: a failed repair only
+/// costs the label, never the download.
+Future<int> repairDownloadSnapshots(
+  Isar isar, {
+  Iterable<int>? onlyIds,
+}) async {
+  final wanted = onlyIds?.toSet();
+  final changedDownloads = <Download>[];
+  final changedChapters = <Chapter>[];
+  List<Download> rows;
+  try {
+    rows = isar.downloads.where().findAllSync();
+  } catch (_) {
+    return 0;
+  }
+  for (final row in rows) {
+    if (wanted != null && !wanted.contains(row.id)) continue;
+    final complete = (row.seriesName ?? '').trim().isNotEmpty &&
+        (row.sourceName ?? '').trim().isNotEmpty &&
+        (row.posterUrl ?? '').trim().isNotEmpty &&
+        row.seriesId != null &&
+        row.sourceId != null;
+    if (complete) continue;
+
+    Chapter? chapter = row.chapter.value;
+    if (chapter == null) {
+      try {
+        await row.chapter.load();
+        chapter = row.chapter.value;
+      } catch (_) {
+        chapter = null;
+      }
+    }
+    chapter ??= row.id == null ? null : isar.chapters.getSync(row.id!);
+
+    Manga? manga = chapter?.manga.value;
+    if (manga == null) {
+      final mangaId = chapter?.mangaId ?? row.seriesId;
+      manga = mangaId == null ? null : isar.mangas.getSync(mangaId);
+      if (manga != null && chapter != null) {
+        chapter.manga.value = manga;
+        if (!changedChapters.contains(chapter)) changedChapters.add(chapter);
+      }
+    }
+
+    final before = (
+      row.seriesId,
+      row.seriesName,
+      row.sourceName,
+      row.sourceId,
+      row.sourceLang,
+      row.itemType,
+      row.posterUrl,
+    );
+    if (chapter != null) {
+      applySeriesSnapshot(row, chapter);
+    } else if (manga != null) {
+      row
+        ..seriesId ??= manga.id
+        ..sourceName = manga.source ?? row.sourceName
+        ..sourceId ??= manga.sourceId
+        ..sourceLang = manga.lang ?? row.sourceLang
+        ..itemType = manga.itemType.index;
+      final name = manga.name?.trim();
+      if (name != null && name.isNotEmpty) row.seriesName = name;
+      final cover = manga.imageUrl?.trim();
+      if (cover != null && cover.isNotEmpty) row.posterUrl = cover;
+    }
+    final after = (
+      row.seriesId,
+      row.seriesName,
+      row.sourceName,
+      row.sourceId,
+      row.sourceLang,
+      row.itemType,
+      row.posterUrl,
+    );
+    if (before != after && !changedDownloads.contains(row)) {
+      // `putSync` saves links: without the chapter attached, Isar would erase
+      // the Download -> Chapter link of a row it just tried to repair.
+      if (chapter != null) row.chapter.value = chapter;
+      changedDownloads.add(row);
+    }
+  }
+  if (changedDownloads.isEmpty && changedChapters.isEmpty) return 0;
+  try {
+    isar.writeTxnSync(() {
+      for (final chapter in changedChapters) {
+        isar.chapters.putSync(chapter);
+      }
+      for (final row in changedDownloads) {
+        isar.downloads.putSync(row);
+      }
+    });
+  } catch (_) {
+    return 0;
+  }
+  return changedDownloads.length;
+}

@@ -16,7 +16,9 @@ import 'package:watchtower/ui/widgets/desktop_zoom.dart';
 import 'package:watchtower/modules/home/services/home_prewarm.dart';
 import 'package:watchtower/local_indexer/providers/local_indexer_provider.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
+import 'package:watchtower/services/downloads_store.dart';
 import 'package:watchtower/services/settings_store.dart';
+import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
 import 'package:watchtower/services/restore_notification_service.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
@@ -471,6 +473,13 @@ void main(List<String> args) async {
         if (dbReady) {
           healSettingsRecord(isar: isar);
           await migrateReaderDefaults(isar: isar);
+          // Same idea for the queue: one unreadable Download row made every
+          // queue read throw, and rows queued before the series snapshot
+          // existed kept showing under "Autre" with a placeholder cover.
+          // Both run in the background so a large queue never delays the
+          // first frame.
+          healDownloadsCollection(isar: isar);
+          unawaited(repairDownloadSnapshots(isar));
         }
         // _ensureLocalSources() is intentionally deferred to _postLaunchInit().
         // Running it here (before runApp) triggers Isar Rust FFI string_to_bytes

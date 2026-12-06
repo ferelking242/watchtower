@@ -240,6 +240,16 @@ class _DownloadQueueScreenState extends ConsumerState<DownloadQueueScreen>
           repaired.add(chapter);
         }
       }
+      // An earlier `put` of an unloaded chapter erased its manga link. The
+      // snapshot taken at enqueue still names the series, so the source and the
+      // cover can be recovered from it instead of leaving the row in "Autre".
+      if (chapter.manga.value == null && download.seriesId != null) {
+        final manga = await isar.mangas.get(download.seriesId!);
+        if (manga != null) {
+          chapter.manga.value = manga;
+          if (!repaired.contains(chapter)) repaired.add(chapter);
+        }
+      }
       // Legacy rows were stored with a blank chapter name, which is what left
       // the queue showing a generic "Chapitre" with no number. Recover the
       // number from the URL once, then keep it.
