@@ -13,6 +13,89 @@ enum RestorePhase {
   failed,
 }
 
+/// Where one extension named by the backup stands right now.
+enum RestoreSourceState { pending, installing, installed, failed, unavailable }
+
+/// Live row for the Extensions tab: one per extension the backup names.
+///
+/// The counts come from the backup, so the list is complete before the write
+/// starts and an extension that never gets installed stays visible instead of
+/// disappearing with its titles.
+class RestoreSourceProgress {
+  const RestoreSourceProgress({
+    required this.name,
+    this.lang = '',
+    this.mangaCount = 0,
+    this.chapterCount = 0,
+    this.historyCount = 0,
+    this.readCount = 0,
+    this.state = RestoreSourceState.pending,
+    this.error,
+    this.migratedCount = 0,
+    this.repairedCoverCount = 0,
+    this.unresolvedCount = 0,
+  });
+
+  final String name;
+  final String lang;
+  final int mangaCount;
+  final int chapterCount;
+  final int historyCount;
+  final int readCount;
+  final RestoreSourceState state;
+
+  /// Why the install failed, when it did.
+  final String? error;
+
+  final int migratedCount;
+  final int repairedCoverCount;
+  final int unresolvedCount;
+
+  String get label => lang.isEmpty ? name : '$name ($lang)';
+
+  bool get isInstalled => state == RestoreSourceState.installed;
+
+  RestoreSourceProgress copyWith({
+    String? lang,
+    int? mangaCount,
+    int? chapterCount,
+    int? historyCount,
+    int? readCount,
+    RestoreSourceState? state,
+    String? error,
+    bool clearError = false,
+    int? migratedCount,
+    int? repairedCoverCount,
+    int? unresolvedCount,
+  }) {
+    return RestoreSourceProgress(
+      name: name,
+      lang: lang ?? this.lang,
+      mangaCount: mangaCount ?? this.mangaCount,
+      chapterCount: chapterCount ?? this.chapterCount,
+      historyCount: historyCount ?? this.historyCount,
+      readCount: readCount ?? this.readCount,
+      state: state ?? this.state,
+      error: clearError ? null : (error ?? this.error),
+      migratedCount: migratedCount ?? this.migratedCount,
+      repairedCoverCount: repairedCoverCount ?? this.repairedCoverCount,
+      unresolvedCount: unresolvedCount ?? this.unresolvedCount,
+    );
+  }
+}
+
+/// One line of the restore's live log, shown in the Historique tab.
+enum RestoreLogLevel { info, success, warning, error }
+
+class RestoreLogEntry {
+  RestoreLogEntry(this.message, {this.level = RestoreLogLevel.info})
+    : at = DateTime.now();
+
+  final DateTime at;
+  final String message;
+  final RestoreLogLevel level;
+}
+
 /// An extension the backup references but that is not installed locally.
 ///
 /// [catalogueId] is set when the current repositories still list an extension
@@ -38,7 +121,7 @@ class RestoreMissingExtension {
 }
 
 /// Live state of the current restore, shared by the notification and the
-/// in-app progress box.
+/// in-app progress page.
 class RestoreProgressState {
   const RestoreProgressState({
     this.phase = RestorePhase.idle,
@@ -46,6 +129,8 @@ class RestoreProgressState {
     this.total = 0,
     this.detail,
     this.missing = const [],
+    this.sources = const [],
+    this.log = const [],
     this.report,
     this.error,
   });
@@ -60,6 +145,13 @@ class RestoreProgressState {
   /// Extensions the backup asked for that are not installed.
   final List<RestoreMissingExtension> missing;
 
+  /// Every extension the backup names, with its live install state.
+  final List<RestoreSourceProgress> sources;
+
+  /// Oldest first. Capped by the notifier so a huge library cannot grow it
+  /// without bound.
+  final List<RestoreLogEntry> log;
+
   /// Final summary, set once the restore and its repair pass are done.
   final RestoreReport? report;
 
@@ -73,11 +165,22 @@ class RestoreProgressState {
   bool get isFinished => phase == RestorePhase.finished;
   bool get isFailed => phase == RestorePhase.failed;
 
-  /// `null` while the total is unknown (indeterminate bar).
+  /// `null` while the total is unknown (indeterminate ring).
   double? get fraction {
     if (total <= 0) return null;
     return (done / total).clamp(0.0, 1.0);
   }
+
+  int get installedSourceCount =>
+      sources.where((source) => source.isInstalled).length;
+
+  int get failedSourceCount => sources
+      .where(
+        (source) =>
+            source.state == RestoreSourceState.failed ||
+            source.state == RestoreSourceState.unavailable,
+      )
+      .length;
 
   RestoreProgressState copyWith({
     RestorePhase? phase,
@@ -85,6 +188,8 @@ class RestoreProgressState {
     int? total,
     String? detail,
     List<RestoreMissingExtension>? missing,
+    List<RestoreSourceProgress>? sources,
+    List<RestoreLogEntry>? log,
     RestoreReport? report,
     String? error,
     bool clearDetail = false,
@@ -96,6 +201,8 @@ class RestoreProgressState {
       total: total ?? this.total,
       detail: clearDetail ? null : (detail ?? this.detail),
       missing: missing ?? this.missing,
+      sources: sources ?? this.sources,
+      log: log ?? this.log,
       report: report ?? this.report,
       error: clearError ? null : (error ?? this.error),
     );
@@ -103,6 +210,8 @@ class RestoreProgressState {
 }
 
 class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
+  static const _maxLogEntries = 300;
+
   @override
   RestoreProgressState build() => const RestoreProgressState();
 
@@ -135,11 +244,62 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
     state = state.copyWith(missing: missing);
   }
 
+  /// Replaces the extension list, usually with the tallies of the backup.
+  void setSources(List<RestoreSourceProgress> sources) {
+    state = state.copyWith(sources: sources);
+  }
+
+  /// Moves one extension to [next]. Unknown names are ignored: an extension
+  /// listed by the repositories but absent from the backup has nothing to
+  /// restore.
+  void sourceState(
+    String name,
+    RestoreSourceState next, {
+    String? error,
+    int? migratedCount,
+    int? repairedCoverCount,
+    int? unresolvedCount,
+  }) {
+    final key = normalizeSourceName(name);
+    if (key.isEmpty) return;
+    var found = false;
+    final sources = <RestoreSourceProgress>[
+      for (final source in state.sources)
+        if (normalizeSourceName(source.name) == key)
+          () {
+            found = true;
+            return source.copyWith(
+              state: next,
+              error: error,
+              clearError: error == null,
+              migratedCount: migratedCount,
+              repairedCoverCount: repairedCoverCount,
+              unresolvedCount: unresolvedCount,
+            );
+          }()
+        else
+          source,
+    ];
+    if (!found) return;
+    state = state.copyWith(sources: sources);
+  }
+
+  void log(String message, {RestoreLogLevel level = RestoreLogLevel.info}) {
+    if (message.trim().isEmpty) return;
+    final entries = [...state.log, RestoreLogEntry(message, level: level)];
+    state = state.copyWith(
+      log: entries.length > _maxLogEntries
+          ? entries.sublist(entries.length - _maxLogEntries)
+          : entries,
+    );
+  }
+
   void finish({RestoreReport? report}) {
     state = state.copyWith(
       phase: RestorePhase.finished,
       done: state.total,
       report: report,
+      sources: report == null ? state.sources : _sourcesFromReport(report),
       detail: null,
     );
   }
@@ -155,6 +315,24 @@ class RestoreProgressNotifier extends Notifier<RestoreProgressState> {
   void reset() {
     state = const RestoreProgressState();
   }
+
+  List<RestoreSourceProgress> _sourcesFromReport(RestoreReport report) => [
+    for (final source in report.sources)
+      RestoreSourceProgress(
+        name: source.name,
+        lang: source.lang,
+        mangaCount: source.mangaCount,
+        chapterCount: source.chapterCount,
+        historyCount: source.historyCount,
+        readCount: source.readCount,
+        migratedCount: source.migratedCount,
+        repairedCoverCount: source.repairedCoverCount,
+        unresolvedCount: source.unresolvedCount,
+        state: source.installed || source.installedNow
+            ? RestoreSourceState.installed
+            : RestoreSourceState.unavailable,
+      ),
+  ];
 }
 
 final restoreProgressProvider =

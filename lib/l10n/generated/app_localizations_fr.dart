@@ -13983,6 +13983,85 @@ class AppLocalizationsFr extends AppLocalizations {
   String get restore_report_restart => 'Redémarrer';
 
   @override
-  String get restore_report_keep_open =>
-      'Cette fenêtre se ferme d’elle-même quand toutes les couvertures et tous les fournisseurs sont réparés.';
+  String get restore_tab_progress => 'Progression';
+
+  @override
+  String get restore_tab_extensions => 'Extensions';
+
+  @override
+  String get restore_tab_log => 'Historique';
+
+  @override
+  String get restore_tab_report => 'Compte rendu';
+
+  @override
+  String restore_log_imported(int titles, int sources) {
+    return '$titles titres importés depuis $sources extensions';
+  }
+
+  @override
+  String restore_log_missing(int count) {
+    return '$count extensions manquantes';
+  }
+
+  @override
+  String restore_log_install_ok(String name) {
+    return '$name installée';
+  }
+
+  @override
+  String restore_log_install_failed(String name) {
+    return '$name n\'a pas pu être installée';
+  }
+
+  @override
+  String get restore_log_relinked => 'Liens de la bibliothèque réparés';
+
+  @override
+  String restore_log_migrated(String title, String source) {
+    return '$title déplacé vers $source';
+  }
+
+  @override
+  String restore_log_covers(int count) {
+    return '$count couvertures récupérées';
+  }
+
+  @override
+  String restore_log_unresolved(int count) {
+    return '$count titres sans provider';
+  }
+
+  @override
+  String get restore_log_empty => 'Aucun événement pour le moment';
+
+  @override
+  String restore_extensions_summary(int installed, int total) {
+    return '$installed sur $total installées';
+  }
+
+  @override
+  String get restore_extensions_retry => 'Réinstaller les échecs';
+
+  @override
+  String get restore_report_pending =>
+      'Le compte rendu s\'affiche à la fin de la restauration.';
+
+  @override
+  String get restore_background_hint =>
+      'La restauration continue et la notification suit la progression.';
+
+  @override
+  String get restore_source_state_pending => 'En attente';
+
+  @override
+  String get restore_source_state_installing => 'Installation…';
+
+  @override
+  String get restore_source_state_failed => 'Échec';
+
+  @override
+  String restore_report_source_unresolved(int count) {
+    return '$count introuvable(s)';
+  }
 }

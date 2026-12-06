@@ -4680,5 +4680,97 @@
   },
   "restore_report_close": "Close",
   "restore_report_restart": "Restart",
-  "restore_report_keep_open": "This window closes by itself once every cover and provider is repaired."
+  "restore_tab_progress": "Progress",
+  "restore_tab_extensions": "Extensions",
+  "restore_tab_log": "History",
+  "restore_tab_report": "Report",
+  "restore_log_imported": "{titles} titles imported from {sources} extensions",
+  "@restore_log_imported": {
+    "placeholders": {
+      "titles": {
+        "type": "int"
+      },
+      "sources": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_missing": "{count} extensions missing",
+  "@restore_log_missing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_install_ok": "{name} installed",
+  "@restore_log_install_ok": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_install_failed": "{name} could not be installed",
+  "@restore_log_install_failed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_relinked": "Library links repaired",
+  "restore_log_migrated": "{title} moved to {source}",
+  "@restore_log_migrated": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_covers": "{count} covers recovered",
+  "@restore_log_covers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_unresolved": "{count} titles without a provider",
+  "@restore_log_unresolved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_empty": "Nothing logged yet",
+  "restore_extensions_summary": "{installed} of {total} installed",
+  "@restore_extensions_summary": {
+    "placeholders": {
+      "installed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_extensions_retry": "Retry failed installs",
+  "restore_report_pending": "The report appears when the restore ends.",
+  "restore_background_hint": "The restore keeps running and the notification mirrors it.",
+  "restore_source_state_pending": "Waiting",
+  "restore_source_state_installing": "Installing…",
+  "restore_source_state_failed": "Failed",
+  "restore_report_source_unresolved": "{count} not found",
+  "@restore_report_source_unresolved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

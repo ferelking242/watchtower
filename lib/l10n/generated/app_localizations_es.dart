@@ -13856,8 +13856,87 @@ class AppLocalizationsEs extends AppLocalizations {
   String get restore_report_restart => 'Restart';
 
   @override
-  String get restore_report_keep_open =>
-      'This window closes by itself once every cover and provider is repaired.';
+  String get restore_tab_progress => 'Progress';
+
+  @override
+  String get restore_tab_extensions => 'Extensions';
+
+  @override
+  String get restore_tab_log => 'History';
+
+  @override
+  String get restore_tab_report => 'Report';
+
+  @override
+  String restore_log_imported(int titles, int sources) {
+    return '$titles titles imported from $sources extensions';
+  }
+
+  @override
+  String restore_log_missing(int count) {
+    return '$count extensions missing';
+  }
+
+  @override
+  String restore_log_install_ok(String name) {
+    return '$name installed';
+  }
+
+  @override
+  String restore_log_install_failed(String name) {
+    return '$name could not be installed';
+  }
+
+  @override
+  String get restore_log_relinked => 'Library links repaired';
+
+  @override
+  String restore_log_migrated(String title, String source) {
+    return '$title moved to $source';
+  }
+
+  @override
+  String restore_log_covers(int count) {
+    return '$count covers recovered';
+  }
+
+  @override
+  String restore_log_unresolved(int count) {
+    return '$count titles without a provider';
+  }
+
+  @override
+  String get restore_log_empty => 'Nothing logged yet';
+
+  @override
+  String restore_extensions_summary(int installed, int total) {
+    return '$installed of $total installed';
+  }
+
+  @override
+  String get restore_extensions_retry => 'Retry failed installs';
+
+  @override
+  String get restore_report_pending =>
+      'The report appears when the restore ends.';
+
+  @override
+  String get restore_background_hint =>
+      'The restore keeps running and the notification mirrors it.';
+
+  @override
+  String get restore_source_state_pending => 'Waiting';
+
+  @override
+  String get restore_source_state_installing => 'Installing…';
+
+  @override
+  String get restore_source_state_failed => 'Failed';
+
+  @override
+  String restore_report_source_unresolved(int count) {
+    return '$count not found';
+  }
 }
 
 /// The translations for Spanish Castilian, as used in Latin America and the Caribbean (`es_419`).

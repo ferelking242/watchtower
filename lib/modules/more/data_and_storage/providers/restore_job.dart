@@ -205,6 +205,21 @@ class RestoreJob {
       );
 
       final tallies = _buildTallies(backup);
+      progress.setSources([
+        for (final tally in tallies.values)
+          RestoreSourceProgress(
+            name: tally.name,
+            lang: tally.lang,
+            mangaCount: tally.mangaCount,
+            chapterCount: tally.chapterCount,
+            historyCount: tally.historyCount,
+            readCount: tally.readCount,
+          ),
+      ]);
+      progress.log(
+        l10n.restore_log_imported(backup.mangas.length, tallies.length),
+        level: RestoreLogLevel.success,
+      );
 
       var missing = const <RestoreMissingExtension>[];
       RestoreReport? report;
@@ -225,6 +240,20 @@ class RestoreJob {
         );
         missing = await findMissingExtensions(backup);
         progress.setMissing(missing);
+        for (final extension in missing) {
+          progress.sourceState(
+            extension.name,
+            extension.installable
+                ? RestoreSourceState.pending
+                : RestoreSourceState.unavailable,
+          );
+        }
+        if (missing.isNotEmpty) {
+          progress.log(
+            l10n.restore_log_missing(missing.length),
+            level: RestoreLogLevel.warning,
+          );
+        }
 
         final installedNow = <String>{};
         if (missing.isNotEmpty) {
@@ -247,8 +276,32 @@ class RestoreJob {
                 ),
               );
             },
-            onInstalled: (extension) =>
-                installedNow.add(normalizeSourceName(extension.name)),
+            onInstalling: (extension) => progress.sourceState(
+              extension.name,
+              RestoreSourceState.installing,
+            ),
+            onInstalled: (extension) {
+              installedNow.add(normalizeSourceName(extension.name));
+              progress.sourceState(
+                extension.name,
+                RestoreSourceState.installed,
+              );
+              progress.log(
+                l10n.restore_log_install_ok(extension.label),
+                level: RestoreLogLevel.success,
+              );
+            },
+            onFailed: (extension, error) {
+              progress.sourceState(
+                extension.name,
+                RestoreSourceState.failed,
+                error: error,
+              );
+              progress.log(
+                l10n.restore_log_install_failed(extension.label),
+                level: RestoreLogLevel.error,
+              );
+            },
           );
         }
 
@@ -256,6 +309,7 @@ class RestoreJob {
         // existed still carry a null `sourceId`, so the library would keep
         // showing the placeholder cover and refuse to open.
         await _relinkRestoredMangas();
+        progress.log(l10n.restore_log_relinked);
 
         progress.phase(
           RestorePhase.migrating,
@@ -273,6 +327,8 @@ class RestoreJob {
           missing: missing,
           installedNow: installedNow,
           startedAt: startedAt,
+          l10n: l10n,
+          onLog: (message, level) => progress.log(message, level: level),
           onProgress: (done, total, detail) {
             progress.progress(
               phase: RestorePhase.migrating,
@@ -508,7 +564,9 @@ class RestoreJob {
   Future<int> installMissing(
     List<RestoreMissingExtension> missing, {
     void Function(int done, int total, String name)? onProgress,
+    void Function(RestoreMissingExtension extension)? onInstalling,
     void Function(RestoreMissingExtension extension)? onInstalled,
+    void Function(RestoreMissingExtension extension, String error)? onFailed,
   }) async {
     final repos = _ref.read(extensionsRepoStateProvider(ItemType.manga));
     var installed = 0;
@@ -517,11 +575,18 @@ class RestoreJob {
       final extension = missing[index];
       onProgress?.call(index + 1, total, extension.label);
       final id = extension.catalogueId;
-      if (id == null) continue;
+      if (id == null) {
+        onFailed?.call(extension, 'not published by any repository');
+        continue;
+      }
       final repo = repos
           .where((candidate) => candidate.name == extension.repoName)
           .firstOrNull;
-      if (repo == null) continue;
+      if (repo == null) {
+        onFailed?.call(extension, 'repository ${extension.repoName} is gone');
+        continue;
+      }
+      onInstalling?.call(extension);
       try {
         await fetchSourcesList(
           id: id,
@@ -533,13 +598,14 @@ class RestoreJob {
         installed++;
         onInstalled?.call(extension);
       } catch (error) {
+        onFailed?.call(extension, '$error');
         AppLogger.log(
           'Restore: could not install ${extension.name}: $error',
           logLevel: LogLevel.warning,
           tag: LogTag.extension_,
         );
       }
-      // Keep the notification and the box responsive between downloads.
+      // Keep the notification and the page responsive between downloads.
       await Future<void>.delayed(Duration.zero);
     }
     if (installed > 0) {
@@ -600,6 +666,8 @@ class RestoreJob {
     required List<RestoreMissingExtension> missing,
     required Set<String> installedNow,
     required DateTime startedAt,
+    required AppLocalizations l10n,
+    required void Function(String message, RestoreLogLevel level) onLog,
     required void Function(int done, int total, String detail) onProgress,
   }) async {
     final workingSources = await _loadWorkingSources();
@@ -654,10 +722,18 @@ class RestoreJob {
             if (repaired) tally?.repairedCoverCount++;
           }
         } else {
-          final migrated = DateTime.now().isBefore(migrationDeadline) &&
-              await _migrateDeadManga(manga, destinations, migrationDeadline);
-          if (migrated) {
+          final migratedTo = DateTime.now().isBefore(migrationDeadline)
+              ? await _migrateDeadManga(manga, destinations, migrationDeadline)
+              : null;
+          if (migratedTo != null) {
             tally?.migratedCount++;
+            onLog(
+              l10n.restore_log_migrated(
+                manga.name ?? '',
+                migratedTo.name ?? '',
+              ),
+              RestoreLogLevel.success,
+            );
           } else {
             final entry = RestoreUnresolvedEntry(
               title: manga.name ?? '',
@@ -676,15 +752,23 @@ class RestoreJob {
         // row has no source name at all. Try a stricter title match; if it
         // fails the report lists the title instead of leaving a row nobody
         // can identify.
-        final migrated = DateTime.now().isBefore(migrationDeadline) &&
-            await _migrateDeadManga(
-              manga,
-              destinations,
-              migrationDeadline,
-              minScore: _orphanMigrationScore,
-            );
-        if (migrated) {
+        final migratedTo = DateTime.now().isBefore(migrationDeadline)
+            ? await _migrateDeadManga(
+                manga,
+                destinations,
+                migrationDeadline,
+                minScore: _orphanMigrationScore,
+              )
+            : null;
+        if (migratedTo != null) {
           tally?.migratedCount++;
+          onLog(
+            l10n.restore_log_migrated(
+              manga.name ?? '',
+              migratedTo.name ?? '',
+            ),
+            RestoreLogLevel.success,
+          );
         } else {
           orphanUnresolved.add(
             RestoreUnresolvedEntry(
@@ -714,6 +798,20 @@ class RestoreJob {
       for (final tally in tallies.values) ...tally.unresolved,
       ...orphanUnresolved,
     ];
+
+    final repairedCovers = tallies.values.fold(
+      0,
+      (sum, tally) => sum + tally.repairedCoverCount,
+    );
+    if (repairedCovers > 0) {
+      onLog(l10n.restore_log_covers(repairedCovers), RestoreLogLevel.success);
+    }
+    if (unresolved.isNotEmpty) {
+      onLog(
+        l10n.restore_log_unresolved(unresolved.length),
+        RestoreLogLevel.warning,
+      );
+    }
 
     return RestoreReport(
       mangaCount: backup.mangas.length,
@@ -860,26 +958,26 @@ class RestoreJob {
   /// Search is deliberately shallow (a few destinations, a few queries) and
   /// the match must clear [_minMigrationScore]: an automatic migration on a
   /// wrong match would silently replace the user's series.
-  Future<bool> _migrateDeadManga(
+  Future<Source?> _migrateDeadManga(
     Manga manga,
     List<Source> destinations,
     DateTime deadline, {
     double minScore = _minMigrationScore,
   }) async {
     final queries = buildMassMigrationQueries(manga);
-    if (queries.isEmpty) return false;
+    if (queries.isEmpty) return null;
     final deadKey = normalizeSourceName(manga.source ?? '');
     final tried = <String>{};
 
     for (final destination in destinations) {
-      if (!DateTime.now().isBefore(deadline)) return false;
+      if (!DateTime.now().isBefore(deadline)) return null;
       final key = normalizeSourceName(destination.name ?? '');
       if (key.isEmpty || key == deadKey || !tried.add(key)) continue;
 
       MManga? match;
       final usedQueries = <String>[];
       for (final query in queries.take(_maxQueriesPerDestination)) {
-        if (!DateTime.now().isBefore(deadline)) return false;
+        if (!DateTime.now().isBefore(deadline)) return null;
         usedQueries.add(query);
         try {
           final pages = await _ref
@@ -950,7 +1048,7 @@ class RestoreJob {
           logLevel: LogLevel.info,
           tag: LogTag.extension_,
         );
-        return true;
+        return destination;
       } catch (error) {
         AppLogger.log(
           'Restore: migration to "${destination.name}" failed for '
@@ -960,7 +1058,7 @@ class RestoreJob {
         );
       }
     }
-    return false;
+    return null;
   }
 
   /// Aggregators first: they are the extensions most likely to carry a title

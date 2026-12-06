@@ -1,5 +1,7 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/restore_progress.dart';
+import 'package:watchtower/modules/more/data_and_storage/providers/restore_report.dart';
 
 void main() {
   group('RestoreProgressState', () {
@@ -65,6 +67,125 @@ void main() {
       final next = state.copyWith(clearDetail: true, clearError: true);
       expect(next.detail, isNull);
       expect(next.error, isNull);
+    });
+  });
+
+  group('RestoreProgressNotifier', () {
+    test('sourceState moves one extension and leaves the others', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(restoreProgressProvider.notifier);
+      notifier.setSources(const [
+        RestoreSourceProgress(name: 'Harimanga', mangaCount: 20),
+        RestoreSourceProgress(name: 'MangaDex', mangaCount: 12),
+      ]);
+
+      notifier.sourceState('harimanga', RestoreSourceState.installed);
+
+      final state = container.read(restoreProgressProvider);
+      expect(state.sources.first.state, RestoreSourceState.installed);
+      expect(state.sources.last.state, RestoreSourceState.pending);
+      expect(state.installedSourceCount, 1);
+    });
+
+    test('sourceState ignores an extension the backup never named', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(restoreProgressProvider.notifier);
+      notifier.setSources(const [RestoreSourceProgress(name: 'MangaDex')]);
+
+      notifier.sourceState('Comick', RestoreSourceState.installed);
+
+      final state = container.read(restoreProgressProvider);
+      expect(state.sources, hasLength(1));
+      expect(state.sources.single.state, RestoreSourceState.pending);
+    });
+
+    test('sourceState records the install error and clears it later', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(restoreProgressProvider.notifier);
+      notifier.setSources(const [RestoreSourceProgress(name: 'Harimanga')]);
+
+      notifier.sourceState(
+        'Harimanga',
+        RestoreSourceState.failed,
+        error: 'HTTP 404',
+      );
+      expect(
+        container.read(restoreProgressProvider).sources.single.error,
+        'HTTP 404',
+      );
+
+      notifier.sourceState('Harimanga', RestoreSourceState.installed);
+      expect(
+        container.read(restoreProgressProvider).sources.single.error,
+        isNull,
+      );
+    });
+
+    test('finish rebuilds the extension rows from the report', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(restoreProgressProvider.notifier);
+      notifier.setSources(const [
+        RestoreSourceProgress(name: 'Harimanga', mangaCount: 20),
+      ]);
+
+      notifier.finish(
+        report: const RestoreReport(
+          mangaCount: 32,
+          chapterCount: 900,
+          historyCount: 40,
+          readCount: 500,
+          bookmarkedCount: 3,
+          withCoverCount: 30,
+          sources: [
+            RestoreSourceReport(
+              name: 'Harimanga',
+              lang: 'fr',
+              mangaCount: 20,
+              chapterCount: 700,
+              historyCount: 25,
+              readCount: 400,
+              withCoverCount: 18,
+              installed: true,
+            ),
+            RestoreSourceReport(
+              name: 'MangaDex',
+              lang: 'en',
+              mangaCount: 12,
+              chapterCount: 200,
+              historyCount: 15,
+              readCount: 100,
+              withCoverCount: 12,
+              unresolvedCount: 12,
+            ),
+          ],
+        ),
+      );
+
+      final state = container.read(restoreProgressProvider);
+      expect(state.isFinished, isTrue);
+      expect(state.sources, hasLength(2));
+      expect(state.sources.first.state, RestoreSourceState.installed);
+      expect(state.sources.last.state, RestoreSourceState.unavailable);
+      expect(state.sources.last.unresolvedCount, 12);
+      expect(state.installedSourceCount, 1);
+    });
+
+    test('log keeps the newest entries when it overflows', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(restoreProgressProvider.notifier);
+
+      for (var index = 0; index < 320; index++) {
+        notifier.log('entry $index');
+      }
+
+      final log = container.read(restoreProgressProvider).log;
+      expect(log, hasLength(300));
+      expect(log.last.message, 'entry 319');
     });
   });
 

@@ -48,8 +48,24 @@ class BypassNotificationService {
   CloudflareSourceResolver? _sourceResolver;
 
   /// Payload of the last "Battre le challenge" notification.
+  ///
+  /// Every notification response reaches every registered service (they share
+  /// one plugin channel), so a restore or update notification would otherwise
+  /// have its JSON payload loaded as a blocked URL — the "Voir" button of the
+  /// restore notification opened the Cloudflare screen with `{"type":...}` in
+  /// it. Only real web URLs belong to this service.
   void _handleResponse(NotificationResponse response) {
-    unawaited(openBlockedSource(response.payload ?? ''));
+    final payload = (response.payload ?? '').trim();
+    if (!_isBlockedUrl(payload)) return;
+    unawaited(openBlockedSource(payload));
+  }
+
+  static bool _isBlockedUrl(String payload) {
+    if (payload.isEmpty) return false;
+    final uri = Uri.tryParse(payload);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
   }
 
   Future<void> init({CloudflareSourceResolver? sourceResolver}) async {
@@ -83,7 +99,7 @@ class BypassNotificationService {
         final launchDetails = await _plugin.getNotificationAppLaunchDetails();
         if (launchDetails?.didNotificationLaunchApp == true) {
           final payload = launchDetails?.notificationResponse?.payload;
-          if (payload != null && payload.trim().isNotEmpty) {
+          if (payload != null && _isBlockedUrl(payload.trim())) {
             WidgetsBinding.instance.addPostFrameCallback(
               (_) => unawaited(openBlockedSource(payload)),
             );

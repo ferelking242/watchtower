@@ -1014,6 +1014,10 @@ class WatchtowerNotificationService {
     }
     final chapterId = (data?['chapterId'] as num?)?.toInt();
     if (chapterId == null) {
+      // The plugin channel delivers every notification response to every
+      // service, so a payload carrying another service's `type` (restore,
+      // extension updates, …) lands here too. It is not ours: stay silent.
+      if (data != null && data['type'] != null) return;
       AppLogger.log(
         'Cannot open download notification without a chapter id',
         logLevel: LogLevel.warning,

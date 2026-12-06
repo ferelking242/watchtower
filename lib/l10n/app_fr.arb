@@ -4257,5 +4257,97 @@
   "restore_report_elapsed": "Terminé en {duration}",
   "restore_report_close": "Fermer",
   "restore_report_restart": "Redémarrer",
-  "restore_report_keep_open": "Cette fenêtre se ferme d’elle-même quand toutes les couvertures et tous les fournisseurs sont réparés."
+  "restore_tab_progress": "Progression",
+  "restore_tab_extensions": "Extensions",
+  "restore_tab_log": "Historique",
+  "restore_tab_report": "Compte rendu",
+  "restore_log_imported": "{titles} titres importés depuis {sources} extensions",
+  "@restore_log_imported": {
+    "placeholders": {
+      "titles": {
+        "type": "int"
+      },
+      "sources": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_missing": "{count} extensions manquantes",
+  "@restore_log_missing": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_install_ok": "{name} installée",
+  "@restore_log_install_ok": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_install_failed": "{name} n'a pas pu être installée",
+  "@restore_log_install_failed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_relinked": "Liens de la bibliothèque réparés",
+  "restore_log_migrated": "{title} déplacé vers {source}",
+  "@restore_log_migrated": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "restore_log_covers": "{count} couvertures récupérées",
+  "@restore_log_covers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_unresolved": "{count} titres sans provider",
+  "@restore_log_unresolved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_log_empty": "Aucun événement pour le moment",
+  "restore_extensions_summary": "{installed} sur {total} installées",
+  "@restore_extensions_summary": {
+    "placeholders": {
+      "installed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "restore_extensions_retry": "Réinstaller les échecs",
+  "restore_report_pending": "Le compte rendu s'affiche à la fin de la restauration.",
+  "restore_background_hint": "La restauration continue et la notification suit la progression.",
+  "restore_source_state_pending": "En attente",
+  "restore_source_state_installing": "Installation…",
+  "restore_source_state_failed": "Échec",
+  "restore_report_source_unresolved": "{count} introuvable(s)",
+  "@restore_report_source_unresolved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -24557,11 +24557,131 @@ abstract class AppLocalizations {
   /// **'Restart'**
   String get restore_report_restart;
 
-  /// No description provided for @restore_report_keep_open.
+  /// No description provided for @restore_tab_progress.
   ///
   /// In en, this message translates to:
-  /// **'This window closes by itself once every cover and provider is repaired.'**
-  String get restore_report_keep_open;
+  /// **'Progress'**
+  String get restore_tab_progress;
+
+  /// No description provided for @restore_tab_extensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Extensions'**
+  String get restore_tab_extensions;
+
+  /// No description provided for @restore_tab_log.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get restore_tab_log;
+
+  /// No description provided for @restore_tab_report.
+  ///
+  /// In en, this message translates to:
+  /// **'Report'**
+  String get restore_tab_report;
+
+  /// No description provided for @restore_log_imported.
+  ///
+  /// In en, this message translates to:
+  /// **'{titles} titles imported from {sources} extensions'**
+  String restore_log_imported(int titles, int sources);
+
+  /// No description provided for @restore_log_missing.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} extensions missing'**
+  String restore_log_missing(int count);
+
+  /// No description provided for @restore_log_install_ok.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} installed'**
+  String restore_log_install_ok(String name);
+
+  /// No description provided for @restore_log_install_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} could not be installed'**
+  String restore_log_install_failed(String name);
+
+  /// No description provided for @restore_log_relinked.
+  ///
+  /// In en, this message translates to:
+  /// **'Library links repaired'**
+  String get restore_log_relinked;
+
+  /// No description provided for @restore_log_migrated.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} moved to {source}'**
+  String restore_log_migrated(String title, String source);
+
+  /// No description provided for @restore_log_covers.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} covers recovered'**
+  String restore_log_covers(int count);
+
+  /// No description provided for @restore_log_unresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} titles without a provider'**
+  String restore_log_unresolved(int count);
+
+  /// No description provided for @restore_log_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing logged yet'**
+  String get restore_log_empty;
+
+  /// No description provided for @restore_extensions_summary.
+  ///
+  /// In en, this message translates to:
+  /// **'{installed} of {total} installed'**
+  String restore_extensions_summary(int installed, int total);
+
+  /// No description provided for @restore_extensions_retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry failed installs'**
+  String get restore_extensions_retry;
+
+  /// No description provided for @restore_report_pending.
+  ///
+  /// In en, this message translates to:
+  /// **'The report appears when the restore ends.'**
+  String get restore_report_pending;
+
+  /// No description provided for @restore_background_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'The restore keeps running and the notification mirrors it.'**
+  String get restore_background_hint;
+
+  /// No description provided for @restore_source_state_pending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get restore_source_state_pending;
+
+  /// No description provided for @restore_source_state_installing.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing…'**
+  String get restore_source_state_installing;
+
+  /// No description provided for @restore_source_state_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed'**
+  String get restore_source_state_failed;
+
+  /// No description provided for @restore_report_source_unresolved.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} not found'**
+  String restore_report_source_unresolved(int count);
 }
 
 class _AppLocalizationsDelegate

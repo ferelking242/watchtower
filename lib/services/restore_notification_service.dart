@@ -193,25 +193,30 @@ class RestoreNotificationService {
   /// Reopens the in-app progress box, waiting for the router if the app was
   /// launched straight from the notification.
   Future<void> _openProgress() async {
-    for (var attempt = 0; attempt < 12; attempt++) {
+    // 40 attempts: a cold start from the notification builds the router only
+    // after the database is open, which can take a few seconds on a big
+    // library. Giving up early left the tap doing nothing at all.
+    for (var attempt = 0; attempt < 40; attempt++) {
       final context = navigatorKey.currentContext;
       if (context != null && context.mounted) {
         try {
           final router = GoRouter.of(context);
-          // The box is already on screen when the restore was started from the
-          // app; pushing it again would stack two copies of the same state.
+          // The page is already on screen when the restore was started from
+          // the app; pushing it again would stack two copies of the same
+          // state.
           if (router.routerDelegate.currentConfiguration.uri.toString() ==
               progressRoute) {
             return;
           }
           router.push(progressRoute);
+          return;
         } catch (e) {
+          // The router exists but is not ready yet: keep waiting.
           AppLogger.log(
-            'RestoreNotificationService could not open the progress box: $e',
+            'RestoreNotificationService progress page not ready: $e',
             logLevel: LogLevel.debug,
           );
         }
-        return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
