@@ -223,21 +223,27 @@ jobs:
               echo "  WARN no build version in $bin"
               return 0
             fi
-            local major=${out%%.*}
-            local minor=${out#*.}
-            minor=${minor%%.*}
-            if [ "$major" -gt 15 ] || { [ "$major" -eq 15 ] && [ "${minor:-0}" -gt 0 ]; }; then
+            local too_new
+            too_new=$(awk -v v="$out" -v m="$IOS_MIN_VERSION" 'BEGIN {
+              split(v, a, "."); split(m, b, ".")
+              print ((a[1] + 0) > (b[1] + 0) ||
+                     ((a[1] + 0) == (b[1] + 0) && (a[2] + 0) > (b[2] + 0))) ? 1 : 0
+            }')
+            if [ "$too_new" = "1" ]; then
               echo "::error::$bin requires iOS $out (> $IOS_MIN_VERSION)"
               FAIL=1
             fi
             echo "  OK $out  $(basename "$bin")"
+            return 0
           }
 
           check_binary "$APP/Runner"
-          while IFS= read -r -d '' fw; do
+          for fw in "$APP/Frameworks"/*.framework; do
             NAME=$(basename "$fw" .framework)
-            [ -f "$fw/$NAME" ] && check_binary "$fw/$NAME"
-          done < <(find "$APP/Frameworks" -maxdepth 1 -name '*.framework' -print0)
+            if [ -f "$fw/$NAME" ]; then
+              check_binary "$fw/$NAME"
+            fi
+          done
 
           if [ "$FAIL" -ne 0 ]; then
             echo "ERROR: bundle is not installable on iOS $IOS_MIN_VERSION / iPhone 7" >&2
