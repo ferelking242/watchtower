@@ -181,14 +181,16 @@ jobs:
       # dependency that raises its minimum OS fails here with its own name.
       - name: Verify iOS 15.8.5 compatibility (iPhone 7)
         run: |
-          set -euo pipefail
+          # No `set -e`: a tool that fails on one bundle must not abort the
+          # whole scan before it has reported which bundle is at fault.
+          set -uo pipefail
           APP="build/ios/iphoneos/Runner.app"
           PLIST="$APP/Info.plist"
           FAIL=0
 
           echo "=== Info.plist ==="
-          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$PLIST")
-          FAMILIES=$(/usr/libexec/PlistBuddy -c "Print :UIDeviceFamily" "$PLIST" | tr -d ' ')
+          MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$PLIST" 2>/dev/null || echo "missing")
+          FAMILIES=$(/usr/libexec/PlistBuddy -c "Print :UIDeviceFamily" "$PLIST" 2>/dev/null | tr -d ' \n' || true)
           echo "MinimumOSVersion = $MIN_OS"
           echo "UIDeviceFamily    = $FAMILIES"
 
@@ -202,7 +204,7 @@ jobs:
           esac
 
           echo "=== Architectures ==="
-          ARCHS=$(lipo -archs "$APP/Runner")
+          ARCHS=$(lipo -archs "$APP/Runner" 2>/dev/null || echo "unknown")
           echo "Runner archs = $ARCHS"
           case " $ARCHS " in
             *" arm64 "*) ;;
@@ -215,10 +217,11 @@ jobs:
           check_binary() {
             local bin="$1"
             local out
-            out=$(vtool -show-build "$bin" 2>/dev/null | awk '/minos/{print $2; exit}')
-            if [ -z "$out" ]; then
-              out=$(vtool -show-build "$bin" 2>/dev/null | awk '/version/{print $2; exit}')
-            fi
+            # awk reads to EOF (no early exit) so vtool is never killed by
+            # SIGPIPE, which pipefail would turn into a failed assignment.
+            out=$(vtool -show-build "$bin" 2>/dev/null \
+              | awk '!seen && /minos/{print $2; seen=1} !seen && /version/{print $2; seen=1}' \
+              || true)
             if [ -z "$out" ]; then
               echo "  WARN no build version in $bin"
               return 0
@@ -239,6 +242,7 @@ jobs:
 
           check_binary "$APP/Runner"
           for fw in "$APP/Frameworks"/*.framework; do
+            [ -d "$fw" ] || continue
             NAME=$(basename "$fw" .framework)
             if [ -f "$fw/$NAME" ]; then
               check_binary "$fw/$NAME"
