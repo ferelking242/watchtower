@@ -31,6 +31,20 @@ typedef DownloadIdsReader = List<int> Function();
 typedef DownloadRowReader = Download? Function(int id);
 typedef DownloadsDeleter = void Function(List<int> ids);
 typedef DownloadsClearer = void Function();
+typedef DownloadRowDeleter = void Function(int id);
+
+/// True for the errors Isar raises while *deserializing* a torn record.
+///
+/// A record left half-written by an interrupted transaction no longer matches
+/// its own size prefixes, so the reader walks past the buffer: `RangeError` for
+/// a string offset, `FormatException` for invalid UTF-8, `TypeError` /
+/// `ArgumentError` when a length lands on the wrong type. Anything else is a
+/// real failure and must keep propagating.
+bool isUnreadableDownloadError(Object error) =>
+    error is RangeError ||
+    error is FormatException ||
+    error is TypeError ||
+    error is ArgumentError;
 
 /// Reads every download, dropping the rows Isar can no longer deserialize.
 ///
@@ -47,18 +61,55 @@ List<Download> readDownloadsSafelyWith({
 }) {
   try {
     return readAll();
-  } on RangeError catch (e) {
-    return _handleCorruption(e, readAll, readIds, readOne, deleteRows,
+  } catch (error) {
+    if (!isUnreadableDownloadError(error)) rethrow;
+    return _handleCorruption(error, readAll, readIds, readOne, deleteRows,
         clearAll, repairOnCorrupt);
-  } on FormatException catch (e) {
-    return _handleCorruption(e, readAll, readIds, readOne, deleteRows,
-        clearAll, repairOnCorrupt);
-  } on TypeError catch (e) {
-    return _handleCorruption(e, readAll, readIds, readOne, deleteRows,
-        clearAll, repairOnCorrupt);
-  } on ArgumentError catch (e) {
-    return _handleCorruption(e, readAll, readIds, readOne, deleteRows,
-        clearAll, repairOnCorrupt);
+  }
+}
+
+/// Reads one download row, dropping it when Isar cannot deserialize it.
+///
+/// The collection reads go through [readDownloadsSafely], but the queue path
+/// also reads rows one by one (`addDownloadToQueue`, the poster sidecar, the
+/// progress writer). Those reads had no guard, so a single torn row made
+/// queueing the chapter throw
+///
+///   RangeError (end): Invalid value: Not in inclusive range 122..245: 2975719
+///
+/// and the download button stayed dead until the next launch healed the
+/// collection. Deleting the row is the only repair: it cannot be
+/// deserialized, and the delete has to run in its own transaction — an
+/// in-place `put` over the torn record leaves it unreadable.
+Download? readDownloadSafelyWith({
+  required int id,
+  required DownloadRowReader readOne,
+  required DownloadRowDeleter deleteRow,
+  bool repairOnCorrupt = true,
+}) {
+  try {
+    return readOne(id);
+  } catch (error, stackTrace) {
+    if (!isUnreadableDownloadError(error)) rethrow;
+    AppLogger.log(
+      'Download record $id unreadable (corrupt Isar record) — '
+      '${repairOnCorrupt ? 'dropping it' : 'repair disabled'}',
+      logLevel: LogLevel.error,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    if (!repairOnCorrupt) return null;
+    try {
+      deleteRow(id);
+    } catch (e, st) {
+      AppLogger.log(
+        'Deleting unreadable download row $id failed',
+        logLevel: LogLevel.error,
+        error: e,
+        stackTrace: st,
+      );
+    }
+    return null;
   }
 }
 
@@ -138,10 +189,37 @@ List<Download> readDownloadsSafely(Isar isar, {bool repairOnCorrupt = true}) {
     readAll: () => isar.downloads.where().findAllSync(),
     readIds: () => isar.downloads.where().idProperty().findAllSync(),
     readOne: (id) => isar.downloads.getSync(id),
-    deleteRows: (ids) => isar.writeTxnSync(() => isar.downloads.deleteAllSync(ids)),
+    deleteRows: (ids) => deleteDownloadRows(isar, ids),
     clearAll: () => isar.writeTxnSync(() => isar.downloads.clearSync()),
     repairOnCorrupt: repairOnCorrupt,
   );
+}
+
+/// Production variant: reads one row, dropping it when it cannot be decoded.
+Download? readDownloadSafely(
+  Isar isar,
+  int id, {
+  bool repairOnCorrupt = true,
+}) {
+  return readDownloadSafelyWith(
+    id: id,
+    readOne: (id) => isar.downloads.getSync(id),
+    deleteRow: (id) => deleteDownloadRows(isar, [id]),
+    repairOnCorrupt: repairOnCorrupt,
+  );
+}
+
+/// Deletes download rows in their own transaction.
+///
+/// Kept separate from the write that follows: an in-place `put` over a torn
+/// record keeps the unreadable bytes, so the row has to be removed first.
+void deleteDownloadRows(Isar isar, List<int> ids) {
+  if (ids.isEmpty) return;
+  isar.writeTxnSync(() {
+    for (final id in ids) {
+      isar.downloads.deleteSync(id);
+    }
+  });
 }
 
 /// Startup self-heal: forces one read so a corrupt row is dropped before the

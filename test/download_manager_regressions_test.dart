@@ -12,6 +12,7 @@ import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/services/download_manager/active_download_registry.dart';
 import 'package:watchtower/services/download_manager/download_connectivity.dart';
+import 'package:watchtower/services/downloads_store.dart';
 import 'package:watchtower/services/download_manager/download_isolate_pool.dart'
     show DownloadPoolInitializationGate;
 import 'package:watchtower/utils/chapter_link.dart';
@@ -548,6 +549,117 @@ void main() {
       expect(estimatedSize, expectedSize);
     });
   });
+
+  group('unreadable download rows', () {
+    // A torn record (process killed mid `writeTxnSync`) makes Isar throw while
+    // *deserializing* it. `addDownloadToQueue` used to let that escape, so the
+    // chapter could never be queued and the download button did nothing:
+    //   RangeError (end): Invalid value: Not in inclusive range 122..245: 2975719
+    final tornErrors = <Object>[
+      RangeError('Invalid value: Not in inclusive range 122..245: 2975719'),
+      const FormatException('Invalid UTF-8'),
+      TypeError(),
+      ArgumentError('bad length'),
+    ];
+
+    test('one unreadable row is dropped instead of throwing', () {
+      for (final error in tornErrors) {
+        final deleted = <int>[];
+        final row = readDownloadSafelyWith(
+          id: 42,
+          readOne: (id) => throw error,
+          deleteRow: deleted.add,
+        );
+
+        expect(row, isNull, reason: '$error');
+        expect(deleted, [42], reason: '$error');
+      }
+    });
+
+    test('a readable row is returned untouched', () {
+      final row = Download(
+        id: 42,
+        succeeded: 3,
+        failed: 0,
+        total: 10,
+        isDownload: false,
+        isStartDownload: true,
+      );
+      final deleted = <int>[];
+
+      expect(
+        readDownloadSafelyWith(
+          id: 42,
+          readOne: (id) => row,
+          deleteRow: deleted.add,
+        ),
+        same(row),
+      );
+      expect(deleted, isEmpty);
+    });
+
+    test('repair can be disabled, other errors still propagate', () {
+      expect(
+        readDownloadSafelyWith(
+          id: 42,
+          readOne: (id) => throw RangeError('torn'),
+          deleteRow: (_) => fail('must not delete when repair is disabled'),
+          repairOnCorrupt: false,
+        ),
+        isNull,
+      );
+      expect(
+        () => readDownloadSafelyWith(
+          id: 42,
+          readOne: (id) => throw StateError('not corruption'),
+          deleteRow: (_) => fail('must not delete a healthy read failure'),
+        ),
+        throwsA(isA<StateError>()),
+      );
+    });
+
+    test('queueing a chapter survives a torn download row', () async {
+      SharedPreferences.setMockInitialValues({});
+      final corruptIsar = _CorruptDownloadIsar();
+      app.isar = corruptIsar;
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final chapter = _testChapter(930050);
+      corruptIsar.tornIds.add(chapter.id!);
+
+      await container.read(addDownloadToQueueProvider(chapter: chapter).future);
+
+      final queued = corruptIsar.downloads.getSync(chapter.id!);
+      expect(queued, isNotNull);
+      expect(queued!.status, 'queued');
+      expect(queued.isStartDownload, isTrue);
+      expect(queued.isDownload, isFalse);
+      expect(corruptIsar.tornIds, isEmpty);
+      // Isar keeps the torn bytes when the row is rewritten in the same
+      // transaction, so the delete has to run on its own first.
+      expect(corruptIsar.deleteTxnId, isNotNull);
+      expect(corruptIsar.putTxnId, isNotNull);
+      expect(corruptIsar.deleteTxnId, isNot(corruptIsar.putTxnId));
+    });
+
+    test('queueing survives a row that stays unreadable', () async {
+      // Production log: the row could not be decoded even after being
+      // rewritten, and the poster sidecar read then aborted the whole queue
+      // request. The sidecar is cosmetic, the queue entry is not.
+      SharedPreferences.setMockInitialValues({});
+      final corruptIsar = _CorruptDownloadIsar()..alwaysTorn = true;
+      app.isar = corruptIsar;
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final chapter = _testChapter(930051);
+      corruptIsar.tornIds.add(chapter.id!);
+
+      await expectLater(
+        container.read(addDownloadToQueueProvider(chapter: chapter).future),
+        completes,
+      );
+    });
+  });
 }
 
 Chapter _testChapter(int id) {
@@ -600,4 +712,74 @@ class _CorruptMangaCollection extends MockIsarCollection<Manga> {
 
   @override
   Manga? getSync(int id) => throw RangeError('index 62, length 59');
+}
+
+/// `Download` collection where selected ids behave like a torn Isar record.
+class _CorruptDownloadIsar extends MockIsar {
+  late final _CorruptDownloadCollection downloadCollection =
+      _CorruptDownloadCollection(this);
+
+  /// Ids whose record cannot be deserialized.
+  final Set<int> tornIds = {};
+
+  /// When true, a torn row stays torn even after it is deleted, reproducing
+  /// the production log where the rewrite did not heal the record.
+  bool alwaysTorn = false;
+
+  /// Transaction a delete / put was first performed in, so a test can prove the
+  /// torn row is removed in its own transaction.
+  int? deleteTxnId;
+  int? putTxnId;
+
+  int _txnCounter = 0;
+  int _txnDepth = 0;
+  int? _currentTxn;
+
+  int? get currentTxn => _currentTxn;
+
+  @override
+  T writeTxnSync<T>(T Function() callback, {bool silent = false}) {
+    final outer = _txnDepth == 0;
+    if (outer) _currentTxn = ++_txnCounter;
+    _txnDepth++;
+    try {
+      return callback();
+    } finally {
+      _txnDepth--;
+      if (outer) _currentTxn = null;
+    }
+  }
+
+  @override
+  IsarCollection<T> collection<T>() {
+    if (T == Download) return downloadCollection as IsarCollection<T>;
+    return super.collection<T>();
+  }
+}
+
+class _CorruptDownloadCollection extends MockIsarCollection<Download> {
+  _CorruptDownloadCollection(this._isar) : super(_isar);
+
+  final _CorruptDownloadIsar _isar;
+
+  @override
+  Download? getSync(int id) {
+    if (_isar.tornIds.contains(id)) {
+      throw RangeError('Invalid value: Not in inclusive range 122..245: 2975719');
+    }
+    return super.getSync(id);
+  }
+
+  @override
+  List<int> putAllSync(List<Download> objects, {bool saveLinks = true}) {
+    _isar.putTxnId ??= _isar.currentTxn;
+    return super.putAllSync(objects, saveLinks: saveLinks);
+  }
+
+  @override
+  int deleteAllSync(List<int> ids) {
+    _isar.deleteTxnId ??= _isar.currentTxn;
+    if (!_isar.alwaysTorn) _isar.tornIds.removeAll(ids);
+    return super.deleteAllSync(ids);
+  }
 }

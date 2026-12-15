@@ -28,6 +28,7 @@ import 'package:watchtower/services/anti_bot/anti_bot_detection.dart' show isClo
 import 'package:watchtower/services/anti_bot/challenge_inbox.dart';
 import 'package:watchtower/services/download_manager/download_settings_service.dart';
 import 'package:watchtower/services/download_series_metadata.dart';
+import 'package:watchtower/services/downloads_store.dart';
 import 'package:watchtower/modules/more/download_queue/download_queue_grouping.dart';
 import 'package:watchtower/modules/more/download_queue/download_slot_allocation.dart';
 import 'package:watchtower/modules/more/settings/downloads/providers/downloads_state_provider.dart';
@@ -375,7 +376,7 @@ Future<void> deleteMediaDownloadFromContainer(ProviderContainer ref, int chapter
 
 Future<void> _deleteMediaDownload(ProviderRead ref, int chapterId) async {
   final notifier = ref(downloadQueueStateProvider.notifier);
-  final download = isar.downloads.getSync(chapterId);
+  final download = _downloadRow(chapterId);
   if (download == null) return;
 
   isar.writeTxnSync(() {
@@ -466,7 +467,7 @@ Future<void> _handleMediaDownloadNotificationAction(
 ) async {
   final notifier = ref(downloadQueueStateProvider.notifier);
   final notifications = WatchtowerNotificationService.instance;
-  final download = isar.downloads.getSync(chapterId);
+  final download = _downloadRow(chapterId);
   if (download == null) {
     await notifications.cancelMediaDownloadNotification(chapterId);
     return;
@@ -733,7 +734,7 @@ Future<bool> queueVideoQualityDownload({
 }) async {
   final variant = prepareVideoQualityDownloadChapter(chapter, quality: quality, language: language);
   final id = variant.id!;
-  final existing = isar.downloads.getSync(id);
+  final existing = _downloadRow(id);
   if (existing?.isDownload == true) {
     final path = existing?.filePath;
     if (path != null && path.isNotEmpty && File(path).existsSync()) {
@@ -1233,45 +1234,94 @@ class _VideoListTileState extends State<_VideoListTile> {
 
 final _seriesMetadataWritesInFlight = <int>{};
 
+/// Reads one download row, dropping it when Isar cannot decode it.
+///
+/// Every single-row read in the queue path goes through here: a torn row used
+/// to make `addDownloadToQueue` and the progress writer throw, which aborted
+/// the chapter before a single page was fetched.
+Download? _downloadRow(int? id) =>
+    id == null ? null : readDownloadSafely(isar, id);
+
+/// True when the stored row can be decoded by the current schema.
+bool _downloadRowIsReadable(int id) {
+  try {
+    isar.downloads.getSync(id);
+    return true;
+  } catch (error) {
+    return !isUnreadableDownloadError(error);
+  }
+}
+
+/// Stored chapter row, or null when the row is missing or unreadable.
+///
+/// A torn `Chapter` record must not block queueing either: the caller's
+/// in-memory chapter carries everything the transfer needs.
+Chapter? _chapterRow(int? id) {
+  if (id == null) return null;
+  try {
+    return isar.chapters.getSync(id);
+  } catch (error, stackTrace) {
+    AppLogger.log(
+      '[ch:$id] stored chapter row unreadable — using the in-memory chapter',
+      logLevel: LogLevel.warning,
+      tag: LogTag.download,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return null;
+  }
+}
+
 /// Remembers the original extension and cover next to the downloaded files.
 ///
 /// The local import path cannot recover them from a folder once the app is
 /// reinstalled, so the sidecar is what keeps the Watch covers and the real
 /// provider name after a scan.
+///
+/// Purely cosmetic, so it never throws: the queue request that calls it must
+/// survive an unreadable row or an unwritable manga entry.
 void _rememberSeriesMetadata(Chapter chapter) {
-  final manga = chapter.manga.value;
-  if (manga == null) return;
-  var changed = false;
-  final poster = chapter.id == null
-      ? null
-      : isar.downloads.getSync(chapter.id!)?.posterUrl;
-  final cover = (chapter.thumbnailUrl ?? '').trim().isNotEmpty
-      ? chapter.thumbnailUrl
-      : ((poster ?? '').trim().isNotEmpty ? poster : null);
-  if ((manga.imageUrl ?? '').isEmpty && (cover ?? '').isNotEmpty) {
-    manga.imageUrl = cover;
-    changed = true;
+  try {
+    final manga = chapter.manga.value;
+    if (manga == null) return;
+    var changed = false;
+    final poster = _downloadRow(chapter.id)?.posterUrl;
+    final cover = (chapter.thumbnailUrl ?? '').trim().isNotEmpty
+        ? chapter.thumbnailUrl
+        : ((poster ?? '').trim().isNotEmpty ? poster : null);
+    if ((manga.imageUrl ?? '').isEmpty && (cover ?? '').isNotEmpty) {
+      manga.imageUrl = cover;
+      changed = true;
+    }
+    if (changed) {
+      try {
+        isar.writeTxnSync(() => isar.mangas.putSync(manga));
+      } catch (_) {}
+    }
+    // This embeds the poster bytes in the sidecar, so a later local import has
+    // the real cover even when the extension CDN URL has expired. A batch queue
+    // would otherwise fetch the same series cover once per chapter.
+    final mangaId = manga.id;
+    if (mangaId == null) {
+      unawaited(writeSeriesMetadata(manga, fallbackCoverUrl: poster));
+      return;
+    }
+    if (!_seriesMetadataWritesInFlight.add(mangaId)) return;
+    unawaited(
+      writeSeriesMetadata(
+        manga,
+        fallbackCoverUrl: poster,
+      ).whenComplete(() => _seriesMetadataWritesInFlight.remove(mangaId)),
+    );
+  } catch (error, stackTrace) {
+    AppLogger.log(
+      '[ch:${chapter.id}] series metadata sidecar skipped',
+      logLevel: LogLevel.debug,
+      tag: LogTag.download,
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
-  if (changed) {
-    try {
-      isar.writeTxnSync(() => isar.mangas.putSync(manga));
-    } catch (_) {}
-  }
-  // This embeds the poster bytes in the sidecar, so a later local import has
-  // the real cover even when the extension CDN URL has expired. A batch queue
-  // would otherwise fetch the same series cover once per chapter.
-  final mangaId = manga.id;
-  if (mangaId == null) {
-    unawaited(writeSeriesMetadata(manga, fallbackCoverUrl: poster));
-    return;
-  }
-  if (!_seriesMetadataWritesInFlight.add(mangaId)) return;
-  unawaited(
-    writeSeriesMetadata(
-      manga,
-      fallbackCoverUrl: poster,
-    ).whenComplete(() => _seriesMetadataWritesInFlight.remove(mangaId)),
-  );
 }
 
 /// Persist the download row and its IsarLink in the same transaction.
@@ -1471,9 +1521,19 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
     var corruptRecord = false;
     try {
       existing = isar.downloads.getSync(id);
-    } on RangeError {
-      // The record cannot be deserialized; replace it transactionally below.
+    } catch (error) {
+      if (!isUnreadableDownloadError(error)) rethrow;
+      // The record cannot be deserialized. It has to be deleted in its own
+      // transaction: an in-place `put` over the torn record leaves it
+      // unreadable, which is what kept every retry failing here.
       corruptRecord = true;
+      deleteDownloadRows(isar, [id]);
+      AppLogger.log(
+        '[ch:$id] dropped unreadable download row before queueing',
+        logLevel: LogLevel.warning,
+        tag: LogTag.download,
+        error: error,
+      );
     }
 
     if ((existing?.isDownload ?? false) || ActiveDownloadRegistry.isActive(id)) {
@@ -1513,7 +1573,7 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
       ..quality = chapterPreferredQuality[id] ?? download.quality
       ..status = 'queued';
 
-    final storedChapter = isar.chapters.getSync(id);
+    final storedChapter = _chapterRow(id);
     final linkedChapter = storedChapter ?? chapter;
     // `getSync` never loads links, so the stored row arrives with an empty
     // `manga`. Snapshotting from it kept only the ids: the source name and the
@@ -1534,17 +1594,33 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
     }
     final chapterNeedsPut = storedChapter == null ||
         (chapterNameMissing && derivedName != null);
-    isar.writeTxnSync(() {
-      // A Download link only stores a relation to an Isar object. Some
-      // extension-provided chapters reach this path before their Chapter row
-      // has been persisted, which otherwise leaves the scheduler with an
-      // unresolvable Download.chapter link.
-      if (chapterNeedsPut) {
-        isar.chapters.putSync(linkedChapter);
-      }
-      if (corruptRecord) isar.downloads.deleteSync(id);
-      _putDownloadForChapter(download, linkedChapter);
-    });
+    void writeRows() {
+      isar.writeTxnSync(() {
+        // A Download link only stores a relation to an Isar object. Some
+        // extension-provided chapters reach this path before their Chapter row
+        // has been persisted, which otherwise leaves the scheduler with an
+        // unresolvable Download.chapter link.
+        if (chapterNeedsPut) {
+          isar.chapters.putSync(linkedChapter);
+        }
+        _putDownloadForChapter(download, linkedChapter);
+      });
+    }
+
+    writeRows();
+    // The queue is only usable when the scheduler can decode the row it just
+    // stored. An interrupted commit can leave the record unreadable; rewrite it
+    // once in a fresh transaction instead of queueing a chapter nothing can
+    // read back.
+    if (!_downloadRowIsReadable(id)) {
+      AppLogger.log(
+        '[ch:$id] stored download row is unreadable — rewriting it',
+        logLevel: LogLevel.warning,
+        tag: LogTag.download,
+      );
+      deleteDownloadRows(isar, [id]);
+      writeRows();
+    }
     AppLogger.log(
       '[ch:$id] queued type=${chapter.manga.value?.itemType.name ?? "unknown"} '
       'source=${chapter.manga.value?.source ?? "?"} '
@@ -1658,7 +1734,7 @@ Future<void> downloadChapter(
       // the download row still carries the identity the transfer needs. Rebuild
       // the series in memory instead of failing a chapter that is still on disk.
       try {
-        final row = isar.downloads.getSync(chapterId);
+        final row = _downloadRow(chapterId);
         final rebuilt = row == null ? null : transientMangaFor(row);
         if (rebuilt != null) {
           chapter.manga.value = rebuilt;
@@ -1690,17 +1766,17 @@ Future<void> downloadChapter(
             sourceId: mangaForRegistry?.sourceId,
           ),
         );
-        isar.writeTxnSync(() {
-          final d = isar.downloads.getSync(chapter.id!);
-          if (d != null) {
+        final failedRow = _downloadRow(chapter.id);
+        if (failedRow != null) {
+          isar.writeTxnSync(() {
             isar.downloads.putSync(
-              d
+              failedRow
                 ..failed = 1
                 ..status = 'failed'
                 ..isStartDownload = false,
             );
-          }
-        });
+          });
+        }
       }
       callback?.call();
       keepAlive.close();
@@ -1740,7 +1816,7 @@ Future<void> downloadChapter(
     final itemType = manga.itemType;
     final storedQuality = chapterId == null
         ? null
-        : chapterPreferredQuality[chapterId] ?? isar.downloads.getSync(chapterId)?.quality;
+        : chapterPreferredQuality[chapterId] ?? _downloadRow(chapterId)?.quality;
     // One source of truth for the on-disk name (see animeMp4BaseName): the
     // downloader, the share sheet and the delete path must derive it the same
     // way, otherwise a ` [360p]`-tagged MP4 is written but never found again.
@@ -1901,7 +1977,7 @@ Future<void> downloadChapter(
     var lastLoggedProgressBucket = -1;
 
     Future<void> setProgress(DownloadProgress progress) async {
-      final currentDownload = chapterId == null ? null : isar.downloads.getSync(chapterId);
+      final currentDownload = _downloadRow(chapterId);
       if (chapterId != null) ActiveDownloadRegistry.heartbeat(chapterId);
       if (currentDownload?.status == 'paused' || currentDownload?.status == 'cancelled') {
         return;
@@ -1972,7 +2048,7 @@ Future<void> downloadChapter(
         await processConvert();
       }
       if (chapterId != null) {
-        final latestDownload = isar.downloads.getSync(chapterId);
+        final latestDownload = _downloadRow(chapterId);
         if (latestDownload?.status == 'paused' || latestDownload?.status == 'cancelled') {
           return;
         }
@@ -1994,13 +2070,9 @@ Future<void> downloadChapter(
       int storedSucceeded = 0;
       int storedTotal = 0;
       if (chapter.id != null) {
-        try {
-          download = isar.downloads.getSync(chapter.id!);
-          storedSucceeded = download?.succeeded ?? 0;
-          storedTotal = download?.total ?? 0;
-        } catch (_) {
-          download = null;
-        }
+        download = _downloadRow(chapter.id);
+        storedSucceeded = download?.succeeded ?? 0;
+        storedTotal = download?.total ?? 0;
       }
       if (progress.itemType == ItemType.manga) {
         // Old/corrupt rows can contain byte counts or stale page counters.
@@ -2464,7 +2536,7 @@ Future<void> downloadChapter(
             final actualDuration = progress.itemType == ItemType.anime
                 ? await probeActualVideoDuration(completedPath)
                 : null;
-            final completedRecord = isar.downloads.getSync(chapter.id!);
+            final completedRecord = _downloadRow(chapter.id);
             if (completedRecord != null) {
               isar.writeTxnSync(() {
                 isar.downloads.putSync(
@@ -2745,7 +2817,7 @@ Future<void> downloadChapter(
         // used to fail with "résolution indisponible" because the direct pool
         // holds no 360p at all. The chosen entry then decides the pipeline.
         final preferredQuality = chapter.id != null
-            ? chapterPreferredQuality[chapter.id!] ?? isar.downloads.getSync(chapter.id!)?.quality
+            ? chapterPreferredQuality[chapter.id!] ?? _downloadRow(chapter.id)?.quality
             : null;
         final preferredQualityDigits = preferredQuality == null
             ? null
@@ -3908,17 +3980,11 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
       } catch (e, st) {
         log('[processDownloads] tick error (ignored, next tick retries): $e\n$st');
         try {
-          final ids = (await isar.downloads.where().idProperty().findAll()).whereType<int>();
-          for (final id in ids) {
-            try {
-              isar.downloads.getSync(id);
-            } on RangeError {
-              // Enregistrement Download illisible → on le supprime pour que
-              // findAllSync / watch fonctionnent à nouveau (re-téléchargeable).
-              isar.writeTxnSync(() => isar.downloads.deleteSync(id));
-              log('[processDownloads] purged corrupt download record id=$id');
-            }
-          }
+          // Shared repair: walks the id index (no deserialization) and drops
+          // every row Isar can no longer decode, so the next tick's collection
+          // read works again.
+          final healthy = readDownloadsSafely(isar);
+          log('[processDownloads] queue repair kept ${healthy.length} row(s)');
         } catch (_) {
           // La réparation elle-même peut échouer : on retentera au tick suivant.
         }
@@ -3948,7 +4014,7 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
         // a slower poll. The connectivity listener re-queues parked rows and
         // the queue resumes the moment the connection is back.
         if (ConnectivityService.instance.isOffline) {
-          for (final download in isar.downloads.where().findAllSync()) {
+          for (final download in readDownloadsSafely(isar)) {
             if (download.id != null &&
                 _pendingDownloadStatuses.contains(download.status) &&
                 download.status != 'waiting_network') {
@@ -3966,9 +4032,7 @@ Future<void> processDownloads(Ref ref, {bool? useWifi}) async {
         // isar_community rejects filters on these nullable bool properties at
         // runtime ("Property does not support this filter"). Read the
         // collection and apply the same predicate in Dart.
-        final pendingRows = isar.downloads
-            .where()
-            .findAllSync()
+        final pendingRows = readDownloadsSafely(isar)
             .where(_isPendingDownload)
             .toList();
         _repairLegacyRows(pendingRows);
