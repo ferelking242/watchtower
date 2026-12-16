@@ -57,8 +57,9 @@ class RecycleBinService {
         .map((itemStr) => RecycleBinItem.fromJson(jsonDecode(itemStr)))
         .toList();
     
-    // Automatically trigger background cleanup of expired items on launch
-    await autoCleanupExpired();
+    // The expired-item sweep deletes whole directory trees and used to run
+    // here, i.e. on the splash path: a full trash bin meant seconds of
+    // recursive IO before the first frame. Callers run it after launch.
   }
 
   static bool isEnabled() {

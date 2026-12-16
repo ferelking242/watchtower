@@ -40,8 +40,12 @@ class StartupBreadcrumb {
     }
   }
 
-  /// Writes [phase] and flushes it, so the record is on disk before the step
-  /// it describes starts. Repeated marks of the same phase are no-ops.
+  /// Writes [phase] so a native abort leaves it behind for the next launch.
+  ///
+  /// No `flush: true`: that is one fsync per startup stage, and there are a
+  /// dozen of them before the first frame. The page cache survives a process
+  /// kill, which is the failure this instruments; only a power loss needs the
+  /// fsync, and then the whole report is lost anyway.
   static Future<void> mark(String phase) async {
     if (_lastMarked == phase) return;
     _lastMarked = phase;
@@ -50,7 +54,6 @@ class StartupBreadcrumb {
     try {
       await file.writeAsString(
         '$phase\n${DateTime.now().toIso8601String()}',
-        flush: true,
       );
     } catch (_) {
       // A read-only or full volume must never break the launch it instruments.

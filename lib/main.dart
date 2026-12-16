@@ -534,18 +534,22 @@ void main(List<String> args) async {
         timeout: const Duration(seconds: 10),
       );
       Hive.registerAdapter(TrackSearchAdapter());
-      for (final box in const [
-        'nav_display',
-        'ui_prefs',
-        'library_settings',
-        'reader_prefs',
-        'player_prefs',
-        'live_tv_providers',
-        'live_tv_epg',
-        'live_tv_favorites',
-      ]) {
-        await _openHiveBoxSafely(box);
-      }
+      // Eight independent boxes, opened concurrently: serially they are eight
+      // file opens back to back on the splash path.
+      await _startupStage('hive boxes', () async {
+        await Future.wait(
+          const [
+            'nav_display',
+            'ui_prefs',
+            'library_settings',
+            'reader_prefs',
+            'player_prefs',
+            'live_tv_providers',
+            'live_tv_epg',
+            'live_tv_favorites',
+          ].map(_openHiveBoxSafely),
+        );
+      }, timeout: const Duration(seconds: 10));
       // Fresh install: put the snapshotted preference boxes back before any
       // provider reads them. No-op on a normal launch.
       await _startupStage(
@@ -584,12 +588,6 @@ void main(List<String> args) async {
         AccountStore.instance.load,
         timeout: const Duration(seconds: 8),
       );
-      await _startupStage(
-        'account daily visit',
-        AccountStore.instance.registerDailyVisit,
-        timeout: const Duration(seconds: 5),
-      );
-
       var onboardingDone = false;
       await _startupStage('onboarding state', () async {
         onboardingDone = await onboardingIsComplete();
@@ -624,6 +622,14 @@ void main(List<String> args) async {
           // The first frame is up: a later kill (backgrounding, swipe-away)
           // must not be reported as a startup abort by the next launch.
           unawaited(StartupBreadcrumb.mark(StartupBreadcrumb.cleanPhase));
+          // Per-stage logs only fire above 40 ms, so a slow launch made of
+          // twenty small stages is invisible in them. This is the total.
+          final launchMs = splashClock.elapsedMilliseconds;
+          debugPrint('[startup] first frame in ${launchMs}ms');
+          AppLogger.log(
+            '[startup] first frame in ${launchMs}ms',
+            logLevel: LogLevel.info,
+          );
           // Fetch + decode the hero artwork while the splash is still up so
           // the home carousel shows posters on its first frame instead of
           // colour blocks. Fire-and-forget: it must never delay the splash
@@ -820,6 +826,20 @@ Future<void> _postLaunchInit(
       );
     }
   }
+  // Daily-visit XP is a SharedPreferences write and nothing on the first
+  // screen depends on it; it used to sit on the splash path.
+  unawaited(
+    AccountStore.instance.registerDailyVisit().catchError((Object e) {
+      debugPrint('[startup] daily visit failed: $e');
+    }),
+  );
+  // NFile's expired-trash sweep deletes whole trees; it runs here so a full
+  // recycle bin can never delay the first frame (see RecycleBinService.init).
+  unawaited(
+    nfile_recycle.RecycleBinService.autoCleanupExpired().catchError((Object e) {
+      debugPrint('[startup] recycle bin sweep failed: $e');
+    }),
+  );
   // The floating log box and file logging follow the "Logs" switch in
   // À propos > Développeur. Read it here so [AppLogger.init] can skip the
   // whole file sink when logging is off, and so the overlay starts hidden.
@@ -888,16 +908,32 @@ Future<void> _postLaunchInit(
   // Nothing more to do here for Hive setup.
   // Trim the on-disk image caches down to the user's ceiling once per launch.
   // It runs here (not before runApp) because the walk touches every cache file
-  // and must not delay the first frame.
+  // and must not delay the first frame — and it starts a few seconds later
+  // still, because the same walk competes with the home screen's first image
+  // loads on a slow device.
   if (!kIsWeb) {
-    unawaited(CacheStorageManager.instance.enforceLimit(force: true));
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 8), () async {
+        try {
+          await CacheStorageManager.instance.enforceLimit(force: true);
+        } catch (e) {
+          debugPrint('[startup] cache trim failed: $e');
+        }
+      }),
+    );
   }
   if (!kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows)) {
     discordRpc = DiscordRPC(applicationId: "1395040506677039157");
     await discordRpc?.initialize();
   }
   if (!kIsWeb) {
-    await storage.deleteBtDirectory();
+    // Fire and forget: deleting the torrent scratch directory is a recursive
+    // IO walk and the notification init below does not need it.
+    unawaited(
+      storage.deleteBtDirectory().catchError((Object e) {
+        debugPrint('[startup] deleteBtDirectory failed: $e');
+      }),
+    );
     // iOS: pre-create the download directory tree at launch so the folders
     // appear in the Files app without needing to trigger a download first.
     // Storage may be temporarily unmounted; a failure here must not skip the
