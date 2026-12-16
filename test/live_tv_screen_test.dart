@@ -8,15 +8,24 @@ import 'package:watchtower/modules/live_tv/epg/epg_providers.dart';
 import 'package:watchtower/modules/live_tv/models/live_provider.dart';
 import 'package:watchtower/modules/live_tv/providers/live_providers.dart';
 import 'package:watchtower/modules/live_tv/screens/live_guide_screen.dart';
+import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/main.dart' as app;
 import 'package:watchtower/modules/live_tv/screens/live_tv_screen.dart';
-import 'package:watchtower/modules/live_tv/widgets/broken_menu_icon.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
+import 'package:watchtower/utils/mock_isar.dart';
 
 /// Builds the Live TV shell for real.
 ///
 /// The provider layer is unit-tested separately; what matters here is that the
-/// shell renders, that the broken hamburger opens a drawer with the module's
-/// sections, and that the home filters in memory rather than per keystroke.
+/// shell renders, that the header is the shared app header with a search
+/// button, that the section pills switch tabs, and that the home filters in
+/// memory rather than per keystroke.
 void main() {
+  setUp(() {
+    // The shared header carries the notification bell, which watches Isar.
+    app.isar = MockIsar();
+  });
+
   const channels = [
     LiveChannel(
       id: 'a',
@@ -99,40 +108,55 @@ void main() {
     expect(find.text('Top Picks'), findsOneWidget);
   });
 
-  testWidgets('the header carries the broken hamburger, not a stock icon', (
+  testWidgets('the header is the shared app header with a search button', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(const LiveTvScreen()));
     await tester.pumpAndSettle();
 
-    expect(find.byType(BrokenMenuIcon), findsOneWidget);
+    expect(find.byType(WatchtowerHeader), findsOneWidget);
+    // The old hamburger is gone; search took its slot.
+    expect(
+      find.descendant(
+        of: find.byType(WatchtowerHeader),
+        matching: find.byIcon(Broken.search_normal_1),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('the hamburger opens a drawer with the module sections', (
+  testWidgets('the search button lands on the home tab and focuses the field', (
     tester,
   ) async {
-    await tester.pumpWidget(wrap(const LiveTvScreen()));
+    await tester.pumpWidget(
+      wrap(const LiveTvScreen(initialTab: LiveTab.favorites)),
+    );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(BrokenMenuIcon));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(WatchtowerHeader),
+        matching: find.byIcon(Broken.search_normal_1),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.byType(Drawer), findsOneWidget);
-    for (final label in ['Accueil', 'Guide', 'Favoris', 'Réglages']) {
-      expect(find.text(label), findsOneWidget);
-    }
+    expect(find.text('Top Picks'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField).first);
+    expect(field.focusNode?.hasFocus, isTrue);
   });
 
-  testWidgets('the drawer switches section and closes', (tester) async {
+  testWidgets('the section pills switch tabs', (tester) async {
     await tester.pumpWidget(wrap(const LiveTvScreen(), guide: liveGuide()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byType(BrokenMenuIcon));
-    await tester.pumpAndSettle();
+    for (final label in ['Accueil', 'Guide', 'Favoris', 'Réglages']) {
+      expect(find.text(label), findsOneWidget);
+    }
+
     await tester.tap(find.text('Réglages'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Drawer), findsNothing);
     expect(find.text('Fournisseurs'), findsOneWidget);
   });
 

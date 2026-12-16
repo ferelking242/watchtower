@@ -39,6 +39,8 @@ import 'package:watchtower/services/marketplace_taste_profile.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/browse/plugins_section.dart';
+import 'package:watchtower/modules/browse/marketplace_search_rank.dart';
+import 'package:watchtower/utils/intelligent_search.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/modules/more/settings/browse/extension_repositories_screen.dart';
@@ -520,6 +522,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
   /// Derived views of [_all]; reset whenever the catalogue is replaced.
   void _resetDerivedViews() {
     _langEntriesCache = null;
+    _searchCacheQuery = null;
+    _searchCache = null;
   }
   Set<int> _installed = {};
   final Map<int, bool> _busy = {};
@@ -569,9 +573,12 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
         if (mounted) _searchFocus.requestFocus();
       });
     }
+    // Re-opening the Marketplace used to re-download every repository index
+    // after 30 s. Five minutes keeps the tab instant; pull-to-refresh and the
+    // refresh button still bypass the cache.
     if (_cachedAll != null &&
         _cacheTime != null &&
-        DateTime.now().difference(_cacheTime!) < const Duration(seconds: 30)) {
+        DateTime.now().difference(_cacheTime!) < const Duration(minutes: 5)) {
       _all = _cachedAll!;
       _resetDerivedViews();
       _loading = false;
@@ -1278,17 +1285,40 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen>
     return m[tabConst] ?? 0;
   }
 
+  String? _searchCacheQuery;
+  List<_ExtEntry>? _searchCache;
+
+  /// Ranked matches for [_searchQuery], cached per query so a rebuild does not
+  /// re-fold the whole catalogue (thousands of names) on every keystroke.
   List<_ExtEntry> get _searchResults {
-    if (_searchQuery.isEmpty) return [];
-    final q = _searchQuery.toLowerCase();
-    return _all
-        .where(
-          (e) =>
-              e.name.toLowerCase().contains(q) ||
-              e.lang.toLowerCase().contains(q),
-        )
-        .take(80)
-        .toList();
+    final query = _searchQuery.trim();
+    if (query.isEmpty) return const [];
+    if (_searchCacheQuery == query && _searchCache != null) {
+      return _searchCache!;
+    }
+    final normalized = normalizeTitle(query);
+    final scored = <(_ExtEntry, int, int)>[];
+    for (var i = 0; i < _all.length; i++) {
+      final entry = _all[i];
+      final score = extensionSearchScore(
+        normalizedQuery: normalized,
+        name: entry.name,
+        lang: entry.lang,
+        siteUrl: entry.siteUrl,
+      );
+      if (score >= 0) scored.add((entry, score, i));
+    }
+    scored.sort((a, b) {
+      final byScore = a.$2.compareTo(b.$2);
+      if (byScore != 0) return byScore;
+      // Same relevance: the more specific (shorter) name, then index order.
+      final byLength = a.$1.name.length.compareTo(b.$1.name.length);
+      return byLength != 0 ? byLength : a.$3.compareTo(b.$3);
+    });
+    final ranked = [for (final match in scored) match.$1].take(80).toList();
+    _searchCacheQuery = query;
+    _searchCache = ranked;
+    return ranked;
   }
 
   // ── Language preference ──────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import 'package:watchtower/modules/live_tv/providers/live_providers.dart';
 import 'package:watchtower/modules/live_tv/screens/live_guide_screen.dart';
 import 'package:watchtower/modules/live_tv/screens/live_player_screen.dart';
 import 'package:watchtower/modules/live_tv/screens/live_settings_screen.dart';
-import 'package:watchtower/modules/live_tv/widgets/broken_menu_icon.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
 import 'package:watchtower/modules/live_tv/widgets/live_common.dart';
 
 /// Which part of Live TV the drawer selected.
@@ -52,6 +52,15 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
     _scaffoldKey.currentState?.closeDrawer();
   }
 
+  /// Header search button: the channel search lives on the home tab, so jump
+  /// there first, then focus the field.
+  void _openSearch() {
+    setState(() => _tab = LiveTab.home);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocus.requestFocus();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -71,10 +80,11 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
         bottom: false,
         child: Column(
           children: [
-            _Header(
-              title: _titleFor(_tab),
-              onMenu: () => _scaffoldKey.currentState?.openDrawer(),
+            WatchtowerHeader(
+              padding: const EdgeInsets.fromLTRB(16, 8, 12, 6),
+              onSearch: _openSearch,
             ),
+            _TabPills(current: _tab, onSelect: _select),
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
@@ -105,41 +115,72 @@ class _LiveTvScreenState extends ConsumerState<LiveTvScreen> {
     );
   }
 
-  static String _titleFor(LiveTab tab) => switch (tab) {
-    LiveTab.home => 'Live TV',
-    LiveTab.guide => 'Guide des programmes',
-    LiveTab.favorites => 'Favoris',
-    LiveTab.settings => 'Réglages',
-  };
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.title, required this.onMenu});
+/// Home / Guide / Favorites / Settings, as pills under the header.
+///
+/// These used to live only in the drawer opened by the header's hamburger; the
+/// header now carries a search button instead, so the tabs need their own
+/// surface. The drawer still opens on an edge swipe.
+class _TabPills extends StatelessWidget {
+  const _TabPills({required this.current, required this.onSelect});
 
-  final String title;
-  final VoidCallback onMenu;
+  final LiveTab current;
+  final ValueChanged<LiveTab> onSelect;
+
+  static const _items = <(LiveTab, IconData, String)>[
+    (LiveTab.home, Icons.home_rounded, 'Accueil'),
+    (LiveTab.guide, Icons.calendar_view_week_rounded, 'Guide'),
+    (LiveTab.favorites, Icons.star_rounded, 'Favoris'),
+    (LiveTab.settings, Icons.tune_rounded, 'Réglages'),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 16, 4),
-      child: Row(
-        children: [
-          BrokenMenuIcon(onPressed: onMenu, size: 22),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+        itemCount: _items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, index) {
+          final (tab, icon, label) = _items[index];
+          final selected = tab == current;
+          final foreground = selected ? cs.onPrimary : cs.onSurfaceVariant;
+          return Material(
+            color: selected
+                ? cs.primary
+                : cs.surfaceContainerHighest.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(20),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => onSelect(tab),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 16, color: foreground),
+                    const SizedBox(width: 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: foreground,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

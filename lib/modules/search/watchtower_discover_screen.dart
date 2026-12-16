@@ -23,6 +23,7 @@ import 'package:watchtower/services/connectivity_service.dart';
 import 'package:watchtower/services/get_filter_list.dart';
 import 'package:watchtower/services/get_popular.dart';
 import 'package:watchtower/services/search.dart';
+import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -2597,11 +2598,17 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
             child: src.iconUrl != null && src.iconUrl!.isNotEmpty
                 ? ClipRRect(
                     borderRadius: BorderRadius.circular(7),
-                    child: Image.network(
-                      src.iconUrl!,
+                    child: cachedNetworkImage(
+                      imageUrl: src.iconUrl!,
+                      width: 26,
+                      height: 26,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          Icon(Broken.element_plus, size: 18, color: cs.primary),
+                      loadingWidget: const SizedBox.shrink(),
+                      errorWidget: Icon(
+                        Broken.element_plus,
+                        size: 18,
+                        color: cs.primary,
+                      ),
                     ),
                   )
                 : Icon(Broken.element_plus, size: 18, color: cs.primary),
@@ -2788,10 +2795,13 @@ class _SourcePickerSheet extends StatelessWidget {
                                 child: src.iconUrl != null && src.iconUrl!.isNotEmpty
                                     ? ClipRRect(
                                         borderRadius: BorderRadius.circular(11),
-                                        child: Image.network(
-                                          src.iconUrl!,
+                                        child: cachedNetworkImage(
+                                          imageUrl: src.iconUrl!,
+                                          width: 44,
+                                          height: 44,
                                           fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => Icon(
+                                          loadingWidget: const SizedBox.shrink(),
+                                          errorWidget: Icon(
                                             Broken.element_plus,
                                             size: 22,
                                             color: cs.primary,

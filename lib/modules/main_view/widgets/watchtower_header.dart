@@ -17,12 +17,18 @@ class WatchtowerHeader extends ConsumerWidget {
     super.key,
     this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 18),
     this.leading,
+    this.onSearch,
   });
 
   final EdgeInsetsGeometry padding;
 
   /// Optional back button (or any leading action) shown before the app mark.
   final Widget? leading;
+
+  /// Replaces the menu button with a search button. Callers that already own a
+  /// search field (Live TV) pass their focus handler here; the app menu stays
+  /// reachable from the dock.
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -69,9 +75,9 @@ class WatchtowerHeader extends ConsumerWidget {
           ),
           const SizedBox(width: 8),
           WatchtowerTopBarIcon(
-            icon: Broken.menu_1,
+            icon: onSearch != null ? Broken.search_normal_1 : Broken.menu_1,
             iconSize: 24,
-            onTap: () => showReOtakuMenuSheet(context),
+            onTap: onSearch ?? () => showReOtakuMenuSheet(context),
           ),
           const SizedBox(width: 6),
           const _NotificationBell(),
