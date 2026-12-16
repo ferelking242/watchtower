@@ -2,6 +2,7 @@ import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_brand_mark.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/utils/cached_network.dart';
 
@@ -132,11 +133,18 @@ class _HeroSlide extends StatelessWidget {
               alignment: Alignment.topCenter,
               child: Row(
                 children: [
-                  Image.asset(
-                    'assets/app_icons/icon.png',
-                    width: 40,
-                    height: 40,
-                    fit: BoxFit.contain,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 210),
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: WatchtowerBrandMark(
+                        iconSize: 40,
+                        wordmarkWidth: 56,
+                        wordmarkHeight: 34,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                   const Spacer(),
                   if (onLibraryPressed != null)

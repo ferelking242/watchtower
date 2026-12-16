@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:isar_community/isar.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
@@ -9,6 +8,7 @@ import 'package:watchtower/models/update.dart';
 import 'package:watchtower/modules/home/widgets/home_header.dart'
     show Account3DButton, showAccountSheet;
 import 'package:watchtower/modules/main_view/widgets/reotaku_menu_sheet.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_brand_mark.dart';
 import 'package:watchtower/modules/updates/notifications_sheet.dart';
 
 /// Shared top bar used by the library and the discovery hub.
@@ -32,7 +32,6 @@ class WatchtowerHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: padding,
       child: Row(
@@ -45,31 +44,10 @@ class WatchtowerHeader extends ConsumerWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => context.go('/Library'),
-              child: FittedBox(
+              child: const FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset(
-                      'assets/app_icons/icon.png',
-                      width: 48,
-                      height: 48,
-                      fit: BoxFit.contain,
-                    ),
-                    const SizedBox(width: 8),
-                    SvgPicture.asset(
-                      'assets/app_icons/watchtower_wordmark.svg',
-                      width: 64,
-                      height: 40,
-                      colorFilter: ColorFilter.mode(
-                        cs.onSurface,
-                        BlendMode.srcIn,
-                      ),
-                      semanticsLabel: 'Watchtower',
-                    ),
-                  ],
-                ),
+                child: WatchtowerBrandMark(),
               ),
             ),
           ),

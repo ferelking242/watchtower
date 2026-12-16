@@ -30,10 +30,10 @@ import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/main_view/widgets/namida_inner_drawer.dart';
 import 'package:watchtower/modules/main_view/providers/side_drawer_provider.dart';
 import 'package:watchtower/modules/search/widgets/watch_discover_drawer.dart';
-import 'package:watchtower/ui/widgets/namida_app_bar.dart';
 import 'package:watchtower/modules/widgets/offline_content_state.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_mode_pill.dart';
 
 // ── Display mode ───────────────────────────────────────────────────────────────
 
@@ -324,7 +324,6 @@ class _WatchtowerDiscoverScreenState extends ConsumerState<WatchtowerDiscoverScr
   bool _isLoading = false;
   bool _hasError = false;
   // ignore: unused_field
-  String _errorMsg = '';
   int _requestGeneration = 0;
   int _page = 1;
   bool _hasNextPage = true;
@@ -624,7 +623,6 @@ class _WatchtowerDiscoverScreenState extends ConsumerState<WatchtowerDiscoverScr
         setState(() {
           _isLoading = false;
           _hasError = true;
-          _errorMsg = e.toString();
         });
         // Same behaviour as the film/series hub: a failed refresh shows the
         // last good catalogue instead of a full-screen error wall.
@@ -1086,7 +1084,6 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
               _DiscoveryHeader(
                 currentMode: _mode,
                 customSourceName: _customSource?.name,
-                searchCollapsed: _searchCollapsed && showSearch,
                 moreButton: _buildMoreButton(context, cs, isDark),
                 onSearchTap: _expandSearch,
                 onModeChanged: (m) {
@@ -1946,7 +1943,6 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
 class _DiscoveryHeader extends StatelessWidget {
   final _DiscoverMode currentMode;
   final String? customSourceName;
-  final bool searchCollapsed;
   final Widget moreButton;
   final VoidCallback onSearchTap;
   final void Function(_DiscoverMode) onModeChanged;
@@ -1954,7 +1950,6 @@ class _DiscoveryHeader extends StatelessWidget {
   const _DiscoveryHeader({
     required this.currentMode,
     required this.customSourceName,
-    required this.searchCollapsed,
     required this.moreButton,
     required this.onSearchTap,
     required this.onModeChanged,
@@ -1965,7 +1960,7 @@ class _DiscoveryHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const WatchtowerHeader(),
+        WatchtowerHeader(onSearch: onSearchTap),
         // Mode pills (Watch / Manga / Novel / Music / Custom) + actions.
         SizedBox(
           height: 48,
@@ -1980,7 +1975,7 @@ class _DiscoveryHeader extends StatelessWidget {
                     children: _DiscoverMode.values.map((m) {
                       return Padding(
                         padding: const EdgeInsets.only(right: 9),
-                        child: _ModePill(
+                        child: WatchtowerModePill(
                           icon: m.icon,
                           label: m == _DiscoverMode.custom &&
                                   customSourceName != null
@@ -1994,11 +1989,6 @@ class _DiscoveryHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (searchCollapsed)
-                NamidaAppBarIcon(
-                  icon: Broken.search_normal_1,
-                  onPressed: onSearchTap,
-                ),
               moreButton,
               const SizedBox(width: 12),
             ],
@@ -2072,63 +2062,6 @@ class _FilterIconButton extends StatelessWidget {
             ),
         ],
       );
-  }
-}
-
-// ── View toggle button (used in more sheet) ────────────────────────────────────
-
-class _ViewToggleBtn extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final ColorScheme cs;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  const _ViewToggleBtn({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.cs,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        height: 44,
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.12)
-              : (isDark ? const Color(0xFF2C2C2E) : cs.surfaceContainerHigh),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? cs.primary : Colors.transparent, width: 1.5),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.55),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: selected ? cs.primary : cs.onSurface.withValues(alpha: 0.55),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -2221,16 +2154,12 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
   final _searchFocus = FocusNode();
 
   String _query = '';
-  bool _filterOpen = false;
-
   // Pagination state
   final List<MManga> _items = [];
   int _page = 1;
   bool _hasNext = true;
   bool _loading = false;
   bool _hasError = false;
-  String? _errorMsg;
-
   // Extension filters
   List<dynamic> _filterList = [];
   List<dynamic> _activeFilters = [];
@@ -2284,7 +2213,6 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
         _page = 1;
         _hasNext = true;
         _hasError = false;
-        _errorMsg = null;
       });
     }
     setState(() => _loading = true);
@@ -2315,7 +2243,6 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
         setState(() {
           _loading = false;
           _hasError = true;
-          _errorMsg = e.toString();
         });
       }
     }
@@ -2567,7 +2494,7 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
               const SizedBox(width: 8),
               // Filter icon button (reuse existing widget from the file)
               _FilterIconButton(
-                active: _filterOpen || _activeFilterCount > 0 || _filterList.isNotEmpty,
+                active: _activeFilterCount > 0 || _filterList.isNotEmpty,
                 count: _activeFilterCount,
                 cs: cs,
                 isDark: isDark,
@@ -2873,70 +2800,6 @@ class _SourcePickerSheet extends StatelessWidget {
 }
 
 // ── Mode Pill ──────────────────────────────────────────────────────────────────
-
-class _ModePill extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ModePill({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primaryContainer
-              : (isDark
-                    ? Colors.white.withValues(alpha: 0.06)
-                    : cs.onSurface.withValues(alpha: 0.05)),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // FIX 2: slightly larger icons in mode pills, responsive to screen
-            Builder(
-              builder: (ctx) {
-                final w = MediaQuery.of(ctx).size.width;
-                final sz = w < 375 ? 15.0 : (w < 430 ? 17.0 : 18.0);
-                return Icon(
-                  icon,
-                  size: sz,
-                  color: selected
-                      ? cs.onPrimaryContainer
-                      : cs.primary.withValues(alpha: 0.75),
-                );
-              },
-            ),
-            const SizedBox(width: 7),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? cs.onPrimaryContainer : cs.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 // ── Search Field ───────────────────────────────────────────────────────────────
 

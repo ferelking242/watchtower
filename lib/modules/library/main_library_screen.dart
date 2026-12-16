@@ -17,6 +17,7 @@ import 'package:watchtower/modules/library/providers/library_state_provider.dart
 import 'package:watchtower/modules/library/services/library_maintenance.dart';
 import 'package:watchtower/modules/library/services/maintenance_notification_service.dart';
 import 'package:watchtower/modules/library/widgets/library_dialogs.dart';
+import 'package:watchtower/modules/game/game_library_panel.dart';
 import 'package:watchtower/modules/library/widgets/library_filter_sort_menu.dart';
 import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
 import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
@@ -461,17 +462,19 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
             _buildHeader(l10n, cs, mangaList, entries),
             _buildTabs(l10n, cs, entries),
             const SizedBox(height: 12),
-            _buildTools(l10n, cs, entries),
+            if (_currentType != ItemType.game) _buildTools(l10n, cs, entries),
             Expanded(
-              child: LibraryScreen(
-                key: ValueKey('lib_${_currentType.name}'),
-                itemType: _currentType,
-                presetInput: null,
-                hideOwnAppBar: true,
-                externalSearchQuery: _searchController.text,
-                externalCategoryId: -1,
-                reotakuLayout: true,
-              ),
+              child: _currentType == ItemType.game
+                  ? const GameLibraryPanel()
+                  : LibraryScreen(
+                      key: ValueKey('lib_${_currentType.name}'),
+                      itemType: _currentType,
+                      presetInput: null,
+                      hideOwnAppBar: true,
+                      externalSearchQuery: _searchController.text,
+                      externalCategoryId: -1,
+                      reotakuLayout: true,
+                    ),
             ),
           ],
         ),

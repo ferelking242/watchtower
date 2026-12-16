@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -508,8 +509,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       final pinA = a.isPinned == true ? 1 : 0;
       final pinB = b.isPinned == true ? 1 : 0;
       if (pinA != pinB) return pinB.compareTo(pinA);
-      final sa = _matchScores[a.id] ?? 0;
-      final sb = _matchScores[b.id] ?? 0;
+      // A query that names the source itself ("xvideo" -> XVideos) should open
+      // with that source, even when another extension happens to return a
+      // title that scores slightly better. Source-name relevance is therefore
+      // part of the score, not a last-resort tie-breaker.
+      final sa = (_matchScores[a.id] ?? 0) + titleMatchScore(query, a.name ?? '');
+      final sb = (_matchScores[b.id] ?? 0) + titleMatchScore(query, b.name ?? '');
       if (sa != sb) return sb.compareTo(sa);
       final ca = _matchCounts[a.id] ?? -1;
       final cb = _matchCounts[b.id] ?? -1;
@@ -550,9 +555,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       }
     }
 
-    return SuperListView.builder(
+    // A plain lazy list builds only the rows near the viewport. The previous
+    // SuperListView precalculated every extent, which built every source row
+    // and fired one extension search per source before the user scrolled.
+    return ListView.builder(
       itemCount: children.length,
-      extentPrecalculationPolicy: SuperPrecalculationPolicy(),
+      scrollCacheExtent: const ScrollCacheExtent.pixels(360),
       itemBuilder: (context, index) => children[index],
     );
   }
@@ -1109,10 +1117,10 @@ class _SourceSearchScreenState extends ConsumerState<SourceSearchScreen> {
                 );
               },
               leading: _SourceIcon(source: widget.source, size: 30),
-              title: Text(widget.source.name!),
+              title: Text(widget.source.name ?? 'Source'),
               subtitle: Text(
-                '${langFlagEmoji(widget.source.lang!.toLowerCase())} '
-                '${completeLanguageName(widget.source.lang!)}',
+                '${langFlagEmoji((widget.source.lang ?? 'und').toLowerCase())} '
+                '${completeLanguageName(widget.source.lang ?? 'und')}',
                 style: const TextStyle(fontSize: 10),
               ),
               trailing: const Icon(Broken.arrow_right_2),
@@ -1236,10 +1244,10 @@ class _MangaGlobalImageCardState extends ConsumerState<MangaGlobalImageCard>
           ref: ref,
           context: context,
           getManga: getMangaDetail,
-          lang: widget.source.lang!,
+          lang: widget.source.lang ?? '',
           itemType: widget.source.itemType,
           useMaterialRoute: true,
-          source: widget.source.name!,
+          source: widget.source.name ?? '',
           sourceId: widget.source.id,
         );
       },
@@ -1274,8 +1282,8 @@ class _MangaGlobalImageCardState extends ConsumerState<MangaGlobalImageCard>
                             child: cachedNetworkImage(
                               headers: ref.watch(
                                 headersProvider(
-                                  source: widget.source.name!,
-                                  lang: widget.source.lang!,
+                                  source: widget.source.name ?? '',
+                                  lang: widget.source.lang ?? '',
                                   sourceId: widget.source.id,
                                 ),
                               ),
@@ -1301,7 +1309,7 @@ class _MangaGlobalImageCardState extends ConsumerState<MangaGlobalImageCard>
                       ),
                       BottomTextWidget(
                         fontSize: 12.0,
-                        text: widget.manga.name!,
+                        text: widget.manga.name ?? '',
                         isLoading: true,
                         textColor: Theme.of(context).textTheme.bodyLarge!.color,
                         isComfortableGrid: true,
@@ -1312,7 +1320,7 @@ class _MangaGlobalImageCardState extends ConsumerState<MangaGlobalImageCard>
                 Container(
                   width: 110,
                   height: 150,
-                  color: hasData && snapshot.data!.first.favorite!
+                  color: hasData && snapshot.data!.first.favorite == true
                       ? Colors.black.withValues(alpha: 0.7)
                       : null,
                 ),
