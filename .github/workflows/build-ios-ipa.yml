@@ -37,13 +37,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-          lfs: true
 
+      # `cache: true` restores the whole SDK (bin/cache included), so the engine
+      # artifacts are not re-downloaded on every run — that download alone was
+      # ~2-3 min of the build.
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.2'
           channel: stable
-          cache: false
+          cache: true
           pub-cache: true
 
       - name: Install Rust (rust_lib_watchtower FFI via cargokit)
@@ -89,7 +91,18 @@ jobs:
             echo "Created: $dir/assets"
           done
 
+      - name: Cache generated app icons
+        id: appicons
+        uses: actions/cache@v5
+        with:
+          path: ios/Runner/Assets.xcassets/AppIcon.appiconset
+          # Keyed on the master logo (image_path in pubspec.yaml) and the
+          # generator config: the catalog is committed, so re-running the
+          # generator only rewrites identical PNGs.
+          key: appicons-${{ runner.os }}-${{ hashFiles('assets/app_icons/**', 'pubspec.yaml') }}
+
       - name: Regenerate app icons (flutter_launcher_icons)
+        if: steps.appicons.outputs.cache-hit != 'true'
         run: dart run flutter_launcher_icons:main
 
       - name: Clean stale Podfile.lock (FFI pod rename)
@@ -106,14 +119,17 @@ jobs:
 
       - name: Install CocoaPods
         run: |
+          set -euo pipefail
           cd ios
           if [ "${{ steps.pods-cache.outputs.cache-hit }}" = "true" ]; then
             echo "Pods cache hit — pod install"
-            pod install
           else
-            echo "Pods cache miss — pod install --repo-update"
-            pod install --repo-update
+            echo "Pods cache miss — pod install"
           fi
+          # No --repo-update: the specs CDN has been the default source since
+          # CocoaPods 1.8, and cloning the git spec repo was several minutes on
+          # a cold cache.
+          pod install
 
       - name: Patch Xcode project for CI (manual signing, no team)
         run: |
@@ -125,6 +141,17 @@ jobs:
           sed -i '' 's/PROVISIONING_PROFILE_SPECIFIER = [^;]*;/PROVISIONING_PROFILE_SPECIFIER = "";/g' "$PBXPROJ"
           sed -i '' 's/PROVISIONING_PROFILE = [^;]*;/PROVISIONING_PROFILE = "";/g' "$PBXPROJ"
           grep -E "CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PROVISIONING" "$PBXPROJ" | sort -u || true
+
+      - name: Cache Xcode DerivedData
+        uses: actions/cache@v5
+        with:
+          path: build/ios/derived
+          # No restore-keys on purpose: a DerivedData built from another pod set
+          # or project file produces stale frameworks. An identical
+          # Podfile.lock + pubspec.lock + project.pbxproj means the pods and the
+          # Xcode graph are the same, so only Runner and the Dart AOT snapshot
+          # are rebuilt.
+          key: derived-ios-${{ hashFiles('ios/Podfile.lock', 'pubspec.lock', 'ios/Runner.xcodeproj/project.pbxproj') }}
 
       # ── Build ────────────────────────────────────────────────────────────────
       # Profile: AOT compiled like release, faster to build.
@@ -152,7 +179,9 @@ jobs:
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             ENABLE_BITCODE=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             -derivedDataPath build/ios/derived \
+            -quiet \
             build 2>&1 | tee /tmp/xcode_build.log
           XCODE_EXIT=${PIPESTATUS[0]}
           set -e
