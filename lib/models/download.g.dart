@@ -17,64 +17,96 @@ const DownloadSchema = CollectionSchema(
   name: r'Download',
   id: 5905484153212786579,
   properties: {
-    r'failed': PropertySchema(id: 0, name: r'failed', type: IsarType.long),
-    r'isDownload': PropertySchema(
+    r'downloadedBytes': PropertySchema(
+      id: 0,
+      name: r'downloadedBytes',
+      type: IsarType.long,
+    ),
+    r'failed': PropertySchema(
       id: 1,
+      name: r'failed',
+      type: IsarType.long,
+    ),
+    r'filePath': PropertySchema(
+      id: 2,
+      name: r'filePath',
+      type: IsarType.string,
+    ),
+    r'isDownload': PropertySchema(
+      id: 3,
       name: r'isDownload',
       type: IsarType.bool,
     ),
     r'isStartDownload': PropertySchema(
-      id: 2,
+      id: 4,
       name: r'isStartDownload',
       type: IsarType.bool,
     ),
-    r'succeeded': PropertySchema(
-      id: 3,
-      name: r'succeeded',
-      type: IsarType.long,
-    ),
-    r'total': PropertySchema(id: 4, name: r'total', type: IsarType.long),
-    r'downloadedBytes': PropertySchema(
+    r'itemType': PropertySchema(
       id: 5,
-      name: r'downloadedBytes',
+      name: r'itemType',
       type: IsarType.long,
     ),
-    r'totalBytes': PropertySchema(
-      id: 6,
-      name: r'totalBytes',
-      type: IsarType.long,
-    ),
-    r'title': PropertySchema(id: 7, name: r'title', type: IsarType.string),
-    r'quality': PropertySchema(id: 8, name: r'quality', type: IsarType.string),
     r'posterUrl': PropertySchema(
-      id: 9,
+      id: 6,
       name: r'posterUrl',
       type: IsarType.string,
     ),
-    r'filePath': PropertySchema(
-      id: 10,
-      name: r'filePath',
+    r'quality': PropertySchema(
+      id: 7,
+      name: r'quality',
       type: IsarType.string,
     ),
-    r'status': PropertySchema(id: 11, name: r'status', type: IsarType.string),
-    r'seriesId': PropertySchema(id: 12, name: r'seriesId', type: IsarType.long),
+    r'seriesId': PropertySchema(
+      id: 8,
+      name: r'seriesId',
+      type: IsarType.long,
+    ),
     r'seriesName': PropertySchema(
-      id: 13,
+      id: 9,
       name: r'seriesName',
       type: IsarType.string,
     ),
-    r'sourceName': PropertySchema(
-      id: 14,
-      name: r'sourceName',
-      type: IsarType.string,
+    r'sourceId': PropertySchema(
+      id: 10,
+      name: r'sourceId',
+      type: IsarType.long,
     ),
-    r'sourceId': PropertySchema(id: 15, name: r'sourceId', type: IsarType.long),
     r'sourceLang': PropertySchema(
-      id: 16,
+      id: 11,
       name: r'sourceLang',
       type: IsarType.string,
     ),
-    r'itemType': PropertySchema(id: 17, name: r'itemType', type: IsarType.long),
+    r'sourceName': PropertySchema(
+      id: 12,
+      name: r'sourceName',
+      type: IsarType.string,
+    ),
+    r'status': PropertySchema(
+      id: 13,
+      name: r'status',
+      type: IsarType.string,
+    ),
+    r'succeeded': PropertySchema(
+      id: 14,
+      name: r'succeeded',
+      type: IsarType.long,
+    ),
+    r'title': PropertySchema(
+      id: 15,
+      name: r'title',
+      type: IsarType.string,
+    ),
+    r'total': PropertySchema(
+      id: 16,
+      name: r'total',
+      type: IsarType.long,
+    ),
+    r'totalBytes': PropertySchema(
+      id: 17,
+      name: r'totalBytes',
+      type: IsarType.long,
+    ),
   },
 
   estimateSize: _downloadEstimateSize,
@@ -106,13 +138,7 @@ int _downloadEstimateSize(
 ) {
   var bytesCount = offsets.last;
   {
-    final value = object.title;
-    if (value != null) {
-      bytesCount += 3 + value.length * 3;
-    }
-  }
-  {
-    final value = object.quality;
+    final value = object.filePath;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
     }
@@ -124,13 +150,7 @@ int _downloadEstimateSize(
     }
   }
   {
-    final value = object.filePath;
-    if (value != null) {
-      bytesCount += 3 + value.length * 3;
-    }
-  }
-  {
-    final value = object.status;
+    final value = object.quality;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
     }
@@ -142,13 +162,25 @@ int _downloadEstimateSize(
     }
   }
   {
+    final value = object.sourceLang;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
     final value = object.sourceName;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
     }
   }
   {
-    final value = object.sourceLang;
+    final value = object.status;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
+    final value = object.title;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
     }
@@ -162,24 +194,24 @@ void _downloadSerialize(
   List<int> offsets,
   Map<Type, List<int>> allOffsets,
 ) {
-  writer.writeLong(offsets[0], object.failed);
-  writer.writeBool(offsets[1], object.isDownload);
-  writer.writeBool(offsets[2], object.isStartDownload);
-  writer.writeLong(offsets[3], object.succeeded);
-  writer.writeLong(offsets[4], object.total);
-  writer.writeLong(offsets[5], object.downloadedBytes);
-  writer.writeLong(offsets[6], object.totalBytes);
-  writer.writeString(offsets[7], object.title);
-  writer.writeString(offsets[8], object.quality);
-  writer.writeString(offsets[9], object.posterUrl);
-  writer.writeString(offsets[10], object.filePath);
-  writer.writeString(offsets[11], object.status);
-  writer.writeLong(offsets[12], object.seriesId);
-  writer.writeString(offsets[13], object.seriesName);
-  writer.writeString(offsets[14], object.sourceName);
-  writer.writeLong(offsets[15], object.sourceId);
-  writer.writeString(offsets[16], object.sourceLang);
-  writer.writeLong(offsets[17], object.itemType);
+  writer.writeLong(offsets[0], object.downloadedBytes);
+  writer.writeLong(offsets[1], object.failed);
+  writer.writeString(offsets[2], object.filePath);
+  writer.writeBool(offsets[3], object.isDownload);
+  writer.writeBool(offsets[4], object.isStartDownload);
+  writer.writeLong(offsets[5], object.itemType);
+  writer.writeString(offsets[6], object.posterUrl);
+  writer.writeString(offsets[7], object.quality);
+  writer.writeLong(offsets[8], object.seriesId);
+  writer.writeString(offsets[9], object.seriesName);
+  writer.writeLong(offsets[10], object.sourceId);
+  writer.writeString(offsets[11], object.sourceLang);
+  writer.writeString(offsets[12], object.sourceName);
+  writer.writeString(offsets[13], object.status);
+  writer.writeLong(offsets[14], object.succeeded);
+  writer.writeString(offsets[15], object.title);
+  writer.writeLong(offsets[16], object.total);
+  writer.writeLong(offsets[17], object.totalBytes);
 }
 
 Download _downloadDeserialize(
@@ -189,25 +221,25 @@ Download _downloadDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = Download(
-    failed: reader.readLongOrNull(offsets[0]),
+    downloadedBytes: reader.readLongOrNull(offsets[0]),
+    failed: reader.readLongOrNull(offsets[1]),
+    filePath: reader.readStringOrNull(offsets[2]),
     id: id,
-    isDownload: reader.readBoolOrNull(offsets[1]),
-    isStartDownload: reader.readBoolOrNull(offsets[2]),
-    succeeded: reader.readLongOrNull(offsets[3]),
-    total: reader.readLongOrNull(offsets[4]),
-    downloadedBytes: reader.readLongOrNull(offsets[5]),
-    totalBytes: reader.readLongOrNull(offsets[6]),
-    title: reader.readStringOrNull(offsets[7]),
-    quality: reader.readStringOrNull(offsets[8]),
-    posterUrl: reader.readStringOrNull(offsets[9]),
-    filePath: reader.readStringOrNull(offsets[10]),
-    status: reader.readStringOrNull(offsets[11]),
-    seriesId: reader.readLongOrNull(offsets[12]),
-    seriesName: reader.readStringOrNull(offsets[13]),
-    sourceName: reader.readStringOrNull(offsets[14]),
-    sourceId: reader.readLongOrNull(offsets[15]),
-    sourceLang: reader.readStringOrNull(offsets[16]),
-    itemType: reader.readLongOrNull(offsets[17]),
+    isDownload: reader.readBoolOrNull(offsets[3]),
+    isStartDownload: reader.readBoolOrNull(offsets[4]),
+    itemType: reader.readLongOrNull(offsets[5]),
+    posterUrl: reader.readStringOrNull(offsets[6]),
+    quality: reader.readStringOrNull(offsets[7]),
+    seriesId: reader.readLongOrNull(offsets[8]),
+    seriesName: reader.readStringOrNull(offsets[9]),
+    sourceId: reader.readLongOrNull(offsets[10]),
+    sourceLang: reader.readStringOrNull(offsets[11]),
+    sourceName: reader.readStringOrNull(offsets[12]),
+    status: reader.readStringOrNull(offsets[13]),
+    succeeded: reader.readLongOrNull(offsets[14]),
+    title: reader.readStringOrNull(offsets[15]),
+    total: reader.readLongOrNull(offsets[16]),
+    totalBytes: reader.readLongOrNull(offsets[17]),
   );
   return object;
 }
@@ -222,37 +254,37 @@ P _downloadDeserializeProp<P>(
     case 0:
       return (reader.readLongOrNull(offset)) as P;
     case 1:
-      return (reader.readBoolOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 2:
-      return (reader.readBoolOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 3:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readBoolOrNull(offset)) as P;
     case 4:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readBoolOrNull(offset)) as P;
     case 5:
       return (reader.readLongOrNull(offset)) as P;
     case 6:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 7:
       return (reader.readStringOrNull(offset)) as P;
     case 8:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 9:
       return (reader.readStringOrNull(offset)) as P;
     case 10:
-      return (reader.readStringOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 11:
       return (reader.readStringOrNull(offset)) as P;
     case 12:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 13:
       return (reader.readStringOrNull(offset)) as P;
     case 14:
-      return (reader.readStringOrNull(offset)) as P;
-    case 15:
       return (reader.readLongOrNull(offset)) as P;
-    case 16:
+    case 15:
       return (reader.readStringOrNull(offset)) as P;
+    case 16:
+      return (reader.readLongOrNull(offset)) as P;
     case 17:
       return (reader.readLongOrNull(offset)) as P;
     default:

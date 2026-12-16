@@ -17,3 +17,5 @@ reporting a credential problem.
 **Rebase before pushing.** `pin-sources.yml` and other automations commit to
 `main` continuously; a local commit is usually many commits behind. `git rebase
 origin/main` after fetching, and expect conflicts in files that upstream deleted.
+
+**Delivery preference (user, 2026-12-15):** never open a pull request on this repo — push the fix straight to `main` (fast-forward from the working branch), then delete the branch. A PR that is closed after its commits land in `main` shows up as "merged"; the user wants none at all.

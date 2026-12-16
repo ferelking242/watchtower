@@ -5,24 +5,27 @@ import 'package:watchtower/utils/log/logger.dart';
 /// Safe, self-healing reads of the `Download` collection.
 ///
 /// ── Why this file exists ──────────────────────────────────────────────────
-/// `isar.downloads.where().findAllSync()` deserializes every row. When one row
-/// was written by an interrupted `writeTxnSync` (process killed mid-write) its
-/// size prefixes no longer match the bytes that made it to disk, and Isar
-/// throws while building the record:
+/// `isar.downloads.where().findAllSync()` deserializes every row. One bad row
+/// takes the whole collection down, and the exception is raised inside Isar
+/// before any application code sees the row:
 ///
 ///   RangeError (end): Invalid value: Not in inclusive range 122..251: 3240615
 ///
-/// That exception is raised inside Isar, before any application code sees the
-/// row, and it is thrown by *every* reader of the collection. The queue stays
-/// empty, `processDownloads` retries the same failing tick forever, the page
-/// cache cannot resolve its protected chapters and chapter downloads abort
-/// with "UNCAUGHT ERROR". The broken row is unreadable, so it cannot be fixed
-/// in place: dropping it is the only way back to a usable database. The
-/// chapter row and the files on disk are untouched, so the library still shows
-/// the chapter as downloaded.
+/// That killed the queue: every read threw, so the queue looked empty, the
+/// download button did nothing, `processDownloads` retried the same failing
+/// tick forever and chapter downloads aborted with "UNCAUGHT ERROR".
+///
+/// The rows were not torn by an interrupted write — the schema itself was
+/// wrong. `download.g.dart` assigned property ids in insertion order while the
+/// Isar core lays properties out in the order of their names, so every write
+/// landed on the wrong slot and every read decoded a permutation of the record
+/// (`succeeded` came back as `downloadedBytes`, `title` as another field). The
+/// schema is fixed now; these helpers keep a damaged database from bricking the
+/// feature while old rows are still on disk.
 ///
 /// Reads of individual ids go through the id index, which survives a corrupt
 /// record, so healthy rows are kept instead of clearing the whole collection.
+/// The chapter row and the files on disk are untouched either way.
 
 /// Low-level operations used by [readDownloadsSafelyWith]; injectable so the
 /// repair can be tested without a real database.
@@ -46,6 +49,44 @@ bool isUnreadableDownloadError(Object error) =>
     error is TypeError ||
     error is ArgumentError;
 
+/// Every status the download manager writes.
+const knownDownloadStatuses = {
+  'queued',
+  'waiting_wifi',
+  'waiting_network',
+  'fetching_metadata',
+  'initializing',
+  'rate_limited',
+  'downloading',
+  'paused',
+  'failed',
+  'cancelled',
+  'completed',
+};
+
+/// True when a decoded row can only be the product of the old, broken layout.
+///
+/// `download.g.dart` used to assign property ids in insertion order instead of
+/// the alphabetical order the Isar core expects. The core returns offsets sorted
+/// by name, so every write landed on the wrong slot: a stored row decoded to a
+/// permutation of its own fields instead of throwing. Such a row still has to be
+/// dropped, otherwise it survives as a queue entry nothing can download.
+bool isPlausibleDownloadRow(Download row) {
+  final status = row.status;
+  if (status != null && !knownDownloadStatuses.contains(status)) return false;
+  for (final counter in [
+    row.succeeded,
+    row.failed,
+    row.total,
+    row.downloadedBytes,
+    row.totalBytes,
+  ]) {
+    if (counter != null && counter < 0) return false;
+  }
+  return true;
+}
+
+
 /// Reads every download, dropping the rows Isar can no longer deserialize.
 ///
 /// [readAll] is the normal collection read. If it throws a corruption error,
@@ -60,7 +101,30 @@ List<Download> readDownloadsSafelyWith({
   bool repairOnCorrupt = true,
 }) {
   try {
-    return readAll();
+    final rows = readAll();
+    final broken = <int>[
+      for (final row in rows)
+        if (!isPlausibleDownloadRow(row) && row.id != null) row.id!,
+    ];
+    if (broken.isEmpty) return rows;
+    AppLogger.log(
+      'Dropped ${broken.length} download row(s) written by the old broken '
+      'schema: $broken',
+      logLevel: LogLevel.warning,
+    );
+    if (repairOnCorrupt) {
+      try {
+        deleteRows(broken);
+      } catch (e, st) {
+        AppLogger.log(
+          'Deleting rows from the old broken schema failed',
+          logLevel: LogLevel.error,
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+    return [for (final row in rows) if (isPlausibleDownloadRow(row)) row];
   } catch (error) {
     if (!isUnreadableDownloadError(error)) rethrow;
     return _handleCorruption(error, readAll, readIds, readOne, deleteRows,
@@ -88,7 +152,25 @@ Download? readDownloadSafelyWith({
   bool repairOnCorrupt = true,
 }) {
   try {
-    return readOne(id);
+    final row = readOne(id);
+    if (row == null || isPlausibleDownloadRow(row)) return row;
+    AppLogger.log(
+      'Download record $id was written by the old broken schema — dropping it',
+      logLevel: LogLevel.warning,
+    );
+    if (repairOnCorrupt) {
+      try {
+        deleteRow(id);
+      } catch (e, st) {
+        AppLogger.log(
+          'Deleting the row written by the old broken schema failed',
+          logLevel: LogLevel.error,
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+    return null;
   } catch (error, stackTrace) {
     if (!isUnreadableDownloadError(error)) rethrow;
     AppLogger.log(

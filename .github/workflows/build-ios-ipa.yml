@@ -362,24 +362,27 @@ jobs:
       - name: Package IPA
         run: |
           set -euo pipefail
+          VERSION=$(sed -nE 's/^version:[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml | head -1)
+          IPA="watchtower_${VERSION}.ipa"
+          echo "IPA_NAME=$IPA" >> "$GITHUB_ENV"
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r9 Watchtower-iOS-profile.ipa Payload/
+          zip -r9 "$IPA" Payload/
           rm -rf Payload
-          echo "=== IPA: $(du -sh Watchtower-iOS-profile.ipa | cut -f1) ==="
-          shasum -a 256 Watchtower-iOS-profile.ipa | tee Watchtower-iOS-profile.ipa.sha256
+          echo "=== IPA: $IPA ($(du -sh "$IPA" | cut -f1)) ==="
+          shasum -a 256 "$IPA" | tee "$IPA.sha256"
           echo "=== Frameworks dans IPA ==="
-          unzip -l Watchtower-iOS-profile.ipa | grep "Frameworks/.*.framework/$" | wc -l
+          unzip -l "$IPA" | grep "Frameworks/.*.framework/$" | wc -l
           echo "=== Vérif wakelock_plus (doit être absent — static lib) ==="
-          unzip -l Watchtower-iOS-profile.ipa | grep wakelock || echo "wakelock_plus: static (absent) ✓"
+          unzip -l "$IPA" | grep wakelock || echo "wakelock_plus: static (absent) ✓"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v5
         with:
-          name: watchtower-ios-profile-ipa
+          name: ${{ env.IPA_NAME }}
           path: |
-            Watchtower-iOS-profile.ipa
-            Watchtower-iOS-profile.ipa.sha256
+            ${{ env.IPA_NAME }}
+            ${{ env.IPA_NAME }}.sha256
           compression-level: 0
           retention-days: 30
 
@@ -394,7 +397,7 @@ jobs:
           git push origin :refs/tags/ios-latest 2>/dev/null || true
           git tag -a ios-latest -m "iOS rolling release"
           git push origin ios-latest
-          gh release create ios-latest Watchtower-iOS-profile.ipa \
+          gh release create ios-latest "$IPA_NAME" "$IPA_NAME.sha256" \
             --title "Watchtower iOS (iPhone 7 / iOS 15.8.5)" \
             --notes "IPA sideload pour iPhone 7 sous iOS 15.8.5 (arm64, MinimumOSVersion 15.0). Build auto depuis ${{ github.sha }}." \
             --prerelease
