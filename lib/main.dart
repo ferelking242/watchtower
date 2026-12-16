@@ -459,6 +459,30 @@ void main(List<String> args) async {
               error: e,
               stackTrace: st,
             );
+            // …but starting *without* a database is not an option either: every
+            // provider that touches `isar` throws, so the first screen dies and
+            // the app opens on the dark error page. A clean restart re-enters
+            // the same state because nothing on disk changed, which is exactly
+            // the "opens on a black page and the volume gesture does nothing"
+            // loop. Move the unopenable files aside and build a fresh database;
+            // the originals stay on disk as `*.quarantined-<timestamp>`.
+            try {
+              final moved = await storage.quarantineDatabase();
+              AppLogger.log(
+                'initDB failed — quarantined $moved database file(s) and '
+                'reopened on a fresh database',
+                logLevel: LogLevel.warning,
+              );
+              isar = await storage.initDB(null, inspector: false);
+              dbReady = true;
+            } catch (e2, st2) {
+              AppLogger.log(
+                'initDB failed again on a fresh database: $e2',
+                logLevel: LogLevel.error,
+                error: e2,
+                stackTrace: st2,
+              );
+            }
           }
         }, timeout: const Duration(seconds: 60));
         // Auto-réparation du record `Settings` : un record corrompu (ex. cache
@@ -1158,6 +1182,14 @@ class _MyAppState extends ConsumerState<MyApp>
   /// Reopens the screen recorded by the previous run, if any.
   Future<void> _restoreSessionScreen() async {
     if (needsOnboarding) return;
+    // The classification below is only meaningful once the marker file has been
+    // read. `_postLaunchInit` starts the service concurrently, and its previous
+    // implementation returned immediately on a second call, so this read could
+    // see `unknown` / streak 0 and reopen the very screen that killed the last
+    // process — the crash loop the guard exists to break.
+    try {
+      await DiagnosticsService.instance.start();
+    } catch (_) {}
     // A screen that killed the process once (or keeps ending sessions
     // uncleanly) must not be reopened on the next launch: that is exactly how
     // a black page became permanent until the user cleared the app data.

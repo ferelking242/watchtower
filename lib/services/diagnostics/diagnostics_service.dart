@@ -64,6 +64,7 @@ class DiagnosticsService with WidgetsBindingObserver {
   String _deviceSummary = 'unknown device';
 
   bool _started = false;
+  Future<void>? _startFuture;
   Future<void>? _writeFuture;
   bool _writeRequested = false;
 
@@ -77,8 +78,12 @@ class DiagnosticsService with WidgetsBindingObserver {
   int get longestFreezeMs => _longestFreezeMs;
 
   /// Starts the marker, reads how the previous session ended and arms the UI
-  /// watchdog. Safe to call once; later calls are ignored.
-  Future<void> start() async {
+  /// watchdog. Safe to call once; later calls share the same future, so an
+  /// `await start()` really waits for [previousExit] to be classified instead
+  /// of returning on the second caller while the first is still reading.
+  Future<void> start() => _startFuture ??= _start();
+
+  Future<void> _start() async {
     if (_started) return;
     _started = true;
     WidgetsBinding.instance.addObserver(this);

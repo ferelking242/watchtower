@@ -787,14 +787,18 @@ class RouterNotifier extends ChangeNotifier {
     // context.go('/routeName') without passing extra. The unchecked cast
     // `state.extra as T` throws TypeError for non-nullable T (int, Source, …).
     // We guard against null-extra (unless the route opts in via
-    // allowNullExtra) and return a fallback widget (SizedBox) so
-    // the app at least renders instead of crashing.
+    // allowNullExtra) and render [MissingRouteExtraFallback], which pops back
+    // instead of leaving an empty black page.
     Widget buildRoute(BuildContext context, GoRouterState state) {
       if (builder != null) {
         final extra = state.extra;
         if (extra == null && !allowNullExtra) {
-          // Non-nullable T receives null → show empty instead of crashing.
-          return const SizedBox.shrink();
+          // Non-nullable T receives null → the screen cannot be built. Returning
+          // an empty box here left the app on a black page with no way out
+          // (restored location, deep link, stale session snapshot); pop back to
+          // the tab underneath instead so the user always lands on a usable
+          // screen.
+          return MissingRouteExtraFallback(routeName: name);
         }
         return builder(extra as T);
       } else {
@@ -907,4 +911,79 @@ Route createRoute({required Widget page}) {
   return (!kIsWeb && (Platform.isIOS || Platform.isMacOS))
       ? CupertinoPageRoute(builder: (context) => page)
       : MaterialPageRoute(builder: (context) => page);
+}
+
+/// Placeholder for a route opened without the `extra` its builder needs.
+///
+/// A route that carries its argument through `extra` (reader, player, detail)
+/// cannot be rebuilt from its location alone, so a restored location, a deep
+/// link or a stale session snapshot reaches it with `extra == null`. Rendering
+/// nothing there left the app on a black page: no app bar, no back affordance,
+/// and the same state came back on every launch. This pops to the tab that is
+/// still underneath as soon as the frame is up, and offers a way out if there
+/// is nothing to pop.
+class MissingRouteExtraFallback extends StatefulWidget {
+  const MissingRouteExtraFallback({super.key, this.routeName});
+
+  final String? routeName;
+
+  @override
+  State<MissingRouteExtraFallback> createState() =>
+      _MissingRouteExtraFallbackState();
+}
+
+class _MissingRouteExtraFallbackState extends State<MissingRouteExtraFallback> {
+  bool _popped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final navigator = Navigator.maybeOf(context);
+      if (navigator != null && navigator.canPop()) {
+        _popped = true;
+        navigator.pop();
+      } else if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_popped) return const SizedBox.shrink();
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(title: const Text('')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircularProgressIndicator.adaptive(),
+              const SizedBox(height: 16),
+              const Text(
+                'Cette page ne peut pas être rouverte.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null) {
+                    router.go('/Library');
+                  } else {
+                    Navigator.maybeOf(context)?.maybePop();
+                  }
+                },
+                child: const Text('Retour à l’accueil'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

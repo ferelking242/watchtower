@@ -33,7 +33,20 @@ import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/services/watchtower_storage_layout.dart';
 import 'package:watchtower/utils/chapter_label.dart';
 
-enum _DbSchemaState { current, legacy, unknown, absent }
+enum _DbSchemaState {
+  current,
+
+  /// Same collections, same property names and types, but the property ids
+  /// moved. The database still opens (the native offsets buffer is sized by the
+  /// property *count*, which did not change), yet the rows of the collections
+  /// whose ids moved are decoded against the wrong slots. Those rows are
+  /// garbage, so the caller clears the rebuildable ones and adopts the new
+  /// schema instead of quarantining a database it can perfectly read.
+  idsChanged,
+  legacy,
+  unknown,
+  absent,
+}
 
 class StorageProvider {
   static final StorageProvider _instance = StorageProvider._internal();
@@ -677,6 +690,38 @@ class StorageProvider {
     }
   }
 
+  /// Moves every file of the on-disk database aside so the next [initDB] builds
+  /// a fresh one.
+  ///
+  /// Last resort, called only after [initDB] failed and no snapshot helped.
+  /// Starting with an uninitialized `isar` is worse than losing the library:
+  /// every provider throws, the app opens on the dark error page, and the clean
+  /// restart gesture re-enters the same state because nothing on disk changed.
+  /// The files are renamed, never deleted, so a later build can still inspect
+  /// them.
+  Future<int> quarantineDatabase([String? databasePath]) async {
+    final dir = databasePath == null
+        ? await getDatabaseDirectory()
+        : Directory(databasePath);
+    if (dir == null || !await dir.exists()) return 0;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    var moved = 0;
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = path.basename(entity.path);
+        if (!name.startsWith('watchtowerDb')) continue;
+        try {
+          await entity.rename('${entity.path}.quarantined-$stamp');
+          moved++;
+        } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint('[initDB] quarantine failed: $e');
+    }
+    return moved;
+  }
+
   Future<Isar> initDB(
     String? path, {
     bool inspector = false,
@@ -785,7 +830,11 @@ class StorageProvider {
     // launch, so startup can migrate or restore a snapshot instead of opening
     // it blindly. Bump only for property/enum changes that change native
     // offsets. Index changes are migrated in place and must not wipe the
-    // library.
+    // library. Do NOT bump for a `.g.dart` property-id permutation (a model
+    // whose fields were appended out of alphabetical order and then
+    // renumbered): the salt feeds every fingerprint, so the v2 hash would move
+    // too and startup would see a database it cannot recognise at all. Leaving
+    // it alone is what turns that case into `_DbSchemaState.idsChanged`.
     const kCurrentDbVersion =
         '14'; // +LocalIndexer music kind/tags (schema enum change)
     final guard = IsarOpenGuard(dir!, salt: kCurrentDbVersion);
@@ -831,6 +880,18 @@ class StorageProvider {
       if (v3 != null) {
         if (v3 == currentV3) return _DbSchemaState.current;
         if (v3 == legacyV3) return _DbSchemaState.legacy;
+        // The v3 hash also folds in the property ids. A database written by a
+        // build whose generated `.g.dart` numbered its properties differently
+        // has the same property set (same v2 hash) and is still openable, but
+        // its rows for those collections decode to a permutation of
+        // themselves. Treating that as `unknown` quarantined the whole
+        // database: `restoreSnapshotAndPrepare` could not help (the snapshot
+        // carries the old v3 too), `initDB` threw, and the app started with an
+        // uninitialized `isar`, so every screen threw and the launch ended on a
+        // dark error page that the clean-restart gesture re-entered forever.
+        final v2 = await guard.readStoredFingerprint(2);
+        if (v2 == currentV2) return _DbSchemaState.idsChanged;
+        if (v2 == legacyV2) return _DbSchemaState.legacy;
         return _DbSchemaState.unknown;
       }
 
@@ -1031,6 +1092,38 @@ class StorageProvider {
         await Future.delayed(const Duration(milliseconds: 500));
         isar = await openGuarded();
       }
+    }
+
+    if (schemaState == _DbSchemaState.idsChanged) {
+      // Every download row was written through the old property ids, so none of
+      // them can be trusted: what comes back is a permutation of the stored
+      // fields (a `queued` row can read as `downloadedBytes`). The queue is
+      // rebuilt from the chapters the user still has; the files on disk are
+      // untouched. `clear` never deserializes, so a torn row cannot block it.
+      try {
+        await isar.downloads.clear();
+        AppLogger.log(
+          'Download property ids changed — cleared the queue rows written '
+          'with the old layout',
+          logLevel: LogLevel.warning,
+          tag: LogTag.maintenance,
+        );
+      } catch (e, st) {
+        AppLogger.log(
+          'Could not clear the download rows written with the old property ids',
+          logLevel: LogLevel.error,
+          tag: LogTag.maintenance,
+          error: e,
+          stackTrace: st,
+        );
+      }
+      // Adopt the new ids only once the open succeeded, so an aborted launch
+      // cannot skip the clear on the next one.
+      await guard.acceptCurrentSchema(
+        v1: currentV1,
+        v2: currentV2,
+        v3: currentV3,
+      );
     }
 
     // raw.githubusercontent — always up-to-date, no CDN staleness issues.
