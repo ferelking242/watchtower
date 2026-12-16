@@ -142,6 +142,18 @@ jobs:
           sed -i '' 's/PROVISIONING_PROFILE = [^;]*;/PROVISIONING_PROFILE = "";/g' "$PBXPROJ"
           grep -E "CODE_SIGN_STYLE|DEVELOPMENT_TEAM|PROVISIONING" "$PBXPROJ" | sort -u || true
 
+      - name: Cache Flutter incremental build
+        uses: actions/cache@v5
+        with:
+          path: .dart_tool/flutter_build
+          # `flutter assemble` caches each target's outputs and inputs here, so
+          # restoring it turns the kernel/AOT work into an incremental run
+          # instead of a full compile. A fresh key per run keeps the previous
+          # entry restorable (restore-keys) without ever overwriting it.
+          key: flutter-build-${{ hashFiles('pubspec.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            flutter-build-${{ hashFiles('pubspec.lock') }}-
+
       - name: Cache Xcode DerivedData
         uses: actions/cache@v5
         with:
@@ -161,11 +173,12 @@ jobs:
         run: |
           set -euo pipefail
 
+          echo "=== config-only start $(date +%T) ==="
           flutter build ios --profile --no-codesign --config-only \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             2>&1 | tail -20 || true
 
-          echo "=== xcodebuild start ==="
+          echo "=== xcodebuild start $(date +%T) ==="
           set +e
           xcodebuild \
             -workspace ios/Runner.xcworkspace \
@@ -185,6 +198,7 @@ jobs:
             build 2>&1 | tee /tmp/xcode_build.log
           XCODE_EXIT=${PIPESTATUS[0]}
           set -e
+          echo "=== xcodebuild end $(date +%T) ==="
 
           echo "--- xcodebuild exit: $XCODE_EXIT ---"
           grep -E "^(\*\*|error:|Build)" /tmp/xcode_build.log | tail -30 || true
