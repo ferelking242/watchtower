@@ -2566,7 +2566,7 @@ class _MangaChapterPageGalleryState
   /// Whether double page mode is active (continuous or paged).
   /// Horizontal continuous mode does NOT use double page layout.
   bool get _isDoublePageActive =>
-      !_tvSpreadActive &&
+      !_isTv &&
       _pageMode == PageMode.doublePage &&
       ref.read(_currentReaderMode) != ReaderMode.horizontalContinuous &&
       ref.read(_currentReaderMode) != ReaderMode.horizontalContinuousRTL;
