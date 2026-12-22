@@ -132,6 +132,16 @@ class ReaderKeyboardHandler {
   final VoidCallback? onNextChapter;
   final VoidCallback? onPreviousChapter;
 
+  /// TV continuous mode: up/down scroll the strip instead of turning a page.
+  final VoidCallback? onScrollUp;
+  final VoidCallback? onScrollDown;
+
+  /// TV: play/pause on the remote toggles the webtoon auto-scroll.
+  final VoidCallback? onToggleAutoScroll;
+
+  /// TV: the menu key shows or hides the reader controls.
+  final VoidCallback? onToggleControls;
+
   /// Called for a hardware volume-up press. Only wired when the reader's
   /// "use the volume buttons" preference is on and the native host is *not*
   /// swallowing the keys: consuming the event here is what keeps the system
@@ -148,6 +158,10 @@ class ReaderKeyboardHandler {
     this.onNextPage,
     this.onNextChapter,
     this.onPreviousChapter,
+    this.onScrollUp,
+    this.onScrollDown,
+    this.onToggleAutoScroll,
+    this.onToggleControls,
     this.onVolumeUp,
     this.onVolumeDown,
   });
@@ -201,11 +215,28 @@ class ReaderKeyboardHandler {
         return true;
 
       case LogicalKeyboardKey.arrowUp:
-        onPreviousPage?.call();
+        if (onScrollUp != null) {
+          onScrollUp!();
+        } else {
+          onPreviousPage?.call();
+        }
         return true;
 
       case LogicalKeyboardKey.arrowDown:
-        onNextPage?.call();
+        if (onScrollDown != null) {
+          onScrollDown!();
+        } else {
+          onNextPage?.call();
+        }
+        return true;
+
+      case LogicalKeyboardKey.mediaPlayPause:
+        onToggleAutoScroll?.call();
+        return true;
+
+      case LogicalKeyboardKey.contextMenu:
+      case LogicalKeyboardKey.tvContentsMenu:
+        onToggleControls?.call();
         return true;
 
       case LogicalKeyboardKey.arrowLeft:

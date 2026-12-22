@@ -400,7 +400,7 @@ class Settings {
     this.chapterPageIndexList,
     this.userAgent = defaultUserAgent,
     this.cookiesList,
-    this.defaultReaderMode = ReaderMode.vertical,
+    this.defaultReaderMode = ReaderMode.verticalContinuous,
     this.personalReaderModeList,
     this.animatePageTransitions = true,
     this.doubleTapAnimationSpeed = 1,
@@ -598,7 +598,7 @@ class Settings {
     cropBorders = json['cropBorders'];
     dateFormat = json['dateFormat'];
     defaultReaderMode = ReaderMode
-        .values[json['defaultReaderMode'] ?? ReaderMode.vertical.index];
+        .values[json['defaultReaderMode'] ?? ReaderMode.verticalContinuous.index];
     displayType =
         DisplayType.values[json['displayType'] ?? DisplayType.compactGrid.index];
     doubleTapAnimationSpeed = json['doubleTapAnimationSpeed'];
@@ -1233,8 +1233,8 @@ class PersonalReaderMode {
   int? mangaId;
 
   @enumerated
-  ReaderMode readerMode = ReaderMode.vertical;
-  PersonalReaderMode({this.mangaId, this.readerMode = ReaderMode.vertical});
+  ReaderMode readerMode = ReaderMode.verticalContinuous;
+  PersonalReaderMode({this.mangaId, this.readerMode = ReaderMode.verticalContinuous});
 
   PersonalReaderMode.fromJson(Map<String, dynamic> json) {
     mangaId = json['mangaId'];

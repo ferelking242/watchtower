@@ -47,9 +47,9 @@ void main() {
   });
 
   group('reader defaults', () {
-    test('open in paged vertical with page gaps', () {
+    test('open in a gap-free vertical strip', () {
       final settings = Settings();
-      expect(settings.defaultReaderMode, ReaderMode.vertical);
+      expect(settings.defaultReaderMode, ReaderMode.verticalContinuous);
       expect(settings.showPageGaps, isFalse);
     });
   });

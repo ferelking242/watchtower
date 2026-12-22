@@ -111,6 +111,7 @@ import 'package:watchtower/modules/plugin/nfile/services/recycle_bin_service.dar
     as nfile_recycle;
 import 'package:watchtower/modules/music/l10n/generated/app_localizations.dart'
     as music_l10n;
+import 'package:watchtower/modules/manga/reader/tv/tv_reader_prefs.dart';
 import 'package:watchtower/modules/music/models/database/database.dart'
     show CloseBehavior;
 import 'package:watchtower/modules/music/provider/tray_manager/tray_manager.dart';
@@ -537,6 +538,10 @@ void main(List<String> args) async {
       Hive.registerAdapter(TrackSearchAdapter());
       // Independent boxes, opened concurrently: serially they would be one
       // file open after another on the splash path.
+      await _startupStage(
+        'tv reader preferences',
+        TvReaderPrefs.instance.load,
+      );
       await _startupStage('hive boxes', () async {
         await Future.wait(
           const [

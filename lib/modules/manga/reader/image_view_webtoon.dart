@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:watchtower/modules/manga/reader/tv/tv_ambient_background.dart';
 import 'package:watchtower/modules/manga/reader/widgets/double_page_view.dart';
 import 'package:watchtower/modules/manga/reader/image_view_vertical.dart';
 import 'package:watchtower/modules/manga/reader/u_chap_data_preload.dart';
@@ -36,6 +36,13 @@ class ImageViewWebtoon extends StatelessWidget {
   final bool showPageGaps;
   final bool reverse;
 
+  /// TV layout: no pinch-zoom wrapper, no forced viewport width (which would
+  /// upscale a 800 px strip to 1920 px and blur it), and optional ambient
+  /// sides.
+  final bool tvMode;
+  final bool ambient;
+  final int currentPageIndex;
+
   const ImageViewWebtoon({
     super.key,
     required this.pages,
@@ -61,10 +68,44 @@ class ImageViewWebtoon extends StatelessWidget {
     this.webtoonSidePadding = 0,
     this.showPageGaps = true,
     this.reverse = false,
+    this.tvMode = false,
+    this.ambient = false,
+    this.currentPageIndex = 0,
   });
 
   @override
   Widget build(BuildContext context) {
+    final list = ScrollablePositionedList.separated(
+      scrollDirection: scrollDirection,
+      reverse: reverse,
+      minCacheExtent: minCacheExtent,
+      initialScrollIndex: initialScrollIndex,
+      itemCount: pages.length,
+      physics: physics,
+      itemScrollController: itemScrollController,
+      scrollOffsetController: scrollOffsetController,
+      itemPositionsListener: itemPositionsListener,
+      itemBuilder: (context, index) => _buildItem(context, index),
+      separatorBuilder: _buildSeparator,
+    );
+
+    if (tvMode) {
+      if (!ambient) return list;
+      final index = pages.isEmpty
+          ? 0
+          : currentPageIndex.clamp(0, pages.length - 1).toInt();
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          TvAmbientBackground(
+            page: pages.isEmpty ? null : pages[index],
+            backgroundColor: backgroundColor,
+          ),
+          list,
+        ],
+      );
+    }
+
     return PhotoViewGallery.builder(
       itemCount: 1,
       builder: (_, _) => PhotoViewGalleryPageOptions.customChild(
@@ -72,19 +113,7 @@ class ImageViewWebtoon extends StatelessWidget {
         scaleStateController: photoViewScaleStateController,
         basePosition: scalePosition,
         onScaleEnd: (context, details, controllerValue) => onScaleEnd(details),
-        child: ScrollablePositionedList.separated(
-          scrollDirection: scrollDirection,
-          reverse: reverse,
-          minCacheExtent: minCacheExtent,
-          initialScrollIndex: initialScrollIndex,
-          itemCount: pages.length,
-          physics: physics,
-          itemScrollController: itemScrollController,
-          scrollOffsetController: scrollOffsetController,
-          itemPositionsListener: itemPositionsListener,
-          itemBuilder: (context, index) => _buildItem(context, index),
-          separatorBuilder: _buildSeparator,
-        ),
+        child: list,
       ),
     );
   }
@@ -103,7 +132,7 @@ class ImageViewWebtoon extends StatelessWidget {
 
   Widget _buildSinglePageItem(BuildContext context, int index) {
     final currentPage = pages[index];
-    final double sidePad = webtoonSidePadding > 0
+    final double sidePad = !tvMode && webtoonSidePadding > 0
         ? MediaQuery.of(context).size.width * webtoonSidePadding / 100
         : 0;
 
@@ -116,6 +145,30 @@ class ImageViewWebtoon extends StatelessWidget {
       );
     }
 
+    Widget image = ImageViewVertical(
+      data: currentPage,
+      failedToLoadImage: onFailedToLoadImage,
+      onLongPressData: onLongPressData,
+      isHorizontal: isHorizontalContinuous,
+      fitWidth: tvMode
+          ? false
+          : readerFitsViewportWidth(
+              readerMode: readerMode,
+              isHorizontalContinuous: isHorizontalContinuous,
+            ),
+    );
+
+    if (tvMode && !isHorizontalContinuous) {
+      image = Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width,
+          ),
+          child: image,
+        ),
+      );
+    }
+
     return Padding(
       padding: isHorizontalContinuous
           ? EdgeInsets.zero
@@ -124,16 +177,7 @@ class ImageViewWebtoon extends StatelessWidget {
         behavior: HitTestBehavior.translucent,
         onDoubleTapDown: (details) => onDoubleTapDown(details.globalPosition),
         onDoubleTap: onDoubleTap,
-        child: ImageViewVertical(
-          data: currentPage,
-          failedToLoadImage: onFailedToLoadImage,
-          onLongPressData: onLongPressData,
-          isHorizontal: isHorizontalContinuous,
-          fitWidth: readerFitsViewportWidth(
-            readerMode: readerMode,
-            isHorizontalContinuous: isHorizontalContinuous,
-          ),
-        ),
+        child: image,
       ),
     );
   }
