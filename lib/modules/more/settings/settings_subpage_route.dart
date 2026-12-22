@@ -41,6 +41,7 @@ const Set<String> bareSettingsRoutes = {
   'about',
   'remoteMode',
   'remoteSetup',
+  'remoteControls',
   'extension-cookies',
   'recommendations',
   'uiSettings',

@@ -89,6 +89,7 @@ import 'package:watchtower/modules/media/widgets/bulk_enqueue_controller.dart';
 import 'package:watchtower/services/update_notification_service.dart';
 import 'package:watchtower/services/device_capabilities.dart';
 import 'package:watchtower/ui/widgets/desktop_shortcuts.dart';
+import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/ui/widgets/friendly_error_view.dart';
 import 'cli/watchtower_cli.dart'
     if (dart.library.js_interop) 'cli/watchtower_cli_stub.dart';
@@ -547,6 +548,7 @@ void main(List<String> args) async {
             'live_tv_providers',
             'live_tv_epg',
             'live_tv_favorites',
+            'remote_controls',
           ].map(_openHiveBoxSafely),
         );
       }, timeout: const Duration(seconds: 10));
@@ -1412,6 +1414,11 @@ class _MyAppState extends ConsumerState<MyApp>
         if (DesktopShortcuts.isEnabled) {
           child = DesktopShortcuts(router: router, child: child!);
         }
+        // Every platform gets the remote layer: it only reacts to keys the
+        // focused widget ignored, and it makes the D-pad impossible to get
+        // stuck on (see TvFocusGuard). On Android TV this is the whole input
+        // story; on desktop it is free.
+        child = TvRemoteRouter(router: router, child: child!);
         // Ctrl/Cmd + wheel zooms the interface (live, no restart needed).
         child = DesktopZoom(child: child!);
         // Apply the UI scale from Advanced Settings / the zoom gesture. This is

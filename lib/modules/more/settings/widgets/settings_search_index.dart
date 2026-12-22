@@ -457,6 +457,24 @@ final List<SettingsSearchEntry> kSettingsSearchIndex = [
     route: '/remoteMode',
     keywords: ['distant', 'remote', 'wifi'],
   ),
+  // ── Télécommande et manettes ────────────────────────────────────────────
+  SettingsSearchEntry(
+    page: (l10n) => l10n.settings,
+    title: (l10n) => 'Télécommande et manettes',
+    route: '/remoteControls',
+    keywords: [
+      'télécommande',
+      'remote',
+      'manette',
+      'gamepad',
+      'dpad',
+      'touches',
+      'keys',
+      'ps3',
+      'ps4',
+      'ps5',
+    ],
+  ),
   // ── À propos ─────────────────────────────────────────────────────────
   SettingsSearchEntry(
     page: (l10n) => l10n.about,

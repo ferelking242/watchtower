@@ -40,6 +40,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   List<_SettingItem> _buildItems(BuildContext context) {
     final l10n = l10nLocalizations(context)!;
+    final french = Localizations.localeOf(context).languageCode == 'fr';
     return [
       _SettingItem(
         title: l10n.general,
@@ -196,6 +197,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           route: '/remoteMode',
           keywords: ['remote', 'distant', 'wifi', 'tethering'],
         ),
+      _SettingItem(
+        title: french ? 'Télécommande et manettes' : 'Remote and controllers',
+        subtitle: french
+            ? 'Assigner chaque touche de la télécommande, des manettes PS3/PS4/PS5'
+            : 'Bind every key of the remote and the PS3/PS4/PS5 gamepads',
+        icon: Broken.game,
+        route: '/remoteControls',
+        keywords: [
+          'télécommande',
+          'remote',
+          'manette',
+          'gamepad',
+          'dpad',
+          'touches',
+          'keys',
+          'ps4',
+          'ps5',
+        ],
+      ),
       _SettingItem(
         title: l10n.about,
         subtitle: l10n.settings_about_subtitle,

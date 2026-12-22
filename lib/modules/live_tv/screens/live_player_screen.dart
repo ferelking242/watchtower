@@ -9,6 +9,8 @@ import 'package:watchtower/modules/live_tv/epg/epg_models.dart';
 import 'package:watchtower/modules/live_tv/epg/epg_providers.dart';
 import 'package:watchtower/modules/live_tv/models/live_provider.dart';
 import 'package:watchtower/modules/live_tv/widgets/live_common.dart';
+import 'package:watchtower/tv/remote_action.dart';
+import 'package:watchtower/tv/tv_key_router.dart';
 
 /// Full-screen live player.
 ///
@@ -164,35 +166,87 @@ class _LivePlayerScreenState extends ConsumerState<LivePlayerScreen> {
       }
     }
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _toggleControls,
-                child: _error != null
-                    ? _buildError()
-                    : Video(controller: _controller, controls: NoVideoControls),
+    return TvActionRegion(
+      onAction: _onRemoteAction,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: _toggleControls,
+                  child: _error != null
+                      ? _buildError()
+                      : Video(controller: _controller, controls: NoVideoControls),
+                ),
               ),
-            ),
-            if (_isBuffering && _error == null)
-              const Center(
-                child: CircularProgressIndicator(color: Colors.white),
+              if (_isBuffering && _error == null)
+                const Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                ),
+              AnimatedOpacity(
+                opacity: _controlsVisible ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: IgnorePointer(
+                  ignoring: !_controlsVisible,
+                  child: _buildOverlay(context, current, next, now),
+                ),
               ),
-            AnimatedOpacity(
-              opacity: _controlsVisible ? 1 : 0,
-              duration: const Duration(milliseconds: 180),
-              child: IgnorePointer(
-                ignoring: !_controlsVisible,
-                child: _buildOverlay(context, current, next, now),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+  }
+
+  /// Remote and gamepad actions while watching a channel.
+  bool _onRemoteAction(RemoteAction action) {
+    final player = _player;
+    switch (action) {
+      case RemoteAction.playPause:
+        if (player.state.playing) {
+          player.pause();
+        } else {
+          player.play();
+        }
+        _scheduleHide();
+        return true;
+      case RemoteAction.pause:
+        player.pause();
+        _scheduleHide();
+        return true;
+      case RemoteAction.play:
+        player.play();
+        _scheduleHide();
+        return true;
+      case RemoteAction.mute:
+        player.setVolume(player.state.volume > 0 ? 0 : 100);
+        _scheduleHide();
+        return true;
+      case RemoteAction.volumeUp:
+        player.setVolume((player.state.volume + 5).clamp(0, 100));
+        _scheduleHide();
+        return true;
+      case RemoteAction.volumeDown:
+        player.setVolume((player.state.volume - 5).clamp(0, 100));
+        _scheduleHide();
+        return true;
+      case RemoteAction.nextItem:
+        _zap(1);
+        return true;
+      case RemoteAction.previousItem:
+        _zap(-1);
+        return true;
+      case RemoteAction.stats:
+        _toggleControls();
+        return true;
+      case RemoteAction.stop:
+        Navigator.of(context).maybePop();
+        return true;
+      default:
+        return false;
+    }
   }
 
   Widget _buildError() {

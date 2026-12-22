@@ -120,6 +120,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:watchtower/remote/remote_mode_screen.dart';
 import 'package:watchtower/remote/remote_setup_screen.dart';
+import 'package:watchtower/modules/more/settings/tv/remote_controls_screen.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
 import 'package:watchtower/services/session_restore.dart';
 part 'router.g.dart';
@@ -752,6 +753,10 @@ class RouterNotifier extends ChangeNotifier {
     ),
     _genericRoute(name: "remoteMode", child: const RemoteModeScreen()),
     _genericRoute(name: "remoteSetup", child: const RemoteSetupScreen()),
+    _genericRoute(
+      name: "remoteControls",
+      child: const RemoteControlsScreen(),
+    ),
   ];
 
   GoRoute _genericRoute<T>({
