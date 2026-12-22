@@ -35,6 +35,7 @@ class SourceListTile extends StatelessWidget {
 
     return Consumer(
       builder: (context, ref, child) => ListTile(
+        focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
         onTap: () {
           if (!isLocal) {
             // The Browse → Short surface is authoritative: a short source

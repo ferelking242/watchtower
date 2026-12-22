@@ -55,12 +55,29 @@ class TvFocusMover {
   }
 
   /// Focuses the first traversable node of the current scope.
+  ///
+  /// Passing a [FocusScopeNode] targets that scope itself; without this case
+  /// `nearestScope` would resolve to the parent scope and the first tab would
+  /// take the focus instead of the body below it.
   static bool focusFirst([FocusNode? from]) {
-    final scope =
-        from?.nearestScope ??
-        FocusManager.instance.primaryFocus?.nearestScope ??
-        FocusManager.instance.rootScope;
-    for (final candidate in scope.traversalDescendants) {
+    final FocusScopeNode scope;
+    if (from is FocusScopeNode) {
+      scope = from;
+    } else {
+      scope =
+          from?.nearestScope ??
+          FocusManager.instance.primaryFocus?.nearestScope ??
+          FocusManager.instance.rootScope;
+    }
+    return focusFirstWithin(scope);
+  }
+
+  /// Focuses the first actionable descendant of [root].
+  ///
+  /// Unlike [focusFirst] this does not treat [root] as a focus scope, so it can
+  /// target a subtree without trapping directional traversal inside it.
+  static bool focusFirstWithin(FocusNode root) {
+    for (final candidate in root.traversalDescendants) {
       if (candidate is FocusScopeNode) continue;
       if (!candidate.canRequestFocus) continue;
       final rect = _rectOf(candidate);
@@ -79,6 +96,15 @@ class TvFocusMover {
     if (context == null) return false;
     final scrollable = Scrollable.maybeOf(context);
     if (scrollable == null) return false;
+    final axis = scrollable.axisDirection;
+    final horizontalAxis =
+        axis == AxisDirection.left || axis == AxisDirection.right;
+    final horizontalIntent =
+        direction == TraversalDirection.left ||
+        direction == TraversalDirection.right;
+    // A left press at the edge of the tab strip used to scroll the vertical
+    // list underneath it; only page along the scrollable's own axis.
+    if (horizontalAxis != horizontalIntent) return false;
     final position = scrollable.position;
     if (!position.hasContentDimensions) return false;
     final delta = switch (direction) {

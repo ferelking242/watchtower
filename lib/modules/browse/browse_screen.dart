@@ -2,6 +2,7 @@ import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:isar_community/isar.dart';
@@ -22,6 +23,7 @@ import 'package:watchtower/utils/concurrency.dart';
 import 'package:watchtower/utils/display_fonts.dart';
 import 'package:watchtower/utils/item_type_icons.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/tv/tv_focus_guard.dart';
 
 class BrowseScreen extends ConsumerStatefulWidget {
   const BrowseScreen({super.key});
@@ -40,8 +42,13 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
     BrowseSourceFilters _sourceFilters = const BrowseSourceFilters();
 
     List<ItemType> _types = [];
+    final List<FocusNode> _typeBodyNodes = [];
 
   ItemType get _activeType => _types[_tabBarController.index];
+
+  bool get _isTv =>
+      MediaQuery.maybeOf(context)?.navigationMode ==
+      NavigationMode.directional;
 
     bool _diagnosing = false;
     bool _bulkWorking = false;
@@ -84,6 +91,7 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
       final newIndex = prevIndex.clamp(0, (newTypes.length - 1).clamp(0, 9999));
 
       _types = newTypes;
+      _syncTypeBodyNodes();
       // Create the new controller BEFORE disposing the old one so that the
       // current frame's TabBar/TabBarView never reads a disposed controller.
       final oldController = _tabBarController;
@@ -98,7 +106,44 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
       super.initState();
       _types = _computeTypes(ref.read(hideItemsStateProvider));
       _initTabController(_types);
+      _syncTypeBodyNodes();
     }
+
+  void _syncTypeBodyNodes() {
+    final removed = <FocusNode>[];
+    while (_typeBodyNodes.length > _types.length) {
+      removed.add(_typeBodyNodes.removeLast());
+    }
+    while (_typeBodyNodes.length < _types.length) {
+      _typeBodyNodes.add(
+        FocusNode(
+          debugLabel: 'BrowseType${_typeBodyNodes.length}',
+          canRequestFocus: false,
+          skipTraversal: true,
+        ),
+      );
+    }
+    if (removed.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final node in removed) {
+          node.dispose();
+        }
+      });
+    }
+  }
+
+  void _focusBodyFromTabs() {
+    if (_typeBodyNodes.isEmpty) return;
+    final index = _tabBarController.index.clamp(
+      0,
+      _typeBodyNodes.length - 1,
+    );
+    if (TvFocusMover.focusFirstWithin(_typeBodyNodes[index])) return;
+    final from = FocusManager.instance.primaryFocus;
+    if (from != null) {
+      TvFocusMover.move(from, TraversalDirection.down);
+    }
+  }
 
   Future<void> _checkPermission() async {
     await StorageProvider().requestPermission(requestIfNeeded: false);
@@ -108,6 +153,9 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
   void dispose() {
     _tabBarController.dispose();
     _searchController.dispose();
+    for (final node in _typeBodyNodes) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -441,6 +489,35 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
   }
 
   PreferredSizeWidget _buildTabBar(BuildContext context, ThemeData theme, AppLocalizations l10n) {
+    if (_isTv) {
+      return PreferredSize(
+        preferredSize: const Size.fromHeight(48),
+        child: _BrowseTvTabBar(
+          key: ValueKey(_types.map((type) => type.name).join('|')),
+          tabs: [
+            for (final type in _types)
+              _BrowseTvTab(
+                icon: _typeIcon(type),
+                label: _typeLabel(type, l10n),
+                badge: type.isExtensionUpdateRelevant
+                    ? SizedBox(
+                        width: 24,
+                        height: 18,
+                        child: _extensionUpdateBadge(ref, type),
+                      )
+                    : null,
+              ),
+          ],
+          selectedIndex: _tabBarController.index,
+          onSelected: (index) {
+            if (index != _tabBarController.index) {
+              _tabBarController.animateTo(index);
+            }
+          },
+          onDown: _focusBodyFromTabs,
+        ),
+      );
+    }
     final screenWidth = MediaQuery.of(context).size.width;
     final tabW = screenWidth / 3;
 
@@ -555,13 +632,17 @@ class _BrowseScreenState extends ConsumerState<BrowseScreen>
         controller: _tabBarController,
         physics: const ClampingScrollPhysics(),
         children: [
-          ..._types.map(
-            (t) => _BrowseTypeView(
-              itemType: t,
-              searchQuery: _searchController.text,
-              filters: _sourceFilters,
+          for (var i = 0; i < _types.length; i++)
+            Focus(
+              focusNode: _typeBodyNodes[i],
+              canRequestFocus: false,
+              skipTraversal: true,
+              child: _BrowseTypeView(
+                itemType: _types[i],
+                searchQuery: _searchController.text,
+                filters: _sourceFilters,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -740,4 +821,236 @@ Widget _extensionUpdateBadge(WidgetRef ref, ItemType itemType) {
       return const SizedBox.shrink();
     },
   );
+}
+
+// ─── TV tab strip ────────────────────────────────────────────────────────────
+//
+// The stock TabBar is a horizontally scrollable strip. On a D-pad the
+// scrollable eats the first left/right presses to scroll itself, so moving from
+// one content type to the previous one can take several presses. TV therefore
+// gets an explicit, focusable row: left/right move one tab, down enters the
+// active tab's body, and every tab shows a real focus outline.
+
+class _BrowseTvTab {
+  final IconData icon;
+  final String label;
+  final Widget? badge;
+
+  const _BrowseTvTab({
+    required this.icon,
+    required this.label,
+    this.badge,
+  });
+}
+
+class _BrowseTvTabBar extends StatefulWidget {
+  final List<_BrowseTvTab> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final VoidCallback onDown;
+
+  const _BrowseTvTabBar({
+    super.key,
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.onDown,
+  });
+
+  @override
+  State<_BrowseTvTabBar> createState() => _BrowseTvTabBarState();
+}
+
+class _BrowseTvTabBarState extends State<_BrowseTvTabBar> {
+  late List<FocusNode> _nodes;
+
+  @override
+  void initState() {
+    super.initState();
+    _nodes = _makeNodes(widget.tabs.length);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _nodes.isEmpty) return;
+      _nodes[widget.selectedIndex.clamp(0, _nodes.length - 1)]
+          .requestFocus();
+    });
+  }
+
+  List<FocusNode> _makeNodes(int count) => [
+    for (var i = 0; i < count; i++)
+      FocusNode(debugLabel: 'BrowseTvTab$i'),
+  ];
+
+  @override
+  void didUpdateWidget(covariant _BrowseTvTabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tabs.length == oldWidget.tabs.length) return;
+    final oldNodes = _nodes;
+    _nodes = _makeNodes(widget.tabs.length);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final node in oldNodes) {
+        node.dispose();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    for (final node in _nodes) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  void _move(int delta) {
+    if (_nodes.isEmpty) return;
+    final target = (widget.selectedIndex + delta).clamp(
+      0,
+      _nodes.length - 1,
+    );
+    if (target == widget.selectedIndex) return;
+    _nodes[target].requestFocus();
+    widget.onSelected(target);
+  }
+
+  void _select(int index) {
+    if (index == widget.selectedIndex) return;
+    widget.onSelected(index);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < widget.tabs.length; i++)
+          Expanded(
+            child: _BrowseTvTabButton(
+              tab: widget.tabs[i],
+              focusNode: _nodes[i],
+              selected: i == widget.selectedIndex,
+              onTap: () => _select(i),
+              onFocused: () => _select(i),
+              onMove: _move,
+              onDown: widget.onDown,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _BrowseTvTabButton extends StatelessWidget {
+  final _BrowseTvTab tab;
+  final FocusNode focusNode;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onFocused;
+  final ValueChanged<int> onMove;
+  final VoidCallback onDown;
+
+  const _BrowseTvTabButton({
+    required this.tab,
+    required this.focusNode,
+    required this.selected,
+    required this.onTap,
+    required this.onFocused,
+    required this.onMove,
+    required this.onDown,
+  });
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowLeft:
+        onMove(-1);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowRight:
+        onMove(1);
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowDown:
+        onDown();
+        return KeyEventResult.handled;
+      default:
+        return KeyEventResult.ignored;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          focusNode: focusNode,
+          onTap: onTap,
+          onFocusChange: (focused) {
+            if (focused) onFocused();
+          },
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedBuilder(
+            animation: focusNode,
+            builder: (context, child) {
+              final focused = focusNode.hasFocus;
+              return AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                height: 48,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  color: focused
+                      ? colors.primary.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  border: focused
+                      ? Border.all(color: colors.primary, width: 1.6)
+                      : Border(
+                          bottom: BorderSide(
+                            color: selected
+                                ? colors.primary
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      tab.icon,
+                      size: 16,
+                      color: selected ? colors.primary : colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        tab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color:
+                              selected ? colors.primary : colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    if (tab.badge != null) ...[
+                      const SizedBox(width: 4),
+                      tab.badge!,
+                    ],
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
 }

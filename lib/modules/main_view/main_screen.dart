@@ -1759,6 +1759,7 @@ class _SidebarItemState extends State<_SidebarItem> {
           color: Colors.transparent,
           child: InkWell(
             onTap: widget.onTap,
+            focusColor: cs.primary.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(12),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -3308,17 +3309,20 @@ class _DockItemWidget extends StatelessWidget {
       '_watchtower_menu': l10n.nav_desc_menu,
     };
 
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: editMode
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        focusColor: accent.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(14),
+        onLongPress: editMode
           ? null
           : () {
               if (haptic) HapticFeedback.mediumImpact();
               final desc = _descriptions[item.route] ?? item.label;
               botToast(desc);
             },
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
+        child: AnimatedContainer(
         duration: Duration(milliseconds: itemAnimMs),
         curve: Curves.easeOutCubic,
         margin: EdgeInsets.symmetric(horizontal: spacing / 2),
@@ -3373,6 +3377,7 @@ class _DockItemWidget extends StatelessWidget {
               ),
           ],
         ),
+      ),
       ),
     );
   }
