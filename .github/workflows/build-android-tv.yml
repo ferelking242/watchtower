@@ -107,6 +107,7 @@ jobs:
             --release \
             --target-platform android-arm \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
+            --dart-define=TV_BUILD_SHA=${{ github.sha }} \
             --tree-shake-icons
           test -f build/app/outputs/flutter-apk/app-release.apk \
             || { echo 'armeabi-v7a APK was not produced'; exit 1; }
@@ -157,6 +158,10 @@ jobs:
           printf 'Cet APK est 32-bit (armeabi-v7a) uniquement, pour les smart TV et box qui répondent "incompatible avec cet appareil" aux APK arm64.\n\n' >> "$NOTES"
           printf 'Taille : %s octets\nSHA-256 : %s\n' \
             "$(stat -c %s "$APK")" "$(cut -d" " -f1 "$APK.sha256")" >> "$NOTES"
+          # The in-app TV updater compares this commit with the one embedded in
+          # the APK; it is what makes "Vérifier les mises à jour" report a
+          # newer rolling build without inventing a version number.
+          printf 'SHA: %s\n' "$GITHUB_SHA" >> "$NOTES"
           gh release create android-tv-latest \
             "$APK" "$APK.sha256" \
             --title "Watchtower Android TV (latest, armv7)" \

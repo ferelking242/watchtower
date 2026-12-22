@@ -5,7 +5,11 @@ import 'dart:io';
 import 'package:app_updater/app_updater.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/core/config/app_config.dart';
+import 'package:watchtower/services/device_capabilities.dart';
 import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/app_updater/update_models.dart';
 import 'package:watchtower/services/silent_installer_service.dart';
@@ -124,6 +128,441 @@ class WatchtowerUpdateInstaller implements UpdateInstaller {
   }
 }
 
+
+/// Update flow for the rolling Android TV release.
+///
+/// The generic sources deliberately ignore `tv` builds, and the rolling tag
+/// carries no semantic version. This service reads the `android-tv-latest`
+/// release directly, compares the commit embedded in the APK with the one in
+/// the release notes, and downloads the armv7 APK to the update folder.
+class _TvUpdateService {
+  static const String _owner = 'ferelking242';
+  static const String _repo = 'watchtower';
+  static const String _tag = 'android-tv-latest';
+  static const String _assetName = 'watchtower-tv-armv7a.apk';
+  static const String _downloadedShaKey = 'tv_update_downloaded_sha';
+  static const String _installedShaKey = 'tv_update_installed_sha';
+
+  final StreamController<UpdateInfoView> _events =
+      StreamController<UpdateInfoView>.broadcast();
+  UpdateInfoView _state = const UpdateInfoView(
+    currentVersion: '',
+    phase: 'idle',
+  );
+  _TvRelease? _release;
+  PreparedUpdate? _prepared;
+  http.Client? _client;
+  bool _downloading = false;
+  bool _paused = false;
+  bool _cancelled = false;
+
+  Stream<UpdateInfoView> get updates => _events.stream;
+  UpdateInfoView get current => _state;
+
+  Future<UpdateInfoView> checkNow() async {
+    _emit(_with(phase: 'checking'));
+    var currentVersion = '';
+    try {
+      currentVersion = (await PackageInfo.fromPlatform()).version;
+    } catch (_) {}
+    try {
+      final response = await http
+          .get(
+            Uri.parse(
+              'https://api.github.com/repos/$_owner/$_repo/releases/tags/$_tag',
+            ),
+            headers: _headers(),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) {
+        throw StateError('GitHub a répondu ${response.statusCode}');
+      }
+      final release = jsonDecode(response.body) as Map<String, dynamic>;
+      final assets = ((release['assets'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((asset) => asset.cast<String, dynamic>())
+          .toList(growable: false);
+      Map<String, dynamic>? asset;
+      for (final candidate in assets) {
+        if (candidate['name'] == _assetName) {
+          asset = candidate;
+          break;
+        }
+      }
+      if (asset == null) {
+        for (final candidate in assets) {
+          final name = (candidate['name'] ?? '').toString().toLowerCase();
+          if (name.endsWith('.apk') && name.contains('tv')) {
+            asset = candidate;
+            break;
+          }
+        }
+      }
+      final url = asset?['browser_download_url']?.toString();
+      if (url == null || url.isEmpty) {
+        throw StateError('APK TV absent de la release');
+      }
+      final body = release['body']?.toString() ?? '';
+      final sha = _shaFrom(body);
+      final publishedAt = DateTime.tryParse(
+        release['published_at']?.toString() ?? '',
+      );
+      final size = (asset?['size'] as num?)?.toInt();
+      final version = sha == null
+          ? (release['name']?.toString() ?? 'Android TV')
+          : '${currentVersion.isEmpty ? 'TV' : currentVersion}+'
+                '${sha.substring(0, sha.length < 7 ? sha.length : 7)}';
+      _release = _TvRelease(
+        version: version,
+        sha: sha,
+        url: url,
+        sizeBytes: size,
+        publishedAt: publishedAt,
+        notes: body,
+        pageUrl: release['html_url']?.toString(),
+      );
+      final available = await _isNewer(sha);
+      final file = await _targetFile();
+      final part = _partFile(file);
+      final downloadedSha = await _preference(_downloadedShaKey);
+      final hasPart = await part.exists();
+      final hasComplete =
+          await file.exists() &&
+          !hasPart &&
+          downloadedSha != null &&
+          sha != null &&
+          _sameSha(downloadedSha, sha);
+      if (hasComplete) {
+        _prepared = PreparedUpdate(
+          file: file,
+          version: version,
+          releaseNotes: body,
+        );
+        return _emit(
+          _with(
+            phase: 'readyToInstall',
+            updateAvailable: true,
+            filePath: file.path,
+            sizeBytes: size,
+            latestVersion: version,
+            releaseNotes: body,
+            publishedAt: publishedAt,
+            releaseUrl: _release!.pageUrl,
+            currentVersion: currentVersion,
+            progress: 1,
+          ),
+        );
+      }
+      if (await file.exists() && !hasPart) await file.delete();
+      final partialBytes = hasPart ? await part.length() : 0;
+      return _emit(
+        _with(
+          phase: available ? 'available' : 'upToDate',
+          updateAvailable: available,
+          partialBytes: partialBytes,
+          sizeBytes: size,
+          latestVersion: available ? version : currentVersion,
+          releaseNotes: body,
+          publishedAt: publishedAt,
+          releaseUrl: _release!.pageUrl,
+          currentVersion: currentVersion,
+        ),
+      );
+    } catch (error) {
+      return _emit(
+        _with(
+          phase: 'failed',
+          error: error,
+          currentVersion: currentVersion,
+        ),
+      );
+    }
+  }
+
+  Future<UpdateInfoView> downloadNow() async {
+    if (_downloading) return _state;
+    if (_release == null) {
+      await checkNow();
+      if (_release == null) return _state;
+    }
+    final release = _release!;
+    final file = await _targetFile();
+    final part = _partFile(file);
+    var existing = await part.exists() ? await part.length() : 0;
+    _downloading = true;
+    _paused = false;
+    _cancelled = false;
+    final client = http.Client();
+    _client = client;
+    IOSink? sink;
+    try {
+      final request = http.Request('GET', Uri.parse(release.url));
+      if (existing > 0) request.headers['Range'] = 'bytes=$existing-';
+      final response = await client.send(request);
+      if (response.statusCode != 200 && response.statusCode != 206) {
+        throw StateError('Téléchargement HTTP ${response.statusCode}');
+      }
+      final append = response.statusCode == 206 && existing > 0;
+      if (!append) {
+        existing = 0;
+        if (await part.exists()) await part.delete();
+      }
+      final total = (response.contentLength ?? 0) + existing;
+      sink = part.openWrite(mode: append ? FileMode.append : FileMode.write);
+      var received = existing;
+      var lastPercent = -1;
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        final percent = total > 0 ? (received * 100 ~/ total) : 0;
+        if (percent != lastPercent) {
+          lastPercent = percent;
+          _emit(
+            _with(
+              phase: 'downloading',
+              progress: total > 0 ? received / total : null,
+              partialBytes: received,
+              updateAvailable: true,
+            ),
+          );
+        }
+      }
+      await sink.close();
+      sink = null;
+      if (await file.exists()) await file.delete();
+      await part.rename(file.path);
+      _prepared = PreparedUpdate(
+        file: file,
+        version: release.version,
+        releaseNotes: release.notes,
+      );
+      if (release.sha != null) {
+        try {
+          await (await SharedPreferences.getInstance()).setString(
+            _downloadedShaKey,
+            release.sha!,
+          );
+        } catch (_) {}
+      }
+      return _emit(
+        _with(
+          phase: 'readyToInstall',
+          updateAvailable: true,
+          progress: 1,
+          filePath: file.path,
+        ),
+      );
+    } catch (error) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      final onDisk = await part.exists() ? await part.length() : 0;
+      if (_cancelled) {
+        if (await part.exists()) await part.delete();
+        return _emit(_with(phase: 'idle', updateAvailable: true));
+      }
+      if (_paused) {
+        return _emit(
+          _with(
+            phase: 'paused',
+            updateAvailable: true,
+            partialBytes: onDisk,
+          ),
+        );
+      }
+      return _emit(
+        _with(
+          phase: 'failed',
+          updateAvailable: true,
+          partialBytes: onDisk,
+          error: error,
+        ),
+      );
+    } finally {
+      _downloading = false;
+      _client = null;
+      client.close();
+    }
+  }
+
+  void pauseDownload() {
+    if (!_downloading) return;
+    _paused = true;
+    _client?.close();
+  }
+
+  Future<UpdateInfoView> resumeDownload() => downloadNow();
+
+  void cancelDownload() {
+    if (!_downloading) return;
+    _cancelled = true;
+    _client?.close();
+  }
+
+  Future<bool> installNow() async {
+    var prepared = _prepared;
+    if (prepared == null) {
+      final file = await _targetFile();
+      if (!await file.exists()) return false;
+      prepared = PreparedUpdate(
+        file: file,
+        version: _release?.version ?? '',
+        releaseNotes: _release?.notes,
+      );
+      _prepared = prepared;
+    }
+    final sha = _release?.sha;
+    if (sha != null) {
+      try {
+        await (await SharedPreferences.getInstance()).setString(
+          _installedShaKey,
+          sha,
+        );
+      } catch (_) {}
+    }
+    _emit(
+      _with(
+        phase: 'installing',
+        updateAvailable: true,
+        filePath: prepared.file.path,
+      ),
+    );
+    final started = await WatchtowerUpdateInstaller().install(prepared);
+    _emit(
+      _with(
+        phase: started ? 'installed' : 'readyToInstall',
+        updateAvailable: true,
+        filePath: prepared.file.path,
+      ),
+    );
+    return started;
+  }
+
+  Future<PreparedUpdate?> pendingUpdate() async {
+    if (_prepared != null) return _prepared;
+    final file = await _targetFile();
+    if (!await file.exists()) return null;
+    _prepared = PreparedUpdate(
+      file: file,
+      version: _release?.version ?? '',
+      releaseNotes: _release?.notes,
+    );
+    return _prepared;
+  }
+
+  void clearPending() => _prepared = null;
+
+  Future<void> dispose() async {
+    _client?.close();
+    await _events.close();
+  }
+
+  Future<bool> _isNewer(String? sha) async {
+    if (sha == null) return true;
+    const buildSha = String.fromEnvironment('TV_BUILD_SHA');
+    if (buildSha.isNotEmpty) return !_sameSha(buildSha, sha);
+    final installed = await _preference(_installedShaKey);
+    if (installed != null) return !_sameSha(installed, sha);
+    final downloaded = await _preference(_downloadedShaKey);
+    if (downloaded != null) return !_sameSha(downloaded, sha);
+    return true;
+  }
+
+  Future<String?> _preference(String key) async {
+    try {
+      return (await SharedPreferences.getInstance()).getString(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<File> _targetFile() async {
+    final dir = await StorageProvider().updateDirectory();
+    return File(p.join(dir.path, _assetName));
+  }
+
+  File _partFile(File file) => File('${file.path}.part');
+
+  Map<String, String> _headers() => <String, String>{
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'Watchtower-TV',
+    if (AppConfig.githubToken.isNotEmpty)
+      'Authorization': 'Bearer ${AppConfig.githubToken}',
+  };
+
+  static String? _shaFrom(String body) {
+    final match = RegExp(
+      r'^\s*SHA\s*:\s*([0-9a-f]{7,40})\s*$',
+      caseSensitive: false,
+      multiLine: true,
+    ).firstMatch(body);
+    return match?.group(1)?.toLowerCase();
+  }
+
+  static bool _sameSha(String a, String b) {
+    final x = a.toLowerCase();
+    final y = b.toLowerCase();
+    final length = x.length < y.length ? x.length : y.length;
+    return length >= 7 && x.substring(0, 7) == y.substring(0, 7);
+  }
+
+  UpdateInfoView _with({
+    String? phase,
+    bool? updateAvailable,
+    double? progress,
+    int partialBytes = 0,
+    int? sizeBytes,
+    String? latestVersion,
+    String? releaseNotes,
+    DateTime? publishedAt,
+    String? releaseUrl,
+    String? currentVersion,
+    String? filePath,
+    Object? error,
+  }) {
+    return UpdateInfoView(
+      currentVersion: currentVersion ?? _state.currentVersion,
+      latestVersion: latestVersion ?? _state.latestVersion,
+      releaseNotes: releaseNotes ?? _state.releaseNotes,
+      sizeBytes: sizeBytes ?? _state.sizeBytes,
+      publishedAt: publishedAt ?? _state.publishedAt,
+      releaseUrl: releaseUrl ?? _state.releaseUrl,
+      updateAvailable: updateAvailable ?? _state.updateAvailable,
+      phase: phase ?? _state.phase,
+      progress: progress,
+      partialBytes: partialBytes,
+      error: error,
+      filePath: filePath,
+    );
+  }
+
+  UpdateInfoView _emit(UpdateInfoView state) {
+    _state = state;
+    if (!_events.isClosed) _events.add(state);
+    return state;
+  }
+}
+
+class _TvRelease {
+  const _TvRelease({
+    required this.version,
+    required this.sha,
+    required this.url,
+    required this.sizeBytes,
+    required this.publishedAt,
+    required this.notes,
+    required this.pageUrl,
+  });
+
+  final String version;
+  final String? sha;
+  final String url;
+  final int? sizeBytes;
+  final DateTime? publishedAt;
+  final String? notes;
+  final String? pageUrl;
+}
+
 /// Watchtower's entry point to `app_updater`.
 ///
 /// Sources, in order: the app_updater CI feed (when the build embeds
@@ -144,9 +583,19 @@ class AppUpdateService {
   );
 
   AppUpdateController? _controller;
+  _TvUpdateService? _tvInstance;
   bool _launchChecked = false;
 
   AppUpdateController get controller => _controller ??= _buildController();
+
+  _TvUpdateService get _tv => _tvInstance ??= _TvUpdateService();
+
+  /// The rolling TV APK has its own feed: the generic sources reject `tv`
+  /// assets and would otherwise offer the arm64 phone build.
+  bool get _isTv =>
+      Platform.isAndroid &&
+      (DeviceCapabilities.isTelevision ||
+          const String.fromEnvironment('TV_BUILD_SHA').isNotEmpty);
 
   String? get _token =>
       AppConfig.githubToken.isEmpty ? null : AppConfig.githubToken;
@@ -217,6 +666,19 @@ class AppUpdateService {
     if (_launchChecked) return;
     _launchChecked = true;
     try {
+      if (_isTv) {
+        if (!await controller.isAutoUpdateEnabled()) return;
+        final info = await _tv.checkNow();
+        if (info.updateAvailable && info.phase == 'available') {
+          await WatchtowerNotificationService.instance.showAppUpdateAvailable(
+            version: info.latestVersion ?? 'Android TV',
+            sizeBytes: info.sizeBytes,
+            releaseUrl: info.releaseUrl,
+            resumeFromBytes: info.partialBytes,
+          );
+        }
+        return;
+      }
       await controller.checkOnLaunch();
       // The switch survives restarts, the timer does not: resume the periodic
       // check so the user keeps being told about new builds.
@@ -235,11 +697,13 @@ class AppUpdateService {
   String? get lastPhaseName => _controller?.state.phase.name;
 
   /// Every state change, mapped to the plain model used by the UI.
-  Stream<UpdateInfoView> get updates => controller.states.map(_viewOf);
+  Stream<UpdateInfoView> get updates =>
+      _isTv ? _tv.updates : controller.states.map(_viewOf);
 
   /// Latest known state, without running a check. Used when the update screen
   /// is opened from a notification while a download is already running.
-  UpdateInfoView get current => _viewOf(controller.state);
+  UpdateInfoView get current =>
+      _isTv ? _tv.current : _viewOf(controller.state);
 
   UpdateInfoView _viewOf(UpdateState state) {
     final info = state.info;
@@ -262,6 +726,7 @@ class AppUpdateService {
 
   /// Checks immediately, bypassing the switch and the interval.
   Future<UpdateInfoView> checkNow() async {
+    if (_isTv) return _tv.checkNow();
     final state = await controller.check(manual: true, force: true);
     return _viewOf(state);
   }
@@ -270,33 +735,54 @@ class AppUpdateService {
   /// [updates]. Resumes from the bytes already received when the previous run
   /// was paused or interrupted.
   Future<UpdateInfoView> downloadNow() async {
+    if (_isTv) return _tv.downloadNow();
     final state = await controller.download();
     return _viewOf(state);
   }
 
   /// Stops the transfer at the next chunk; the file stays resumable.
-  void pauseDownload() => controller.pauseDownload();
+  void pauseDownload() {
+    if (_isTv) {
+      _tv.pauseDownload();
+      return;
+    }
+    controller.pauseDownload();
+  }
 
   /// Continues from the byte where [pauseDownload] stopped.
   Future<UpdateInfoView> resumeDownload() async {
+    if (_isTv) return _tv.resumeDownload();
     final state = await controller.resumeDownload();
     return _viewOf(state);
   }
 
   /// Aborts the transfer and deletes the partial file.
-  void cancelDownload() => controller.cancelDownload();
+  void cancelDownload() {
+    if (_isTv) {
+      _tv.cancelDownload();
+      return;
+    }
+    controller.cancelDownload();
+  }
 
   /// Installs the downloaded build (silent when the platform allows it).
   ///
   /// Falls back to the file saved by the previous download, so it also works
   /// from a notification after the app was restarted.
-  Future<bool> installNow() => controller.install();
+  Future<bool> installNow() => _isTv ? _tv.installNow() : controller.install();
 
   /// APK downloaded and waiting to be installed, if any.
-  Future<PreparedUpdate?> pendingUpdate() => controller.pendingUpdate();
+  Future<PreparedUpdate?> pendingUpdate() =>
+      _isTv ? _tv.pendingUpdate() : controller.pendingUpdate();
 
   /// Forgets the downloaded build; the file stays in the update folder.
-  Future<void> clearPending() => controller.clearPrepared();
+  Future<void> clearPending() async {
+    if (_isTv) {
+      _tv.clearPending();
+      return;
+    }
+    await controller.clearPrepared();
+  }
 
   /// Checks and announces the build; nothing is downloaded until the user
   /// accepts it. Kept for callers that only want the notification.
@@ -368,5 +854,7 @@ class AppUpdateService {
   Future<void> dispose() async {
     await _controller?.dispose();
     _controller = null;
+    await _tvInstance?.dispose();
+    _tvInstance = null;
   }
 }
