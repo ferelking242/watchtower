@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/modules/manga/reader/providers/color_filter_provider.dart';
 import 'package:watchtower/modules/manga/reader/widgets/color_filter_widget.dart';
@@ -12,6 +13,7 @@ import 'package:watchtower/modules/more/settings/reader/providers/reader_state_p
 import 'package:watchtower/modules/more/settings/reader/reader_screen.dart';
 import 'package:watchtower/modules/widgets/custom_draggable_tabbar.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/utils/tv.dart';
 
 String _navLayoutName(int index, BuildContext context) {
   final l10n = l10nLocalizations(context)!;
@@ -64,35 +66,51 @@ class ReaderSettingsModal {
 
     final l10n = l10nLocalizations(context)!;
 
-    await customDraggableTabBar(
-      tabs: [
-        Tab(text: l10n.reading_mode),
-        Tab(text: l10n.general),
-        Tab(text: l10n.custom_filter),
-      ],
-      children: [
-        // Reading Mode Tab
-        _ReadingModeTab(
-          currentReaderModeProvider: currentReaderModeProvider,
-          autoScrollPage: autoScrollPage,
-          pageOffset: pageOffset,
-          onReaderModeChanged: onReaderModeChanged,
-          onAutoScrollSave: onAutoScrollSave,
-          onAutoScroll: (val) {
-            autoScroll.value = val;
-          },
-        ),
+    if (isTvUi(context)) {
+      await _showTvPanel(
+        context: context,
+        l10n: l10n,
+        currentReaderModeProvider: currentReaderModeProvider,
+        autoScrollPage: autoScrollPage,
+        pageOffset: pageOffset,
+        onReaderModeChanged: onReaderModeChanged,
+        onAutoScrollSave: onAutoScrollSave,
+        onAutoScroll: (val) {
+          autoScroll.value = val;
+        },
+        onFullScreenToggle: onFullScreenToggle,
+      );
+    } else {
+      await customDraggableTabBar(
+        tabs: [
+          Tab(text: l10n.reading_mode),
+          Tab(text: l10n.general),
+          Tab(text: l10n.custom_filter),
+        ],
+        children: [
+          // Reading Mode Tab
+          _ReadingModeTab(
+            currentReaderModeProvider: currentReaderModeProvider,
+            autoScrollPage: autoScrollPage,
+            pageOffset: pageOffset,
+            onReaderModeChanged: onReaderModeChanged,
+            onAutoScrollSave: onAutoScrollSave,
+            onAutoScroll: (val) {
+              autoScroll.value = val;
+            },
+          ),
 
-        // General Tab
-        _GeneralTab(onFullScreenToggle: onFullScreenToggle),
+          // General Tab
+          _GeneralTab(onFullScreenToggle: onFullScreenToggle),
 
-        // Custom Filter Tab
-        const _CustomFilterTab(),
-      ],
-      context: context,
-      vsync: vsync,
-      fullWidth: true,
-    );
+          // Custom Filter Tab
+          const _CustomFilterTab(),
+        ],
+        context: context,
+        vsync: vsync,
+        fullWidth: true,
+      );
+    }
 
     // Resume auto-scroll if it was running
     if (autoScrollWasRunning || autoScroll.value) {
@@ -101,6 +119,154 @@ class ReaderSettingsModal {
         autoScroll.value = true;
       }
     }
+  }
+
+  /// Wide dialog used on Android TV.
+  ///
+  /// The phone modal is a bottom sheet whose tabs sit at the top; with a
+  /// D-pad the first control must be reachable without a touch screen. This
+  /// panel keeps the same tab widgets, but puts the tab list on the left and
+  /// gives it the initial focus.
+  static Future<void> _showTvPanel({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required ProviderListenable<ReaderMode?> currentReaderModeProvider,
+    required ValueNotifier<bool> autoScrollPage,
+    required ValueNotifier<double> pageOffset,
+    required void Function(ReaderMode mode, WidgetRef ref) onReaderModeChanged,
+    required void Function(bool enabled, double offset) onAutoScrollSave,
+    required void Function(bool val) onAutoScroll,
+    required VoidCallback onFullScreenToggle,
+  }) {
+    return showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      builder: (_) => _TvSettingsPanel(
+        currentReaderModeProvider: currentReaderModeProvider,
+        autoScrollPage: autoScrollPage,
+        pageOffset: pageOffset,
+        onReaderModeChanged: onReaderModeChanged,
+        onAutoScrollSave: onAutoScrollSave,
+        onAutoScroll: onAutoScroll,
+        onFullScreenToggle: onFullScreenToggle,
+      ),
+    );
+  }
+}
+
+class _TvSettingsPanel extends ConsumerStatefulWidget {
+  final ProviderListenable<ReaderMode?> currentReaderModeProvider;
+  final ValueNotifier<bool> autoScrollPage;
+  final ValueNotifier<double> pageOffset;
+  final void Function(ReaderMode mode, WidgetRef ref) onReaderModeChanged;
+  final void Function(bool enabled, double offset) onAutoScrollSave;
+  final void Function(bool val) onAutoScroll;
+  final VoidCallback onFullScreenToggle;
+
+  const _TvSettingsPanel({
+    required this.currentReaderModeProvider,
+    required this.autoScrollPage,
+    required this.pageOffset,
+    required this.onReaderModeChanged,
+    required this.onAutoScrollSave,
+    required this.onAutoScroll,
+    required this.onFullScreenToggle,
+  });
+
+  @override
+  ConsumerState<_TvSettingsPanel> createState() => _TvSettingsPanelState();
+}
+
+class _TvSettingsPanelState extends ConsumerState<_TvSettingsPanel> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = l10nLocalizations(context)!;
+    final media = MediaQuery.of(context);
+    final tabs = <String>[
+      l10n.reading_mode,
+      l10n.general,
+      l10n.custom_filter,
+    ];
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(24),
+      child: SizedBox(
+          width: min(media.size.width * 0.82, 980),
+          height: min(media.size.height * 0.82, 720),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 250,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l10n.settings,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Broken.close_circle),
+                            tooltip:
+                                MaterialLocalizations.of(
+                                  context,
+                                ).closeButtonTooltip,
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (var i = 0; i < tabs.length; i++)
+                      ListTile(
+                        autofocus: i == 0,
+                        selected: _index == i,
+                        leading: Icon(
+                          switch (i) {
+                            0 => Broken.book,
+                            1 => Broken.setting_4,
+                            _ => Broken.filter,
+                          },
+                        ),
+                        title: Text(tabs[i]),
+                        onTap: () => setState(() => _index = i),
+                      ),
+                  ],
+                ),
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(
+                child: FocusTraversalGroup(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: switch (_index) {
+                      0 => _ReadingModeTab(
+                        currentReaderModeProvider:
+                            widget.currentReaderModeProvider,
+                        autoScrollPage: widget.autoScrollPage,
+                        pageOffset: widget.pageOffset,
+                        onReaderModeChanged: widget.onReaderModeChanged,
+                        onAutoScrollSave: widget.onAutoScrollSave,
+                        onAutoScroll: widget.onAutoScroll,
+                      ),
+                      1 => _GeneralTab(
+                        onFullScreenToggle: widget.onFullScreenToggle,
+                      ),
+                      _ => const _CustomFilterTab(),
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+    );
   }
 }
 

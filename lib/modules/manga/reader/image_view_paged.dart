@@ -15,6 +15,11 @@ class ImageViewPaged extends ConsumerWidget {
   final Function(ExtendedImageGestureState state)? onDoubleTap;
   final GestureConfig Function(ExtendedImageState state)?
   initGestureConfigHandler;
+
+  /// Static zoom used by the TV remote zoom buttons. Pinch/double-tap zoom
+  /// still works on top of it; this only makes the page bigger by default.
+  final double zoom;
+
   const ImageViewPaged({
     super.key,
     required this.data,
@@ -22,6 +27,7 @@ class ImageViewPaged extends ConsumerWidget {
     required this.loadStateChanged,
     this.onDoubleTap,
     this.initGestureConfigHandler,
+    this.zoom = 1.0,
   });
 
   @override
@@ -73,7 +79,7 @@ class ImageViewPaged extends ConsumerWidget {
       effectiveGestureHandler = initGestureConfigHandler;
     }
 
-    return applyReaderColorFilter(
+    final content = applyReaderColorFilter(
       GestureDetector(
         onLongPress: () => onLongPressData.call(data),
         child: ExtendedImage(
@@ -90,6 +96,14 @@ class ImageViewPaged extends ConsumerWidget {
         ),
       ),
       ref,
+    );
+    if (zoom <= 1.0) return content;
+    return ClipRect(
+      child: Transform.scale(
+        scale: zoom,
+        alignment: Alignment.center,
+        child: content,
+      ),
     );
   }
 }

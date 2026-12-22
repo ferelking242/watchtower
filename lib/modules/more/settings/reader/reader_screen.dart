@@ -72,6 +72,8 @@ class ReaderScreen extends ConsumerWidget {
     final verticalNavigator = ref.watch(verticalChapterNavigatorProvider);
     final longPressActions = ref.watch(longPressActionsProvider);
     final savePagesSeparately = ref.watch(savePagesInSeparateFoldersProvider);
+    final tvSideRail = ref.watch(tvSideRailProvider);
+    final tvTextScale = ref.watch(tvTextScaleProvider);
 
     final isMobile = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
@@ -473,6 +475,43 @@ class ReaderScreen extends ConsumerWidget {
                     ref.read(savePagesInSeparateFoldersProvider.notifier).set(v),
               ),
 
+              const Divider(height: 8, indent: 16, endIndent: 16),
+
+              // ── Android TV ─────────────────────────────────────────────
+              _Section(icon: Broken.monitor, label: l10n.tv_section),
+              _Tile(
+                icon: Broken.monitor,
+                title: l10n.tv_side_rail,
+                value: _tvSideRailName(context, tvSideRail),
+                subtitle: l10n.tv_side_rail_desc,
+                onTap: () => _pickString(
+                  context,
+                  ref,
+                  title: l10n.tv_side_rail,
+                  options: kTvSideRailOptions,
+                  labelOf: _tvSideRailName,
+                  current: tvSideRail,
+                  setter: (v) => ref.read(tvSideRailProvider.notifier).set(v),
+                ),
+              ),
+              _Tile(
+                icon: Broken.text,
+                title: l10n.tv_text_scale,
+                value: '${(tvTextScale * 100).round()}%',
+                subtitle: l10n.tv_text_scale_desc,
+                onTap: () {},
+                slider: Slider(
+                  value: tvTextScale,
+                  min: kTvTextScaleMin,
+                  max: kTvTextScaleMax,
+                  divisions:
+                      ((kTvTextScaleMax - kTvTextScaleMin) / kTvTextScaleStep)
+                          .round(),
+                  label: '${(tvTextScale * 100).round()}%',
+                  onChanged: (v) =>
+                      ref.read(tvTextScaleProvider.notifier).set(v),
+                ),
+              ),
               const SizedBox(height: 24),
             ],
           ),
@@ -643,6 +682,9 @@ class _Tile extends StatelessWidget {
           ListTile(
             leading: Icon(icon),
             title: Text(title),
+            subtitle: subtitle == null
+                ? null
+                : Text(subtitle!, style: const TextStyle(fontSize: 11)),
             trailing: Text(
               value,
               style: TextStyle(
@@ -689,6 +731,14 @@ class _Tile extends StatelessWidget {
 //
 // The option lists in `reader_prefs_provider.dart` store values only; the
 // labels are resolved here so the provider stays free of Flutter imports.
+
+String _tvSideRailName(BuildContext context, String value) =>
+    switch (value) {
+      'left' => context.l10n.tv_side_rail_left,
+      'right' => context.l10n.tv_side_rail_right,
+      'off' => context.l10n.tv_side_rail_off,
+      _ => context.l10n.tv_side_rail_auto,
+    };
 
 String _rotationName(BuildContext context, String value) =>
     switch (value) {

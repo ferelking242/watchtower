@@ -13987,4 +13987,77 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get restore_filter_empty => 'Nothing in this list.';
+
+  @override
+  String get double_page => 'Double page';
+
+  @override
+  String get zoom_in => 'Zoom in';
+
+  @override
+  String get zoom_out => 'Zoom out';
+
+  @override
+  String get zoom_reset => 'Reset zoom';
+
+  @override
+  String get tv_section => 'Android TV';
+
+  @override
+  String get tv_side_rail => 'Side rail';
+
+  @override
+  String get tv_side_rail_desc =>
+      'Place the reader controls in the empty side margins.';
+
+  @override
+  String get tv_side_rail_auto => 'Auto';
+
+  @override
+  String get tv_side_rail_left => 'Left';
+
+  @override
+  String get tv_side_rail_right => 'Right';
+
+  @override
+  String get tv_side_rail_off => 'Bottom bar';
+
+  @override
+  String get tv_text_scale => 'TV text size';
+
+  @override
+  String get tv_text_scale_desc =>
+      'Enlarge the reader menus and settings on a television.';
+
+  @override
+  String get tv_default_reader_mode => 'Default TV reading mode';
+
+  @override
+  String get tv_default_page_mode => 'Double page on TV';
+
+  @override
+  String get tv_default_page_mode_auto => 'Auto';
+
+  @override
+  String get tv_default_page_mode_always => 'Always';
+
+  @override
+  String get tv_default_page_mode_never => 'Never';
+
+  @override
+  String get tv_first_page_solo => 'Cover alone';
+
+  @override
+  String get tv_first_page_solo_desc =>
+      'Show the cover alone before the first double page.';
+
+  @override
+  String get tv_remote_zoom => 'Remote zoom';
+
+  @override
+  String get tv_remote_zoom_desc =>
+      'Show zoom buttons in the TV rail and handle the +/- keys.';
+
+  @override
+  String get tv_reader_mode_inherit => 'Use the manga setting';
 }

@@ -79,12 +79,16 @@ class ReaderAppBar extends ConsumerWidget {
         !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
     final isLocalArchive = chapter.manga.value?.isLocalArchive ?? false;
 
+    // Scale the bar with the reader's text scaler (TV chrome / accessibility)
+    // so the title and actions never clip when the text grows.
+    final chromeScale = MediaQuery.textScalerOf(context).scale(1.0);
     double height = isVisible
-        ? (!kIsWeb && Platform.isIOS)
+        ? ((!kIsWeb && Platform.isIOS)
               ? 120.0
               : !fullScreenReader && !isDesktop
               ? 55.0
-              : 80.0
+              : 80.0) *
+              chromeScale
         : 0.0;
 
     return Positioned(

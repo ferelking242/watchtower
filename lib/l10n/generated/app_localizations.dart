@@ -24748,6 +24748,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Nothing in this list.'**
   String get restore_filter_empty;
+
+  /// No description provided for @double_page.
+  ///
+  /// In en, this message translates to:
+  /// **'Double page'**
+  String get double_page;
+
+  /// No description provided for @zoom_in.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom in'**
+  String get zoom_in;
+
+  /// No description provided for @zoom_out.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom out'**
+  String get zoom_out;
+
+  /// No description provided for @zoom_reset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset zoom'**
+  String get zoom_reset;
+
+  /// No description provided for @tv_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Android TV'**
+  String get tv_section;
+
+  /// No description provided for @tv_side_rail.
+  ///
+  /// In en, this message translates to:
+  /// **'Side rail'**
+  String get tv_side_rail;
+
+  /// No description provided for @tv_side_rail_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Place the reader controls in the empty side margins.'**
+  String get tv_side_rail_desc;
+
+  /// No description provided for @tv_side_rail_auto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get tv_side_rail_auto;
+
+  /// No description provided for @tv_side_rail_left.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get tv_side_rail_left;
+
+  /// No description provided for @tv_side_rail_right.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get tv_side_rail_right;
+
+  /// No description provided for @tv_side_rail_off.
+  ///
+  /// In en, this message translates to:
+  /// **'Bottom bar'**
+  String get tv_side_rail_off;
+
+  /// No description provided for @tv_text_scale.
+  ///
+  /// In en, this message translates to:
+  /// **'TV text size'**
+  String get tv_text_scale;
+
+  /// No description provided for @tv_text_scale_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Enlarge the reader menus and settings on a television.'**
+  String get tv_text_scale_desc;
+
+  /// No description provided for @tv_default_reader_mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Default TV reading mode'**
+  String get tv_default_reader_mode;
+
+  /// No description provided for @tv_default_page_mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Double page on TV'**
+  String get tv_default_page_mode;
+
+  /// No description provided for @tv_default_page_mode_auto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get tv_default_page_mode_auto;
+
+  /// No description provided for @tv_default_page_mode_always.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get tv_default_page_mode_always;
+
+  /// No description provided for @tv_default_page_mode_never.
+  ///
+  /// In en, this message translates to:
+  /// **'Never'**
+  String get tv_default_page_mode_never;
+
+  /// No description provided for @tv_first_page_solo.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover alone'**
+  String get tv_first_page_solo;
+
+  /// No description provided for @tv_first_page_solo_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the cover alone before the first double page.'**
+  String get tv_first_page_solo_desc;
+
+  /// No description provided for @tv_remote_zoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote zoom'**
+  String get tv_remote_zoom;
+
+  /// No description provided for @tv_remote_zoom_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show zoom buttons in the TV rail and handle the +/- keys.'**
+  String get tv_remote_zoom_desc;
+
+  /// No description provided for @tv_reader_mode_inherit.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the manga setting'**
+  String get tv_reader_mode_inherit;
 }
 
 class _AppLocalizationsDelegate

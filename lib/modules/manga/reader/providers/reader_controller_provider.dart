@@ -128,6 +128,21 @@ class ReaderController extends _$ReaderController {
     _invalidateSettingsCache();
   }
 
+  /// Whether this manga already has an explicit reading mode.
+  ///
+  /// Used by the Android TV defaults: a TV preference must not overwrite a
+  /// choice the user made for this title.
+  bool hasPersonalReaderMode() {
+    final list = getIsarSetting().personalReaderModeList ?? [];
+    return list.any((element) => element.mangaId == getManga().id);
+  }
+
+  /// Whether this manga already has an explicit single/double page choice.
+  bool hasPersonalPageMode() {
+    final list = getIsarSetting().personalPageModeList ?? [];
+    return list.any((element) => element.mangaId == getManga().id);
+  }
+
   PageMode getPageMode() {
     final personalPageModeList = getIsarSetting().personalPageModeList ?? [];
     final personalPageMode = personalPageModeList.where(

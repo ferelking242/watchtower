@@ -142,6 +142,20 @@ class ReaderKeyboardHandler {
   /// TV: the menu key shows or hides the reader controls.
   final VoidCallback? onToggleControls;
 
+  /// Shows or hides the reader chrome. On TV, the OK/select button is the only
+  /// way to reach the side rail.
+  final VoidCallback? onToggleUi;
+
+  final VoidCallback? onZoomIn;
+  final VoidCallback? onZoomOut;
+  final VoidCallback? onZoomReset;
+
+  /// Whether the reader chrome is currently on screen.
+  final bool uiVisible;
+
+  /// Whether the TV layout is active.
+  final bool tvMode;
+
   /// Called for a hardware volume-up press. Only wired when the reader's
   /// "use the volume buttons" preference is on and the native host is *not*
   /// swallowing the keys: consuming the event here is what keeps the system
@@ -162,9 +176,26 @@ class ReaderKeyboardHandler {
     this.onScrollDown,
     this.onToggleAutoScroll,
     this.onToggleControls,
+    this.onToggleUi,
+    this.onZoomIn,
+    this.onZoomOut,
+    this.onZoomReset,
+    this.uiVisible = false,
+    this.tvMode = false,
     this.onVolumeUp,
     this.onVolumeDown,
   });
+
+  static bool _isArrowKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.arrowUp ||
+      key == LogicalKeyboardKey.arrowDown ||
+      key == LogicalKeyboardKey.arrowLeft ||
+      key == LogicalKeyboardKey.arrowRight;
+
+  static bool _isSelectKey(LogicalKeyboardKey key) =>
+      key == LogicalKeyboardKey.select ||
+      key == LogicalKeyboardKey.enter ||
+      key == LogicalKeyboardKey.gameButtonA;
 
   /// Whether [event] is a volume key this handler consumes itself.
   bool _isOwnedVolumeKey(KeyEvent event) =>
@@ -204,6 +235,16 @@ class ReaderKeyboardHandler {
   /// Handles a key event and returns true if it was handled.
   bool handleKeyEvent(KeyEvent event, {bool isReverseHorizontal = false}) {
     if (event is! KeyDownEvent) return false;
+
+    // While the TV rail is visible the D-pad belongs to focus traversal, so
+    // the user can reach every button. Page turns resume as soon as the
+    // chrome is hidden again.
+    if (tvMode &&
+        uiVisible &&
+        (_isArrowKey(event.logicalKey) || _isSelectKey(event.logicalKey))) {
+      return false;
+    }
+
     switch (event.logicalKey) {
       case LogicalKeyboardKey.f11:
         onFullScreen?.call();
@@ -212,6 +253,32 @@ class ReaderKeyboardHandler {
       case LogicalKeyboardKey.escape:
       case LogicalKeyboardKey.backspace:
         onEscape?.call();
+        return true;
+
+      case LogicalKeyboardKey.select:
+      case LogicalKeyboardKey.enter:
+      case LogicalKeyboardKey.gameButtonA:
+        if (uiVisible || onToggleUi == null) return false;
+        onToggleUi!();
+        return true;
+
+      case LogicalKeyboardKey.equal:
+      case LogicalKeyboardKey.add:
+      case LogicalKeyboardKey.numpadAdd:
+        if (onZoomIn == null) return false;
+        onZoomIn!();
+        return true;
+
+      case LogicalKeyboardKey.minus:
+      case LogicalKeyboardKey.numpadSubtract:
+        if (onZoomOut == null) return false;
+        onZoomOut!();
+        return true;
+
+      case LogicalKeyboardKey.digit0:
+      case LogicalKeyboardKey.numpad0:
+        if (onZoomReset == null) return false;
+        onZoomReset!();
         return true;
 
       case LogicalKeyboardKey.arrowUp:
@@ -265,12 +332,14 @@ class ReaderKeyboardHandler {
         onVolumeDown!();
         return true;
 
+      case LogicalKeyboardKey.mediaTrackNext:
       case LogicalKeyboardKey.keyN:
       case LogicalKeyboardKey.pageDown:
       case LogicalKeyboardKey.shiftRight:
         onNextChapter?.call();
         return true;
 
+      case LogicalKeyboardKey.mediaTrackPrevious:
       case LogicalKeyboardKey.keyP:
       case LogicalKeyboardKey.pageUp:
       case LogicalKeyboardKey.shiftLeft:

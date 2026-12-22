@@ -190,6 +190,16 @@ package com.watchtower.app
                               status == android.os.BatteryManager.BATTERY_STATUS_FULL
                       )
                   }
+                  // Leanback / television feature detection. A 1080p TV
+                  // reports ~960×540 dp, so the Dart side cannot rely on the
+                  // window width to choose the 10-foot reader layout.
+                  "isTelevision" -> {
+                      val pm = applicationContext.packageManager
+                      result.success(
+                          pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                              pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+                      )
+                  }
                   else -> result.notImplemented()
               }
           }

@@ -46,6 +46,9 @@ class DoublePageView extends StatefulWidget {
   /// "Désactiver le zoom arrière": when false a double tap only zooms in.
   final bool doubleTapZoomOut;
 
+  /// Static zoom applied to both pages (TV remote zoom buttons).
+  final double zoom;
+
   const DoublePageView({
     super.key,
     required this.pages,
@@ -56,6 +59,7 @@ class DoublePageView extends StatefulWidget {
     this.addTopPadding = true,
     this.zoomStart = 'auto',
     this.doubleTapZoomOut = true,
+    this.zoom = 1.0,
   });
 
   /// Creates a paged mode double page view.
@@ -67,6 +71,7 @@ class DoublePageView extends StatefulWidget {
     this.onFailedToLoadImage,
     this.zoomStart = 'auto',
     this.doubleTapZoomOut = true,
+    this.zoom = 1.0,
   }) : isPagedMode = true,
        addTopPadding = false;
 
@@ -78,6 +83,7 @@ class DoublePageView extends StatefulWidget {
     this.onLongPressData,
     this.onFailedToLoadImage,
     this.addTopPadding = true,
+    this.zoom = 1.0,
   }) : isPagedMode = false,
        zoomStart = 'auto',
        doubleTapZoomOut = true;
@@ -273,6 +279,7 @@ class _DoublePageViewState extends State<DoublePageView>
 
     return ImageViewPaged(
       data: pageData,
+      zoom: widget.zoom,
       loadStateChanged: (state) {
         switch (state.extendedImageLoadState) {
           case LoadState.loading:

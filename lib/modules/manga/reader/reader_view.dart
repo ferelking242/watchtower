@@ -16,6 +16,7 @@ import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/utils/window/desktop_fullscreen.dart';
+import 'package:watchtower/modules/manga/reader/manga_spread_layout.dart';
 import 'package:watchtower/modules/manga/reader/mixins/reader_gestures.dart';
 import 'package:watchtower/modules/manga/reader/providers/crop_borders_provider.dart';
 import 'package:watchtower/modules/manga/reader/services/page_navigation_service.dart';
@@ -30,6 +31,7 @@ import 'package:watchtower/modules/manga/reader/widgets/double_page_view.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_app_bar.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_lock_overlay.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_bottom_bar.dart';
+import 'package:watchtower/modules/manga/reader/widgets/reader_tv_side_rail.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_gesture_handler.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_settings_modal.dart';
 import 'package:watchtower/modules/manga/reader/widgets/auto_scroll_button.dart';
@@ -57,6 +59,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:watchtower/utils/constant.dart';
+import 'package:watchtower/utils/tv.dart';
 
 typedef DoubleClickAnimationListener = void Function();
 
@@ -229,6 +232,14 @@ class _MangaChapterPageGalleryState
   /// moves by the viewport's width when horizontal, its height otherwise.
   Axis _continuousScrollAxis = Axis.vertical;
 
+  // ── Android TV ──────────────────────────────────────────────────────────
+  bool _firstPageSolo = false;
+
+  /// Focus target used when the TV rail appears: the settings button.
+  final FocusNode _tvSettingsFocusNode = FocusNode(
+    debugLabel: 'tv-reader-settings',
+  );
+
   // ── Volume-button navigation ───────────────────────────────────────────
   bool _volumeListenerActive = false;
   int _volumeEnableGeneration = 0;
@@ -290,6 +301,7 @@ class _MangaChapterPageGalleryState
     _photoViewScaleStateController.dispose();
     _extendedController.dispose();
     _keyboardFocusNode.dispose();
+    _tvSettingsFocusNode.dispose();
     if (_keyboardHandlerRegistered) {
       HardwareKeyboard.instance.removeHandler(_volumeKeyCallback);
       _keyboardHandlerRegistered = false;
@@ -321,7 +333,9 @@ class _MangaChapterPageGalleryState
     _einkFlashTimer?.cancel();
     _restoreRotation();
     discordRpc?.showIdleText();
-    final actualIdx = _pageViewToActualIndex(_currentIndex!);
+    final actualIdx = _isContinuousReaderMode(ref.read(_currentReaderMode))
+        ? (_currentIndex ?? 0)
+        : _pageViewToActualIndex(_currentIndex ?? 0);
     final index = pages[actualIdx].index;
     if (index != null) {
       _readerController.setPageIndex(
@@ -341,7 +355,9 @@ class _MangaChapterPageGalleryState
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _readingStopwatch.stop();
-      final actualIdx = _pageViewToActualIndex(_currentIndex!);
+      final actualIdx = _isContinuousReaderMode(ref.read(_currentReaderMode))
+          ? (_currentIndex ?? 0)
+          : _pageViewToActualIndex(_currentIndex ?? 0);
       final index = pages[actualIdx].index;
       if (index != null) {
         _readerController.setPageIndex(
@@ -840,6 +856,17 @@ class _MangaChapterPageGalleryState
     final readerMode = ref.watch(_currentReaderMode);
     _animateTransitions = ref.watch(animatePageTransitionsStateProvider);
     _viewportSize = MediaQuery.sizeOf(context);
+    final isTv = isTvUi(context);
+    final tvScale = isTv
+        ? ref.watch(tvTextScaleProvider).clamp(1.0, 1.75).toDouble()
+        : 1.0;
+    final tvSideRail = isTv ? ref.watch(tvSideRailProvider) : 'off';
+    _isTv = isTv;
+    _firstPageSolo = isTv && ref.watch(tvFirstPageSoloProvider);
+    final tvRailEnabled = isTv && tvSideRail != 'off';
+    final tvRailWidth = tvRailEnabled && !_isContinuousMode()
+        ? ReaderTvActionRail.widthFor(tvScale)
+        : 0.0;
     final bool isHorizontalContinuaous =
         readerMode == ReaderMode.horizontalContinuous ||
         readerMode == ReaderMode.horizontalContinuousRTL;
@@ -911,6 +938,9 @@ class _MangaChapterPageGalleryState
       onToggleAutoScroll: _tvCinemaActive ? _toggleTvAutoScroll : null,
       onToggleControls: _isViewFunction,
       onEscape: () => _goBack(context),
+      onToggleUi: _isViewFunction,
+      uiVisible: _isView,
+      tvMode: _isTv,
       onFullScreen: () => _setFullScreen(),
       onNextChapter: () {
         if (_isLocked) return;
@@ -986,27 +1016,30 @@ class _MangaChapterPageGalleryState
               builder: (context, failedToLoadImage, child) {
                 return Stack(
                   children: [
-                    _tvPanelActive
-                        ? TvPanelView(
-                            key: _tvPanelKey,
-                            pages: pages,
-                            pageIndex: _currentIndex ?? 0,
-                            rtl: _tvReverse,
-                            backgroundColor: backgroundColor,
-                            onPageChanged: _onPageChanged,
-                          )
-                        : _tvSpreadActive
-                        ? TvSpreadView(
-                            key: _tvSpreadKey,
-                            pages: pages,
-                            pairs: _tvPairs,
-                            currentPage: _currentIndex ?? 0,
-                            reverse: _tvReverse,
-                            backgroundColor: backgroundColor,
-                            onPageChanged: _onPageChanged,
-                            onPageSized: _onTvPageSized,
-                          )
-                        : (_isContinuousMode() || _tvCinemaActive)
+                    Positioned.fill(
+                      left: tvRailWidth,
+                      right: tvRailWidth,
+                      child: _tvPanelActive
+                          ? TvPanelView(
+                              key: _tvPanelKey,
+                              pages: pages,
+                              pageIndex: _currentIndex ?? 0,
+                              rtl: _tvReverse,
+                              backgroundColor: backgroundColor,
+                              onPageChanged: _onPageChanged,
+                            )
+                          : _tvSpreadActive
+                          ? TvSpreadView(
+                              key: _tvSpreadKey,
+                              pages: pages,
+                              pairs: _tvPairs,
+                              currentPage: _currentIndex ?? 0,
+                              reverse: _tvReverse,
+                              backgroundColor: backgroundColor,
+                              onPageChanged: _onPageChanged,
+                              onPageSized: _onTvPageSized,
+                            )
+                          : (_isContinuousMode() || _tvCinemaActive)
                         ? ImageViewWebtoon(
                             pages: pages,
                             itemScrollController: _itemScrollController,
@@ -1093,20 +1126,22 @@ class _MangaChapterPageGalleryState
                                       return true;
                                     },
                                     itemBuilder: (context, index) {
-                                      int index1 = index * 2;
-                                      int index2 = index1 + 1;
+                                      final spread = mangaSpreadForView(
+                                        index,
+                                        pages.length,
+                                        firstPageSolo: _firstPageSolo,
+                                        rightToLeft: _isReverseHorizontal,
+                                      );
                                       final pageList = [
-                                        index1 < pages.length
-                                            ? pages[index1]
-                                            : null,
-                                        index2 < pages.length
-                                            ? pages[index2]
-                                            : null,
+                                        spread.leftPage == null
+                                            ? null
+                                            : pages[spread.leftPage!],
+                                        spread.rightPage == null
+                                            ? null
+                                            : pages[spread.rightPage!],
                                       ];
                                       return DoublePageView.paged(
-                                        pages: _isReverseHorizontal
-                                            ? pageList.reversed.toList()
-                                            : pageList,
+                                        pages: pageList,
                                         backgroundColor: backgroundColor,
                                         zoomStart: ref.watch(
                                           zoomStartPositionProvider,
@@ -1130,7 +1165,10 @@ class _MangaChapterPageGalleryState
                                         },
                                       );
                                     },
-                                    itemCount: (pages.length / 2).ceil(),
+                                    itemCount: mangaSpreadViewCount(
+                                      pages.length,
+                                      firstPageSolo: _firstPageSolo,
+                                    ),
                                     onPageChanged: _onPageChanged,
                                   )
                                 : ExtendedImageGesturePageView.builder(
@@ -1360,6 +1398,7 @@ class _MangaChapterPageGalleryState
                                     onPageChanged: _onPageChanged,
                                   ),
                           ),
+                    ),
                     Consumer(
                       builder: (context, ref, child) {
                         final usePageTapZones = ref.watch(
@@ -1427,7 +1466,8 @@ class _MangaChapterPageGalleryState
                             }
                           : null,
                     ),
-                    ReaderBottomBar(
+                    if (!tvRailEnabled)
+                      ReaderBottomBar(
                       chapter: chapter,
                       isVisible: _isView,
                       hasPreviousChapter:
@@ -1480,61 +1520,8 @@ class _MangaChapterPageGalleryState
                         ref.read(_currentReaderMode.notifier).setMode(mode);
                         _setReaderMode(mode, ref);
                       },
-                      onPageModeToggle: () async {
-                        final readerMode = ref.read(_currentReaderMode);
-                        if (!(readerMode == ReaderMode.horizontalContinuous ||
-                            readerMode == ReaderMode.horizontalContinuousRTL)) {
-                          // Get the actual page index being viewed
-                          final actualIdx = _pageViewToActualIndex(
-                            _currentIndex!,
-                          );
-                          final pageIdx = pages[actualIdx].index ?? 0;
-                          // Compute target index for the new mode
-                          final int targetIndex;
-                          if (_pageMode == PageMode.onePage) {
-                            // Switching to double page: convert actual index to page view index
-                            targetIndex = pageIdx ~/ 2;
-                          } else {
-                            // Switching to single page: use the actual page index
-                            targetIndex = pageIdx;
-                          }
-                          navigationService.jumpToPage(
-                            index: targetIndex,
-                            readerMode: ref.read(_currentReaderMode)!,
-                          );
-                          PageMode newPageMode = _pageMode == PageMode.onePage
-                              ? PageMode.doublePage
-                              : PageMode.onePage;
-                          _readerController.setPageMode(newPageMode);
-                          if (mounted) {
-                            setState(() {
-                              _pageMode = newPageMode;
-                            });
-                          }
-                        }
-                      },
-                      onSettingsPressed: () => ReaderSettingsModal.show(
-                        context: context,
-                        vsync: this,
-                        currentReaderModeProvider: _currentReaderMode,
-                        autoScroll: _autoScroll,
-                        autoScrollPage: _autoScrollPage,
-                        pageOffset: _pageOffset,
-                        onAutoPageScroll: _autoPagescroll,
-                        onReaderModeChanged: (mode, widgetRef) {
-                          widgetRef.read(_currentReaderMode.notifier).setMode(mode);
-                          _setReaderMode(mode, widgetRef);
-                        },
-                        onAutoScrollSave: (enabled, offset) {
-                          _readerController.setAutoScroll(enabled, offset);
-                        },
-                        onFullScreenToggle: () {
-                          final fullScreen = ref.read(
-                            fullScreenReaderStateProvider,
-                          );
-                          _setFullScreen(value: !fullScreen);
-                        },
-                      ),
+                      onPageModeToggle: _togglePageMode,
+                      onSettingsPressed: _openReaderSettings,
                       currentReaderModeProvider: _currentReaderMode,
                       currentIndexProvider: currentIndexProvider,
                       currentPageMode: _pageMode,
@@ -1545,16 +1532,92 @@ class _MangaChapterPageGalleryState
                       currentIndexLabel: _currentIndexLabel,
                       backgroundColor: _backgroundColor,
                     ),
-                    PageIndicator(
-                      chapter: chapter,
+                    if (tvRailEnabled) ...[
+                      Positioned(
+                        top: _isView
+                            ? (fullScreenReader ? 80.0 : 55.0) *
+                                  MediaQuery.textScalerOf(context).scale(1.0)
+                            : 0,
+                        bottom: 0,
+                        left: tvSideRail == 'right' ? null : 0,
+                        right: tvSideRail == 'right' ? 0 : null,
+                        child: ReaderTvActionRail(
+                          visible: _isView,
+                          scale: tvScale,
+                          settingsFocusNode: _tvSettingsFocusNode,
+                          readerMode: readerMode,
+                          doublePage: _tvSpreadActive,
+                          cropBorders: cropBorders,
+                          locked: _isLocked,
+                          canZoom: false,
+                          zoom: 1.0,
+                          hasPreviousChapter:
+                              _readerController.getChapterIndex().$1 + 1 !=
+                              _readerController.getChaptersLength(
+                                _readerController.getChapterIndex().$2,
+                              ),
+                          hasNextChapter:
+                              _readerController.getChapterIndex().$1 != 0,
+                          onPreviousChapter: () {
+                            _isNavigatingToChapter = true;
+                            pushReplacementMangaReaderView(
+                              context: context,
+                              chapter: _readerController.getPrevChapter(),
+                            );
+                          },
+                          onNextChapter: () {
+                            _isNavigatingToChapter = true;
+                            pushReplacementMangaReaderView(
+                              context: context,
+                              chapter:
+                                  _resolveNextChapter() ??
+                                  _readerController.getNextChapter(),
+                            );
+                          },
+                          onReaderModePressed: _cycleTvMode,
+                          onDoublePagePressed: _toggleTvSpread,
+                          onCropPressed: () => ref
+                              .read(cropBordersStateProvider.notifier)
+                              .set(!cropBorders),
+                          onZoomIn: () {},
+                          onZoomOut: () {},
+                          onZoomReset: () {},
+                          onSettingsPressed: _openTvSettings,
+                          onLockPressed: _toggleScreenLock,
+                        ),
+                      ),
+                      Positioned(
+                        top: _isView
+                            ? (fullScreenReader ? 80.0 : 55.0) *
+                                  MediaQuery.textScalerOf(context).scale(1.0)
+                            : 0,
+                        bottom: 0,
+                        left: tvSideRail == 'right' ? 0 : null,
+                        right: tvSideRail == 'right' ? null : 0,
+                        child: ReaderTvPageRail(
+                          visible: _isView,
+                          scale: tvScale,
+                          pageLabel: _currentIndexLabel(_tvActualPageIndex()),
+                          totalPages: pages.length,
+                          progress: pages.isEmpty
+                              ? 0
+                              : (_tvActualPageIndex() + 1) / pages.length,
+                          modeLabel: _tvModeLabel,
+                        ),
+                      ),
+                    ],
+                    if (!tvRailEnabled)
+                      PageIndicator(
+                        chapter: chapter,
                       isUiVisible: _isView,
                       totalPages: _readerController.getPageLength(
                         _chapterUrlModel.pageUrls,
                       ),
                       formatCurrentIndex: _currentIndexLabel,
                     ),
-                    ReaderAutoScrollButton(
-                      isContinuousMode: _isContinuousMode(),
+                    if (!isTv)
+                      ReaderAutoScrollButton(
+                        isContinuousMode: _isContinuousMode(),
                       isUiVisible: _isView,
                       autoScrollPage: _autoScrollPage,
                       autoScroll: _autoScroll,
@@ -1567,7 +1630,7 @@ class _MangaChapterPageGalleryState
                         _autoScroll.value = !_autoScroll.value;
                       },
                     ),
-                    if (_isTv && _isView)
+                    if (_isTv && _isView && !tvRailEnabled)
                       Positioned(
                         bottom: 92,
                         right: 16,
@@ -1876,28 +1939,56 @@ class _MangaChapterPageGalleryState
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
       }
     }
-    ref.read(_currentReaderMode.notifier).setMode(readerMode);
+    // Android TV defaults apply only when this manga has no explicit
+    // per-title choice; toggling a control later still persists normally.
+    var effectiveReaderMode = readerMode;
+    if (_isTv) {
+      final tvMode = ref.read(tvDefaultReaderModeProvider);
+      if (tvMode != 'inherit' && !_readerController.hasPersonalReaderMode()) {
+        effectiveReaderMode = switch (tvMode) {
+          'vertical' => ReaderMode.vertical,
+          'ltr' => ReaderMode.ltr,
+          'rtl' => ReaderMode.rtl,
+          _ => readerMode,
+        };
+      }
+    }
+    ref.read(_currentReaderMode.notifier).setMode(effectiveReaderMode);
     if (mounted) {
       setState(() {
         _pageMode = _readerController.getPageMode();
       });
     }
-    _setReaderMode(readerMode, ref);
+    if (_isTv && !_readerController.hasPersonalPageMode()) {
+      final tvPageMode = ref.read(tvDefaultPageModeProvider);
+      final target = switch (tvPageMode) {
+        'never' => PageMode.onePage,
+        // A TV is landscape, so "auto" means spreads.
+        _ => PageMode.doublePage,
+      };
+      if (mounted) setState(() => _pageMode = target);
+    }
+    // History stores a flat page index; the paged view counts spreads.
+    if (!_isContinuousReaderMode(effectiveReaderMode)) {
+      _currentIndex = _actualToPageViewIndex(_currentIndex ?? 0);
+    }
+    _setReaderMode(effectiveReaderMode, ref, persist: !_isTv);
+    _restorePageViewIndex();
     // if (pageCount > 0 && _currentIndex != null && _currentIndex! < pageCount) {
     //   ref
     //       .read(currentIndexProvider(chapter).notifier)
     //       .setCurrentIndex(pages[_currentIndex!].index!);
     // }
 
-    if (readerMode != ReaderMode.verticalContinuous &&
-        readerMode != ReaderMode.webtoon) {
+    if (effectiveReaderMode != ReaderMode.verticalContinuous &&
+        effectiveReaderMode != ReaderMode.webtoon) {
       _autoScroll.value = false;
     }
     _autoPagescroll();
     if (_readerController.getPageLength(_chapterUrlModel.pageUrls) == 1 &&
-        (readerMode == ReaderMode.ltr ||
-            readerMode == ReaderMode.rtl ||
-            readerMode == ReaderMode.vertical)) {
+        (effectiveReaderMode == ReaderMode.ltr ||
+            effectiveReaderMode == ReaderMode.rtl ||
+            effectiveReaderMode == ReaderMode.vertical)) {
       _onPageChanged(0);
     }
     _maybeShowReadingModePicker();
@@ -2097,7 +2188,7 @@ class _MangaChapterPageGalleryState
     };
   }
 
-  void _setReaderMode(ReaderMode value, WidgetRef ref) async {
+  void _setReaderMode(ReaderMode value, WidgetRef ref, {bool persist = true}) async {
     if (value != ReaderMode.verticalContinuous && value != ReaderMode.webtoon) {
       _autoScroll.value = false;
     } else {
@@ -2108,9 +2199,11 @@ class _MangaChapterPageGalleryState
     }
 
     _failedToLoadImage.value = false;
-    _readerController.setReaderMode(value);
+    if (persist) _readerController.setReaderMode(value);
 
-    int index = _pageViewToActualIndex(_currentIndex!);
+    final int index = _isContinuousReaderMode(value)
+        ? (_currentIndex ?? 0)
+        : _pageViewToActualIndex(_currentIndex ?? 0);
     ref.read(_currentReaderMode.notifier).setMode(value);
     if (value == ReaderMode.vertical) {
       if (mounted) {
@@ -2121,7 +2214,7 @@ class _MangaChapterPageGalleryState
         // Wait for the next frame so the PageView rebuilds with new direction
         await WidgetsBinding.instance.endOfFrame;
 
-        _extendedController.jumpToPage(index);
+        _extendedController.jumpToPage(_actualToPageViewIndex(index));
       }
     } else if (value == ReaderMode.ltr || value == ReaderMode.rtl) {
       if (mounted) {
@@ -2137,7 +2230,7 @@ class _MangaChapterPageGalleryState
         // Wait for the next frame so the PageView rebuilds with new direction
         await WidgetsBinding.instance.endOfFrame;
 
-        _extendedController.jumpToPage(index);
+        _extendedController.jumpToPage(_actualToPageViewIndex(index));
       }
     } else {
       if (mounted) {
@@ -2243,7 +2336,134 @@ class _MangaChapterPageGalleryState
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
       }
     }
+    if (_isTv && _isView) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tvSettingsFocusNode.requestFocus();
+      });
+    }
   }
+
+  /// Re-applies the saved page after the single/double page mode is known.
+  ///
+  /// The page controller is created with the flat page index before
+  /// `_pageMode` loads, so a chapter opened in double-page mode used to land on
+  /// the wrong spread (or a blank page).
+  void _restorePageViewIndex() {
+    if (_isContinuousReaderMode(ref.read(_currentReaderMode))) return;
+    final viewIndex = _currentIndex ?? 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_extendedController.hasClients) return;
+      if (_extendedController.page?.round() == viewIndex) return;
+      _extendedController.jumpToPage(viewIndex);
+      _currentIndex = viewIndex;
+    });
+  }
+
+  /// Flat page index currently displayed, used by the TV page rail.
+  int _tvActualPageIndex() {
+    final index = _currentIndex ?? 0;
+    if (_isContinuousReaderMode(ref.read(_currentReaderMode))) return index;
+    return _isDoublePageActive ? _pageViewToActualIndex(index) : index;
+  }
+
+  /// TV remote zoom for the current reading mode.
+  ///
+  /// Paged modes scale the page itself; continuous modes zoom the whole strip
+  /// through the existing photo controller.
+  /// Single/double page toggle shared by the bottom bar and the TV rail.
+  Future<void> _togglePageMode() async {
+    final readerMode = ref.read(_currentReaderMode);
+    if (readerMode == ReaderMode.horizontalContinuous ||
+        readerMode == ReaderMode.horizontalContinuousRTL) {
+      return;
+    }
+    final continuous = _isContinuousReaderMode(readerMode);
+    final actualIdx = continuous
+        ? (_currentIndex ?? 0)
+        : _pageViewToActualIndex(_currentIndex ?? 0);
+    final newPageMode = _pageMode == PageMode.onePage
+        ? PageMode.doublePage
+        : PageMode.onePage;
+    // Compute the target with the *new* mode; using the old mode's divisor is
+    // what made the reader jump to a neighbouring spread. The continuous list
+    // counts flat pages, so its index does not change with the page mode.
+    final targetIndex =
+        newPageMode == PageMode.doublePage && !continuous
+        ? mangaSpreadViewIndexForPage(
+            actualIdx,
+            firstPageSolo: _firstPageSolo,
+          )
+        : actualIdx;
+    _readerController.setPageMode(newPageMode);
+    if (mounted) setState(() => _pageMode = newPageMode);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    navigationService.jumpToPage(
+      index: targetIndex,
+      readerMode: ref.read(_currentReaderMode)!,
+    );
+  }
+
+  /// Opens the reader settings. On TV the modal itself picks the wide panel.
+  void _openReaderSettings() {
+    ReaderSettingsModal.show(
+      context: context,
+      vsync: this,
+      currentReaderModeProvider: _currentReaderMode,
+      autoScroll: _autoScroll,
+      autoScrollPage: _autoScrollPage,
+      pageOffset: _pageOffset,
+      onAutoPageScroll: _autoPagescroll,
+      onReaderModeChanged: (mode, widgetRef) {
+        widgetRef.read(_currentReaderMode.notifier).setMode(mode);
+        _setReaderMode(mode, widgetRef);
+      },
+      onAutoScrollSave: (enabled, offset) {
+        _readerController.setAutoScroll(enabled, offset);
+      },
+      onFullScreenToggle: () {
+        final fullScreen = ref.read(fullScreenReaderStateProvider);
+        _setFullScreen(value: !fullScreen);
+      },
+    );
+  }
+
+  /// Cycles spread → cinema → panel, the three TV layouts.
+  Future<void> _cycleTvMode() async {
+    final prefs = TvReaderPrefs.instance;
+    final next = switch (_resolvedTvMode) {
+      TvReaderMode.spread => TvReaderMode.cinema,
+      TvReaderMode.cinema => TvReaderMode.panel,
+      TvReaderMode.panel => TvReaderMode.spread,
+      TvReaderMode.auto => TvReaderMode.spread,
+    };
+    await prefs.setMode(next);
+    if (!mounted) return;
+    setState(() {
+      _tvPairsCache = null;
+      _tvPairsSource = null;
+    });
+  }
+
+  /// Switches the TV layout between two-page spreads and panel focus.
+  Future<void> _toggleTvSpread() async {
+    final prefs = TvReaderPrefs.instance;
+    await prefs.setMode(
+      _tvSpreadActive ? TvReaderMode.panel : TvReaderMode.spread,
+    );
+    if (!mounted) return;
+    setState(() {
+      _tvPairsCache = null;
+      _tvPairsSource = null;
+    });
+  }
+
+  String get _tvModeLabel => switch (_resolvedTvMode) {
+    TvReaderMode.spread => 'Double page',
+    TvReaderMode.cinema => 'Cinéma',
+    TvReaderMode.panel => 'Panneaux',
+    TvReaderMode.auto => 'Auto',
+  };
 
   void _scrollTvCinema(int direction) {
     _pageOffsetController.animateScroll(
@@ -2309,7 +2529,11 @@ class _MangaChapterPageGalleryState
       _tvPairsCache = null;
       _tvPairsSource = null;
     });
-    _keyboardFocusNode.requestFocus();
+    if (_isView && ref.read(tvSideRailProvider) != 'off') {
+      _tvSettingsFocusNode.requestFocus();
+    } else {
+      _keyboardFocusNode.requestFocus();
+    }
   }
 
   String _currentIndexLabel(int index) {
@@ -2321,13 +2545,13 @@ class _MangaChapterPageGalleryState
           ? "${pair.first + 1}-${pair.last + 1}"
           : "${pair.first + 1}";
     }
-    if (_pageMode != PageMode.doublePage) {
-      return "${index + 1}";
-    }
-    int pageLength = _readerController.getPageLength(_chapterUrlModel.pageUrls);
-    int page1 = index + 1;
-    int page2 = index + 2;
-    return page2 > pageLength ? "$pageLength" : "$page1-$page2";
+    if (!_isDoublePageActive) return '${index + 1}';
+    return mangaSpreadPageLabel(
+      index,
+      pages.length,
+      firstPageSolo: _firstPageSolo,
+      rightToLeft: _isReverseHorizontal,
+    );
   }
 
   int _geCurrentIndex(int index) {
@@ -2408,8 +2632,11 @@ class _MangaChapterPageGalleryState
   ///   PV n (n>0) → pages[2n-1] (first page of the pair)
   int _pageViewToActualIndex(int pageViewIndex) {
     if (_tvSpreadActive) return pageViewIndex;
-    if (!_isDoublePageActive) return pageViewIndex;
-    return (pageViewIndex * 2).clamp(0, pages.length - 1);
+    if (!_isDoublePageActive || pages.isEmpty) return pageViewIndex;
+    return mangaSpreadFirstPage(
+      pageViewIndex,
+      firstPageSolo: _firstPageSolo,
+    ).clamp(0, pages.length - 1).toInt();
   }
 
   /// Converts an actual [pages] array index to a page view index
@@ -2417,23 +2644,30 @@ class _MangaChapterPageGalleryState
   int _actualToPageViewIndex(int actualIndex) {
     if (_tvSpreadActive) return _tvSpreadIndex(actualIndex);
     if (!_isDoublePageActive) return actualIndex;
-    return actualIndex ~/ 2;
+    return mangaSpreadViewIndexForPage(
+      actualIndex,
+      firstPageSolo: _firstPageSolo,
+    );
   }
 
   /// Total page count as seen by the page view controller.
   /// In double page mode, each PV page shows 2 actual pages.
   int get _pageViewPageCount {
     if (_tvSpreadActive) return _tvPairs.length;
-    return _isDoublePageActive ? (pages.length / 2).ceil() : pages.length;
+    return _isDoublePageActive
+        ? mangaSpreadViewCount(pages.length, firstPageSolo: _firstPageSolo)
+        : pages.length;
   }
 
   bool _isContinuousMode() {
-    final readerMode = ref.read(_currentReaderMode);
-    return readerMode == ReaderMode.verticalContinuous ||
-        readerMode == ReaderMode.webtoon ||
-        readerMode == ReaderMode.horizontalContinuous ||
-        readerMode == ReaderMode.horizontalContinuousRTL;
+    return _isContinuousReaderMode(ref.watch(_currentReaderMode));
   }
+
+  bool _isContinuousReaderMode(ReaderMode? mode) =>
+      mode == ReaderMode.verticalContinuous ||
+      mode == ReaderMode.webtoon ||
+      mode == ReaderMode.horizontalContinuous ||
+      mode == ReaderMode.horizontalContinuousRTL;
 }
 
 /// Translucent hint drawn when "Afficher les zones tactiles (superposition)"

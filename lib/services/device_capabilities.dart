@@ -15,11 +15,18 @@ class DeviceCapabilities {
   DeviceCapabilities._();
 
   static int _physicalMemoryMB = 0;
+  static bool _isTelevision = false;
   static bool _initialized = false;
 
   // ── Public API ─────────────────────────────────────────────────────────
 
   static int get physicalMemoryMB => _physicalMemoryMB;
+
+  /// Whether the host is an Android TV / Leanback device.
+  ///
+  /// Cached at startup. False on every other platform, where the reader falls
+  /// back to `MediaQuery.navigationMode` and the window width.
+  static bool get isTelevision => _isTelevision;
 
   /// low  = < 3 GB  (e.g. iPhone 7/8, SE, budget Android)
   /// mid  = 3–5 GB  (iPhone 11/12 mini, mid-range Android)
@@ -45,6 +52,9 @@ class DeviceCapabilities {
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         final mb = await _fetchPhysicalMemoryMB();
         if (mb != null && mb > 0) _physicalMemoryMB = mb;
+      }
+      if (!kIsWeb && Platform.isAndroid) {
+        _isTelevision = await _fetchIsTelevision() ?? false;
       }
     } catch (_) {}
     _applyAdaptiveImageCache();
@@ -94,6 +104,14 @@ class DeviceCapabilities {
         return await const MethodChannel('com.watchtower.app.device_capabilities')
             .invokeMethod<int>('getPhysicalMemoryMB');
       }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<bool?> _fetchIsTelevision() async {
+    try {
+      return await const MethodChannel('com.watchtower.app.device_capabilities')
+          .invokeMethod<bool>('isTelevision');
     } catch (_) {}
     return null;
   }

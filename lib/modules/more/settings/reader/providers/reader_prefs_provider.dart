@@ -63,6 +63,20 @@ class _StringPref extends Notifier<String> {
   }
 }
 
+class _DoublePref extends Notifier<double> {
+  _DoublePref(this._key, this._default);
+  final String _key;
+  final double _default;
+
+  @override
+  double build() => _read(_key, _default);
+
+  void set(double v) {
+    _write(_key, v);
+    state = v;
+  }
+}
+
 NotifierProvider<_BoolPref, bool> _boolPref(String key, bool def) =>
     NotifierProvider<_BoolPref, bool>(() => _BoolPref(key, def));
 
@@ -71,6 +85,9 @@ NotifierProvider<_IntPref, int> _intPref(String key, int def) =>
 
 NotifierProvider<_StringPref, String> _stringPref(String key, String def) =>
     NotifierProvider<_StringPref, String>(() => _StringPref(key, def));
+
+NotifierProvider<_DoublePref, double> _doublePref(String key, double def) =>
+    NotifierProvider<_DoublePref, double>(() => _DoublePref(key, def));
 
 // ── En cours ────────────────────────────────────────────────────────────────
 
@@ -196,3 +213,47 @@ const kZoomStartOptions = <String>['auto', 'left', 'right', 'center'];
 const kVerticalNavigatorOptions = <String>['none', 'left', 'right', 'both'];
 
 const kMenuHideSensitivityOptions = <int>[0, 1, 2];
+
+// ── Android TV ──────────────────────────────────────────────────────────────
+
+/// Where the reader puts its controls on a television.
+///
+/// `auto` keeps the rail on the left and only shows it when the TV layout is
+/// active; `left`/`right` force one side, `off` restores the bottom bar.
+const kTvSideRailOptions = <String>['auto', 'left', 'right', 'off'];
+
+const kTvDefaultReaderModeOptions = <String>[
+  'inherit',
+  'vertical',
+  'ltr',
+  'rtl',
+];
+
+const kTvDefaultPageModeOptions = <String>['auto', 'always', 'never'];
+
+const double kTvTextScaleMin = 1.0;
+const double kTvTextScaleMax = 1.75;
+const double kTvTextScaleStep = 0.05;
+
+/// `auto` (default), `left`, `right` or `off`.
+final tvSideRailProvider = _stringPref('tv_side_rail', 'auto');
+
+/// Extra scale applied to the reader chrome (bars, rail, settings panel).
+///
+/// The manga page itself is never scaled: it keeps its own fit/zoom controls.
+final tvTextScaleProvider = _doublePref('tv_text_scale', 1.3);
+
+/// Reading mode used on TV when the manga has no per-title preference.
+final tvDefaultReaderModeProvider = _stringPref(
+  'tv_default_reader_mode',
+  'inherit',
+);
+
+/// Double-page default on TV when the manga has no per-title preference.
+final tvDefaultPageModeProvider = _stringPref('tv_default_page_mode', 'auto');
+
+/// Show the cover alone before the first spread (standard manga pairing).
+final tvFirstPageSoloProvider = _boolPref('tv_first_page_solo', true);
+
+/// Enable the rail's page zoom buttons and the +/- keys on TV.
+final tvRemoteZoomProvider = _boolPref('tv_remote_zoom', true);

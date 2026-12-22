@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
+import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_provider.dart';
+import 'package:watchtower/services/device_capabilities.dart';
 
 /// UI scale (zoom) shared by the Advanced Settings slider and the desktop
 /// Ctrl+wheel gesture.
@@ -57,7 +59,13 @@ class UiScaleScope extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scale = ref.watch(uiScaleProvider);
+    // A TV reports ~960×540 dp, so its default text is unreadable at ten feet.
+    // The reader's TV scale is applied app-wide; the reader then only uses it
+    // for its rail dimensions.
+    final tvScale = DeviceCapabilities.isTelevision
+        ? ref.watch(tvTextScaleProvider).clamp(1.0, 1.75).toDouble()
+        : 1.0;
+    final scale = ref.watch(uiScaleProvider) * tvScale;
     if (scale == 1.0) return child;
     return MediaQuery(
       data: MediaQuery.of(
