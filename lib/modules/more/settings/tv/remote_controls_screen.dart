@@ -8,6 +8,8 @@ import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/remote_bindings.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
 
+import 'remote_mockup.dart';
+
 /// Strings for the remote page.
 ///
 /// Kept here rather than in the ARB files on purpose: adding twenty keys there
@@ -21,9 +23,14 @@ class _S {
       fr ? 'Télécommande et manettes' : 'Remote and controllers';
   String get intro => fr
       ? 'Chaque touche peut faire autre chose. Choisis le type de contrôleur, '
-            'puis touche une action pour lui apprendre une touche.'
-      : 'Every key can do something else. Pick the controller type, then tap an '
-            'action to teach it a key.';
+            'puis touche un bouton de la maquette pour lui apprendre une touche.'
+      : 'Every key can do something else. Pick the controller type, then tap a '
+            'button on the mockup to teach it a key.';
+  String get mockupHint => fr
+      ? 'Les flèches montrent ce que fait chaque bouton. Touche un bouton ou son '
+            'étiquette pour le modifier.'
+      : 'The arrows show what each button does. Tap a button or its label to '
+            'change it.';
   String get profile => fr ? 'Type de contrôleur' : 'Controller type';
   String get resetProfile =>
       fr ? 'Réinitialiser ce profil' : 'Reset this profile';
@@ -116,6 +123,27 @@ class _RemoteControlsScreenState extends ConsumerState<RemoteControlsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: Text(
               bindings.profile.hintFor(_lang),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: RemoteMockup(
+              profile: bindings.profile,
+              bindings: bindings,
+              language: _lang,
+              keyLabel: keyLabel,
+              onButton: _capture,
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              strings.mockupHint,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
