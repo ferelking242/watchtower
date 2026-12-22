@@ -334,6 +334,23 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final filtered = _filteredSources;
+    final content = _query.isNotEmpty
+        ? (filtered.isEmpty
+              ? _EmptyFiltersState(
+                  hasFilters: _hasActiveFilters,
+                  onClear: _clearFilters,
+                  cs: cs,
+                  isDark: isDark,
+                )
+              : _buildResults(context, filtered, query, cs))
+        : _IdleSourcesList(
+            sources: filtered,
+            hasFilters: _hasActiveFilters,
+            onClear: _clearFilters,
+            onTapSource: (source) => _openSource(context, source),
+            cs: cs,
+            isDark: isDark,
+          );
 
     return Scaffold(
       appBar: AppBar(
@@ -472,34 +489,22 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           ],
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: _query.isNotEmpty
-                ? (filtered.isEmpty
-                      ? _EmptyFiltersState(
-                          hasFilters: _hasActiveFilters,
-                          onClear: _clearFilters,
-                          cs: cs,
-                          isDark: isDark,
-                        )
-                      : _buildResults(context, filtered, query, cs))
-                : _IdleSourcesList(
-                    sources: filtered,
-                    hasFilters: _hasActiveFilters,
-                    onClear: _clearFilters,
-                    onTapSource: (source) => _openSource(context, source),
-                    cs: cs,
-                    isDark: isDark,
+      body: _isTv
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: content),
+                SizedBox(
+                  width: 620,
+                  child: TvSearchKeyboard(
+                    controller: _textEditingController,
+                    sidePanel: true,
+                    onSubmit: () => _submitQuery(_textEditingController.text),
                   ),
-          ),
-          if (_isTv)
-            TvSearchKeyboard(
-              controller: _textEditingController,
-              onSubmit: () => _submitQuery(_textEditingController.text),
-            ),
-        ],
-      ),
+                ),
+              ],
+            )
+          : content,
     );
   }
 

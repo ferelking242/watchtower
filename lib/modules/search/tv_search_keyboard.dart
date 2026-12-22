@@ -59,11 +59,16 @@ class TvSearchKeyboard extends StatefulWidget {
   final VoidCallback onSubmit;
   final bool autofocus;
 
+  /// Draws the keyboard as the right-hand panel of a two-pane TV search
+  /// screen instead of a full-width strip under the results.
+  final bool sidePanel;
+
   const TvSearchKeyboard({
     super.key,
     required this.controller,
     required this.onSubmit,
     this.autofocus = true,
+    this.sidePanel = false,
   });
 
   @override
@@ -278,9 +283,17 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     return Container(
       decoration: BoxDecoration(
         color: cs.surface,
-        border: Border(
-          top: BorderSide(color: cs.outlineVariant.withValues(alpha: .45)),
-        ),
+        border: widget.sidePanel
+            ? Border(
+                left: BorderSide(
+                  color: cs.outlineVariant.withValues(alpha: .45),
+                ),
+              )
+            : Border(
+                top: BorderSide(
+                  color: cs.outlineVariant.withValues(alpha: .45),
+                ),
+              ),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Focus(
