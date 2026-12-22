@@ -30,6 +30,14 @@ class SharedSearchHeader extends StatelessWidget {
   final ValueChanged<String> onSubmit;
   final ValueChanged<String> onChanged;
 
+  /// Whether the field should take focus as soon as it is built. TV search
+  /// screens put the focus on their own keypad instead.
+  final bool autofocus;
+
+  /// Read-only fields never open the platform IME. TV search uses this because
+  /// the remote-driven [TvSearchKeyboard] supplies the text.
+  final bool readOnly;
+
   /// Starts voice dictation. When null no microphone is shown inside the field.
   final VoidCallback? onMic;
 
@@ -50,6 +58,8 @@ class SharedSearchHeader extends StatelessWidget {
     required this.onBack,
     required this.onSubmit,
     required this.onChanged,
+    this.autofocus = true,
+    this.readOnly = false,
     this.focusNode,
     this.hint,
     this.onMic,
@@ -81,7 +91,8 @@ class SharedSearchHeader extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
-                autofocus: true,
+                autofocus: autofocus,
+                readOnly: readOnly,
                 textInputAction: TextInputAction.search,
                 onSubmitted: onSubmit,
                 onChanged: onChanged,

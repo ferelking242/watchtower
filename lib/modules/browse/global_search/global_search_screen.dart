@@ -18,6 +18,7 @@ import 'package:watchtower/modules/browse/widgets/browse_source_filter_menu.dart
 import 'package:watchtower/modules/manga/detail/widgets/migrate_screen.dart';
 import 'package:watchtower/modules/manga/home/manga_home_screen.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/modules/search/tv_search_keyboard.dart';
 import 'package:watchtower/modules/watch/home/watch_extension_home_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/router/router.dart';
@@ -207,7 +208,21 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   void initState() {
     super.initState();
     _textEditingController.text = widget.search ?? "";
+    _textEditingController.addListener(_syncQueryWithField);
   }
+
+  /// Programmatic edits from the TV keypad do not fire TextField.onChanged.
+  /// Mirror the empty-field reset here so clearing the query returns to the
+  /// idle sources list on TV too.
+  void _syncQueryWithField() {
+    if (!mounted) return;
+    if (_textEditingController.text.trim().isEmpty && _query.isNotEmpty) {
+      setState(() => _query = "");
+    }
+  }
+
+  bool get _isTv =>
+      MediaQuery.maybeOf(context)?.navigationMode == NavigationMode.directional;
 
   void _clearFilters() {
     setState(() {
@@ -330,6 +345,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             Expanded(
               child: SharedSearchHeader(
                 controller: _textEditingController,
+                autofocus: !_isTv,
+                readOnly: _isTv,
                 hint: l10n.browse_global_search_hint,
                 onBack: () {
                   if (context.canPop()) {
@@ -476,6 +493,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                     isDark: isDark,
                   ),
           ),
+          if (_isTv)
+            TvSearchKeyboard(
+              controller: _textEditingController,
+              onSubmit: () => _submitQuery(_textEditingController.text),
+            ),
         ],
       ),
     );
@@ -642,6 +664,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   @override
   void dispose() {
+    _textEditingController.removeListener(_syncQueryWithField);
     _textEditingController.dispose();
     super.dispose();
   }
