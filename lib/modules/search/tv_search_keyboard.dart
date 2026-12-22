@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 
 /// Letter sets of the numeric keypad used by old phones.
 ///
-/// 2–6 and 8 carry three letters, 7 and 9 carry four. 1 keeps the punctuation
-/// row and 0 inserts a space, so a TV remote can type a query without opening
-/// the Android IME.
+/// 2–6 and 8 carry three letters, 7 and 9 carry four. This mapping is only
+/// used for the physical 1–9 keys of a TV remote: the on-screen keyboard stays
+/// a YouTube-TV-style letter grid.
 const Map<String, String> kTvT9Letters = {
   '1': '.,?!',
   '2': 'ABC',
@@ -20,15 +20,40 @@ const Map<String, String> kTvT9Letters = {
   '9': 'WXYZ',
 };
 
+/// Accented forms offered above the keyboard for the focused letter.
+const Map<String, List<String>> kTvLetterVariants = {
+  'A': ['à', 'á', 'â', 'ä', 'ã', 'å', 'ā', 'æ'],
+  'C': ['ç', 'ć', 'č'],
+  'D': ['ď'],
+  'E': ['é', 'è', 'ê', 'ë', 'ē', 'ė', 'ę'],
+  'G': ['ğ'],
+  'I': ['í', 'ì', 'î', 'ï', 'ī', 'į'],
+  'L': ['ł'],
+  'N': ['ñ', 'ń'],
+  'O': ['ó', 'ò', 'ô', 'ö', 'õ', 'ø', 'ō', 'œ'],
+  'R': ['ř'],
+  'S': ['ś', 'š', 'ş', 'ß'],
+  'T': ['ť'],
+  'U': ['ú', 'ù', 'û', 'ü', 'ū'],
+  'Y': ['ý', 'ÿ'],
+  'Z': ['ź', 'ż', 'ž'],
+};
+
 @visibleForTesting
 String tvT9LettersForDigit(String digit) => kTvT9Letters[digit] ?? '';
 
+@visibleForTesting
+List<String> tvLetterVariants(String letter) =>
+    kTvLetterVariants[letter] ?? const <String>[];
+
 /// On-screen search keyboard for Android TV.
 ///
-/// YouTube TV puts a letter grid on the left and the destructive/confirm
-/// actions on the right. This does the same, then adds a T9 keypad so the
-/// numeric remote keys can be used exactly like an old flip phone: press 2
-/// repeatedly for A, B, C; 7 and 9 cycle through four letters.
+/// Mirrors YouTube TV: a letter grid, a backspace key at the end of the first
+/// row, and SPACE / CLEAR / SEARCH underneath. When a letter is focused its
+/// accented forms are shown in a strip above the grid (E → é è ê ë …).
+///
+/// The numeric 1–9 remote keys keep the old phone behaviour: 2 cycles A, B, C,
+/// 7 and 9 cycle through four letters. That is the only place T9 is used.
 class TvSearchKeyboard extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback onSubmit;
@@ -50,18 +75,12 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     ['A', 'B', 'C', 'D', 'E', 'F', 'G'],
     ['H', 'I', 'J', 'K', 'L', 'M', 'N'],
     ['O', 'P', 'Q', 'R', 'S', 'T', 'U'],
-    ['V', 'W', 'X', 'Y', 'Z'],
+    ['V', 'W', 'X', 'Y', 'Z', '-', "'"],
   ];
 
-  static const _digits = <List<String>>[
-    ['1', '2', '3'],
-    ['4', '5', '6'],
-    ['7', '8', '9'],
-  ];
+  String? _focusedLetter;
 
-  bool _t9 = false;
-
-  /// Multi-tap state: the digit pressed last and how many letters were cycled.
+  /// Multi-tap state for the physical numeric keys.
   String? _lastDigit;
   int _cycle = 0;
   DateTime? _lastPress;
@@ -143,6 +162,11 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     _insert(letter.toLowerCase());
   }
 
+  void _typeVariant(String variant) {
+    _resetT9();
+    _insert(variant);
+  }
+
   void _typeDigit(String digit) {
     final letters = kTvT9Letters[digit];
     if (letters == null || letters.isEmpty) return;
@@ -185,12 +209,18 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     widget.onSubmit();
   }
 
+  void _onLetterFocused(String letter, bool focused) {
+    if (!focused || _focusedLetter == letter || !mounted) return;
+    setState(() => _focusedLetter = letter);
+  }
+
   KeyEventResult _handleHardwareKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.backspace || key == LogicalKeyboardKey.delete) {
+    if (key == LogicalKeyboardKey.backspace ||
+        key == LogicalKeyboardKey.delete) {
       _backspace();
       return KeyEventResult.handled;
     }
@@ -252,7 +282,7 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
           top: BorderSide(color: cs.outlineVariant.withValues(alpha: .45)),
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Focus(
         focusNode: _keyboardFocus,
         canRequestFocus: false,
@@ -260,16 +290,15 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
         onKeyEvent: _handleHardwareKey,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: Row(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
-                  child: _t9 ? _buildT9Grid(cs) : _buildLetterGrid(cs),
-                ),
-                const SizedBox(width: 14),
-                SizedBox(width: 148, child: _buildActions(cs, localizations)),
+                _buildVariantBar(cs),
+                const SizedBox(height: 4),
+                _buildLetterRows(cs),
+                const SizedBox(height: 6),
+                _buildBottomActions(cs, localizations),
               ],
             ),
           ),
@@ -278,28 +307,26 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     );
   }
 
-  Widget _buildLetterGrid(ColorScheme cs) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final row in _rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
+  Widget _buildVariantBar(ColorScheme cs) {
+    final letter = _focusedLetter;
+    final variants = letter == null ? const <String>[] : tvLetterVariants(letter);
+    return SizedBox(
+      height: 36,
+      child: variants.isEmpty
+          ? const SizedBox.shrink()
+          : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final letter in row)
+                for (final variant in variants)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: _TvKey(
-                      width: 52,
-                      height: 42,
-                      autofocus: widget.autofocus &&
-                          letter == _rows.first.first,
-                      semanticLabel: letter,
-                      onTap: () => _typeLetter(letter),
+                      width: 38,
+                      height: 34,
+                      semanticLabel: 'Lettre $variant',
+                      onTap: () => _typeVariant(variant),
                       child: Text(
-                        letter,
+                        variant,
                         style: TextStyle(
                           color: cs.onSurface,
                           fontSize: 15,
@@ -310,178 +337,126 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
                   ),
               ],
             ),
-          ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _TvKey(
-              width: 110,
-              height: 40,
-              semanticLabel: '123',
-              onTap: () => setState(() => _t9 = true),
-              child: Text(
-                '123',
-                style: TextStyle(
-                  color: cs.primary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
     );
   }
 
-  Widget _buildT9Grid(ColorScheme cs) {
+  Widget _buildLetterRows(ColorScheme cs) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final row in _digits)
+        for (var rowIndex = 0; rowIndex < _rows.length; rowIndex++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: 5),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (final digit in row)
+                for (final letter in _rows[rowIndex])
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.only(right: 5),
                     child: _TvKey(
-                      width: 104,
-                      height: 46,
-                      semanticLabel: '$digit ${tvT9LettersForDigit(digit)}',
-                      onTap: () => _typeDigit(digit),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            digit,
-                            style: TextStyle(
-                              color: cs.onSurface,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              height: 1,
-                            ),
-                          ),
-                          Text(
-                            tvT9LettersForDigit(digit),
-                            style: TextStyle(
-                              color: cs.onSurface.withValues(alpha: .62),
-                              fontSize: 8.5,
-                              letterSpacing: .4,
-                              height: 1.2,
-                            ),
-                          ),
-                        ],
+                      width: 52,
+                      height: 40,
+                      autofocus: widget.autofocus &&
+                          rowIndex == 0 &&
+                          letter == _rows.first.first,
+                      semanticLabel: letter,
+                      onTap: () => _typeLetter(letter),
+                      onFocusChange: (focused) =>
+                          _onLetterFocused(letter, focused),
+                      child: Text(
+                        letter,
+                        style: TextStyle(
+                          color: cs.onSurface,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                    ),
+                  ),
+                if (rowIndex == 0)
+                  _TvKey(
+                    width: 52,
+                    height: 40,
+                    semanticLabel: 'Backspace',
+                    onTap: _backspace,
+                    child: Icon(
+                      Icons.backspace_outlined,
+                      size: 18,
+                      color: cs.onSurface,
                     ),
                   ),
               ],
             ),
           ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _TvKey(
-              width: 104,
-              height: 40,
-              semanticLabel: 'ABC',
-              onTap: () => setState(() => _t9 = false),
-              child: Text(
-                'ABC',
-                style: TextStyle(
-                  color: cs.primary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            _TvKey(
-              width: 104,
-              height: 40,
-              semanticLabel: '0',
-              onTap: _insertSpace,
-              child: Text(
-                '0',
-                style: TextStyle(
-                  color: cs.onSurface,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
       ],
     );
   }
 
-  Widget _buildActions(ColorScheme cs, MaterialLocalizations localizations) {
-    return Column(
+  Widget _buildBottomActions(
+    ColorScheme cs,
+    MaterialLocalizations localizations,
+  ) {
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _actionKey(
+        _bottomKey(
           cs,
-          icon: Icons.backspace_outlined,
-          label: localizations.keyboardKeyBackspace,
-          onTap: _backspace,
-        ),
-        _actionKey(
-          cs,
-          icon: Icons.clear_all,
-          label: localizations.clearButtonTooltip,
-          onTap: _clear,
-        ),
-        _actionKey(
-          cs,
+          width: 170,
           icon: Icons.space_bar,
-          label: localizations.keyboardKeySpace,
+          label: localizations.keyboardKeySpace.toUpperCase(),
           onTap: _insertSpace,
         ),
-        _actionKey(
+        const SizedBox(width: 6),
+        _bottomKey(
           cs,
+          width: 132,
+          icon: Icons.clear_all,
+          label: localizations.clearButtonTooltip.toUpperCase(),
+          onTap: _clear,
+        ),
+        const SizedBox(width: 6),
+        _bottomKey(
+          cs,
+          width: 170,
           icon: Icons.search,
-          label: localizations.searchFieldLabel,
+          label: localizations.searchFieldLabel.toUpperCase(),
           onTap: _submit,
         ),
       ],
     );
   }
 
-  Widget _actionKey(
+  Widget _bottomKey(
     ColorScheme cs, {
+    required double width,
     required IconData icon,
     required String label,
     required VoidCallback onTap,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: _TvKey(
-        width: 148,
-        height: 42,
-        semanticLabel: label,
-        onTap: onTap,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17, color: cs.onSurface),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: cs.onSurface,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
+    return _TvKey(
+      width: width,
+      height: 38,
+      semanticLabel: label,
+      onTap: onTap,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: cs.onSurface),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: cs.onSurface,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: .3,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -499,6 +474,7 @@ class _TvKey extends StatefulWidget {
   final double width;
   final double height;
   final String semanticLabel;
+  final ValueChanged<bool>? onFocusChange;
 
   const _TvKey({
     required this.child,
@@ -507,6 +483,7 @@ class _TvKey extends StatefulWidget {
     required this.height,
     required this.semanticLabel,
     this.autofocus = false,
+    this.onFocusChange,
   });
 
   @override
@@ -532,6 +509,7 @@ class _TvKeyState extends State<_TvKey> {
             if (mounted && focused != _focused) {
               setState(() => _focused = focused);
             }
+            widget.onFocusChange?.call(focused);
           },
           focusColor: Colors.transparent,
           borderRadius: BorderRadius.circular(9),

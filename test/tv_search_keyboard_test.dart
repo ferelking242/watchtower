@@ -4,13 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
 
 void main() {
-  test('maps digits like an old phone keypad', () {
+  test('maps the physical digits like an old phone keypad', () {
     expect(tvT9LettersForDigit('2'), 'ABC');
     expect(tvT9LettersForDigit('6'), 'MNO');
     expect(tvT9LettersForDigit('7'), 'PQRS');
     expect(tvT9LettersForDigit('8'), 'TUV');
     expect(tvT9LettersForDigit('9'), 'WXYZ');
     expect(tvT9LettersForDigit('0'), '');
+  });
+
+  test('offers the accents of the focused letter', () {
+    expect(tvLetterVariants('E'), containsAll(['é', 'è', 'ê', 'ë']));
+    expect(tvLetterVariants('C'), contains('ç'));
+    expect(tvLetterVariants('B'), isEmpty);
   });
 
   testWidgets('letter grid types and the action keys edit the field', (
@@ -48,7 +54,9 @@ void main() {
     expect(submitted, isTrue);
   });
 
-  testWidgets('T9 cycles three letters on 2 and four on 7', (tester) async {
+  testWidgets('physical 1-9 keys cycle T9 letters, not an on-screen pad', (
+    tester,
+  ) async {
     final controller = TextEditingController();
     await tester.pumpWidget(
       MaterialApp(
@@ -62,28 +70,51 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('123'));
-    await tester.pump();
+    expect(find.text('123'), findsNothing);
 
-    await tester.tap(find.text('2'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.text, 'a');
-    await tester.tap(find.text('2'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.pump(const Duration(milliseconds: 50));
     expect(controller.text, 'b');
-    await tester.tap(find.text('2'));
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.text, 'c');
 
-    await tester.tap(find.text('7'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('7'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('7'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
     await tester.pump(const Duration(milliseconds: 50));
-    await tester.tap(find.text('7'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
     await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.text, 'cs');
+    expect(controller.text, 'bs');
+  });
+
+  testWidgets('focusing E shows its accents and an accent can be inserted', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TvSearchKeyboard(
+            controller: controller,
+            onSubmit: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+    }
+    expect(find.text('é'), findsOneWidget);
+    expect(find.text('è'), findsOneWidget);
+
+    await tester.tap(find.text('é'));
+    await tester.pump();
+    expect(controller.text, 'é');
   });
 
   testWidgets('D-pad select activates the focused key', (tester) async {
@@ -125,14 +156,8 @@ void main() {
     await tester.pump();
     expect(controller.text, 'a');
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-    await tester.pump(const Duration(milliseconds: 50));
-    await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(controller.text, 'ab');
-
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
-    expect(controller.text, 'a');
+    expect(controller.text, isEmpty);
   });
 }
