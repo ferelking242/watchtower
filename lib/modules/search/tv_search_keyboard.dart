@@ -301,7 +301,8 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _handleHardwareKey,
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: Column(
