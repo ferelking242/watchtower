@@ -8,30 +8,30 @@ import 'package:watchtower/utils/mock_isar.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('migrates stored paged reader settings to the strip default', () async {
+  test('migrates stored continuous reader settings to paged defaults', () async {
     SharedPreferences.setMockInitialValues({});
     final isar = MockIsar();
     final settings = Settings()
       ..id = kSettingsId
-      ..defaultReaderMode = ReaderMode.vertical
+      ..defaultReaderMode = ReaderMode.verticalContinuous
       ..showPageGaps = true
       ..cropBorders = true
       ..personalReaderModeList = [
         PersonalReaderMode()
           ..mangaId = 7
-          ..readerMode = ReaderMode.vertical,
+          ..readerMode = ReaderMode.verticalContinuous,
       ];
     isar.seed<Settings>(kSettingsId, settings);
 
     await migrateReaderDefaults(isar: isar);
 
     final stored = isar.settings.getSync(kSettingsId)!;
-    expect(stored.defaultReaderMode, ReaderMode.verticalContinuous);
+    expect(stored.defaultReaderMode, ReaderMode.vertical);
     expect(stored.showPageGaps, isFalse);
     expect(stored.cropBorders, isFalse);
     expect(
       stored.personalReaderModeList!.single.readerMode,
-      ReaderMode.verticalContinuous,
+      ReaderMode.vertical,
     );
   });
 
@@ -45,14 +45,14 @@ void main() {
     await migrateReaderDefaults(isar: isar);
 
     final stored = isar.settings.getSync(kSettingsId)!
-      ..defaultReaderMode = ReaderMode.vertical;
+      ..defaultReaderMode = ReaderMode.verticalContinuous;
     isar.settings.putAllSync([stored]);
 
     await migrateReaderDefaults(isar: isar);
 
     expect(
       isar.settings.getSync(kSettingsId)!.defaultReaderMode,
-      ReaderMode.vertical,
+      ReaderMode.verticalContinuous,
     );
   });
 }

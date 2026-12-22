@@ -159,33 +159,35 @@ void healSettingsRecord({required Isar isar}) {
 }
 
 
-const _readerContinuousDefaultsMigrationKey = 'readerContinuousDefaultsV2';
+const _readerPagedDefaultsMigrationKey = 'readerPagedDefaultsV3';
 
 /// Aligns stored reader settings with the default this build ships.
 ///
-/// The reader now opens every manga as a gap-free vertical strip, which is
-/// what webtoons and long-strip scans expect. A stored `vertical` value was
-/// the old default rather than a deliberate choice, so it is migrated too.
-/// Border cropping is turned off because it was the source of the seams and
-/// the clipped speech bubbles; the user can re-enable any of these settings.
+/// A continuous strip joins separate page images into one column and, on TV,
+/// leaves pages of different widths centred independently. That reads as
+/// merged/seamed pages and a zigzagging strip. Paged vertical keeps every page
+/// separate, matching Mihon, so stored continuous modes are moved back to it.
+/// Page gaps and border cropping are turned off because both change the strip
+/// layout after it is measured; the user can re-enable any of these settings.
 Future<void> migrateReaderDefaults({required Isar isar}) async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_readerContinuousDefaultsMigrationKey) ?? false) return;
+    if (prefs.getBool(_readerPagedDefaultsMigrationKey) ?? false) return;
 
     final stored = isar.settings.getSync(kSettingsId);
     if (stored != null) {
       var modeChanged = false;
       final modes = (stored.personalReaderModeList ?? <PersonalReaderMode>[])
           .map((mode) {
-            if (mode.readerMode != ReaderMode.vertical) return mode;
+            if (mode.readerMode != ReaderMode.verticalContinuous) return mode;
             modeChanged = true;
             return PersonalReaderMode()
               ..mangaId = mode.mangaId
-              ..readerMode = ReaderMode.verticalContinuous;
+              ..readerMode = ReaderMode.vertical;
           })
           .toList();
-      final defaultChanged = stored.defaultReaderMode == ReaderMode.vertical;
+      final defaultChanged =
+          stored.defaultReaderMode == ReaderMode.verticalContinuous;
       if (modeChanged ||
           defaultChanged ||
           stored.showPageGaps != false ||
@@ -194,7 +196,7 @@ Future<void> migrateReaderDefaults({required Isar isar}) async {
           isar.settings.putAllSync([
             stored
               ..defaultReaderMode = defaultChanged
-                  ? ReaderMode.verticalContinuous
+                  ? ReaderMode.vertical
                   : stored.defaultReaderMode
               ..personalReaderModeList = modes
               ..showPageGaps = false
@@ -203,7 +205,7 @@ Future<void> migrateReaderDefaults({required Isar isar}) async {
         });
       }
     }
-    await prefs.setBool(_readerContinuousDefaultsMigrationKey, true);
+    await prefs.setBool(_readerPagedDefaultsMigrationKey, true);
   } catch (e, st) {
     AppLogger.log(
       'migrateReaderDefaults: correction des défauts de lecture ignorée',

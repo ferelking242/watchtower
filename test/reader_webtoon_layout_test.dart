@@ -47,9 +47,9 @@ void main() {
   });
 
   group('reader defaults', () {
-    test('open in a gap-free vertical strip', () {
+    test('open in paged vertical like Mihon', () {
       final settings = Settings();
-      expect(settings.defaultReaderMode, ReaderMode.verticalContinuous);
+      expect(settings.defaultReaderMode, ReaderMode.vertical);
       expect(settings.showPageGaps, isFalse);
     });
   });

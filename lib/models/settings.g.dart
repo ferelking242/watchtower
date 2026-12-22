@@ -1832,7 +1832,7 @@ Settings _settingsDeserialize(
         _SettingsdefaultReaderModeValueEnumMap[reader.readByteOrNull(
           offsets[45],
         )] ??
-        ReaderMode.verticalContinuous,
+        ReaderMode.vertical,
     defaultSkipIntroLength: reader.readLongOrNull(offsets[46]),
     deleteDownloadAfterReading: reader.readBoolOrNull(offsets[48]),
     disableSectionType:
@@ -2228,7 +2228,7 @@ P _settingsDeserializeProp<P>(
       return (_SettingsdefaultReaderModeValueEnumMap[reader.readByteOrNull(
                 offset,
               )] ??
-              ReaderMode.verticalContinuous)
+              ReaderMode.vertical)
           as P;
     case 46:
       return (reader.readLongOrNull(offset)) as P;
@@ -23167,7 +23167,7 @@ PersonalReaderMode _personalReaderModeDeserialize(
         _PersonalReaderModereaderModeValueEnumMap[reader.readByteOrNull(
           offsets[1],
         )] ??
-        ReaderMode.verticalContinuous,
+        ReaderMode.vertical,
   );
   return object;
 }
@@ -23185,7 +23185,7 @@ P _personalReaderModeDeserializeProp<P>(
       return (_PersonalReaderModereaderModeValueEnumMap[reader.readByteOrNull(
                 offset,
               )] ??
-              ReaderMode.verticalContinuous)
+              ReaderMode.vertical)
           as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
