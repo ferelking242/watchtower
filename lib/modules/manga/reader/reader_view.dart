@@ -2359,7 +2359,7 @@ class _MangaChapterPageGalleryState
         .take(4)
         .where((page) => page.loadedWidth != null && page.loadedHeight != null)
         .toList();
-    if (sample.isEmpty) return TvReaderMode.spread;
+    if (sample.length < 2) return TvReaderMode.spread;
     final looksLikeWebtoon = sample.every(
       (page) => page.loadedHeight! > page.loadedWidth! * 2.5,
     );
