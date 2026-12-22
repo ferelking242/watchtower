@@ -19,6 +19,7 @@ class TvSpreadView extends StatefulWidget {
   final bool reverse;
   final BackgroundColor backgroundColor;
   final ValueChanged<int> onPageChanged;
+  final VoidCallback? onPageSized;
 
   const TvSpreadView({
     super.key,
@@ -28,6 +29,7 @@ class TvSpreadView extends StatefulWidget {
     required this.reverse,
     required this.backgroundColor,
     required this.onPageChanged,
+    this.onPageSized,
   });
 
   @override
@@ -105,6 +107,7 @@ class TvSpreadViewState extends State<TvSpreadView> {
           pages: widget.pages,
           indices: widget.reverse ? pair.reversed.toList() : pair,
           backgroundColor: widget.backgroundColor,
+          onPageSized: widget.onPageSized,
         );
       },
     );
@@ -115,12 +118,14 @@ class TvSpreadPage extends ConsumerWidget {
   final List<UChapDataPreload> pages;
   final List<int> indices;
   final BackgroundColor backgroundColor;
+  final VoidCallback? onPageSized;
 
   const TvSpreadPage({
     super.key,
     required this.pages,
     required this.indices,
     required this.backgroundColor,
+    this.onPageSized,
   });
 
   @override
@@ -164,23 +169,119 @@ class TvSpreadPage extends ConsumerWidget {
               for (final index in ordered)
                 SizedBox(
                   height: 1200,
-                  child: Image(
-                    image: pages[index].getImageProvider(ref, true),
-                    fit: BoxFit.contain,
-                    height: 1200,
-                    filterQuality: FilterQuality.high,
-                    gaplessPlayback: true,
-                    errorBuilder: (context, error, stackTrace) => const SizedBox(
-                      width: 800,
-                      height: 1200,
-                      child: Icon(Icons.broken_image_outlined, size: 64),
-                    ),
+                  child: _TvPageImage(
+                    page: pages[index],
+                    onSized: onPageSized,
                   ),
                 ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+
+/// Draws one page and reports its intrinsic size the first time it decodes.
+/// The spread pairing and the TV auto layout need those dimensions to know
+/// which pages are wide and whether the chapter is a webtoon strip.
+class _TvPageImage extends ConsumerStatefulWidget {
+  final UChapDataPreload page;
+  final VoidCallback? onSized;
+
+  const _TvPageImage({required this.page, this.onSized});
+
+  @override
+  ConsumerState<_TvPageImage> createState() => _TvPageImageState();
+}
+
+class _TvPageImageState extends ConsumerState<_TvPageImage> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TvPageImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(widget.page, oldWidget.page)) _resolve();
+  }
+
+  void _removeListener() {
+    if (_stream != null && _listener != null) {
+      _stream!.removeListener(_listener!);
+    }
+    _stream = null;
+    _listener = null;
+  }
+
+  void _resolve() {
+    if (widget.page.loadedWidth != null) return;
+    _removeListener();
+    final provider = widget.page.getImageProvider(ref, true);
+    final stream = provider.resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, synchronousCall) {
+        if (widget.page.loadedWidth == null) {
+          // Match ImageViewVertical's contract: these are rendered sizes, not
+          // intrinsic pixels, so a later cinema switch keeps its placeholders
+          // one screen wide instead of thousands of pixels tall.
+          final width = MediaQuery.sizeOf(context).width;
+          final aspect = info.image.width / info.image.height;
+          widget.page.loadedWidth = width;
+          widget.page.loadedHeight = width / aspect;
+          final onSized = widget.onSized;
+          if (onSized != null) {
+            // A cached image resolves synchronously, and this listener runs
+            // from didChangeDependencies: rebuilding the parent now would be
+            // a build-phase setState.
+            WidgetsBinding.instance.addPostFrameCallback((_) => onSized());
+          }
+        }
+        stream.removeListener(listener);
+        if (identical(_stream, stream)) {
+          _stream = null;
+          _listener = null;
+        }
+      },
+      onError: (error, stackTrace) {
+        stream.removeListener(listener);
+        if (identical(_stream, stream)) {
+          _stream = null;
+          _listener = null;
+        }
+      },
+    );
+    _stream = stream;
+    _listener = listener;
+    stream.addListener(listener);
+  }
+
+  @override
+  void dispose() {
+    _removeListener();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Image(
+      image: widget.page.getImageProvider(ref, true),
+      fit: BoxFit.contain,
+      height: 1200,
+      filterQuality: FilterQuality.high,
+      gaplessPlayback: true,
+      errorBuilder: (context, error, stackTrace) => const SizedBox(
+        width: 800,
+        height: 1200,
+        child: Icon(Icons.broken_image_outlined, size: 64),
+      ),
     );
   }
 }

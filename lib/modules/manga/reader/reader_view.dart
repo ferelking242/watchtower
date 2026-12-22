@@ -1004,14 +1004,17 @@ class _MangaChapterPageGalleryState
                             reverse: _tvReverse,
                             backgroundColor: backgroundColor,
                             onPageChanged: _onPageChanged,
+                            onPageSized: _onTvPageSized,
                           )
-                        : _isContinuousMode()
+                        : (_isContinuousMode() || _tvCinemaActive)
                         ? ImageViewWebtoon(
                             pages: pages,
                             itemScrollController: _itemScrollController,
                             scrollOffsetController: _pageOffsetController,
                             itemPositionsListener: _itemPositionsListener,
-                            scrollDirection: isHorizontalContinuaous
+                            scrollDirection: _tvCinemaActive
+                                ? Axis.vertical
+                                : isHorizontalContinuaous
                                 ? Axis.horizontal
                                 : Axis.vertical,
                             // "Nombre de pages à précharger" drives *how early*
@@ -1045,9 +1048,11 @@ class _MangaChapterPageGalleryState
                             },
                             backgroundColor: backgroundColor,
                             isDoublePageMode:
+                                !_tvCinemaActive &&
                                 _pageMode == PageMode.doublePage &&
                                 !isHorizontalContinuaous,
-                            isHorizontalContinuous: isHorizontalContinuaous,
+                            isHorizontalContinuous:
+                                !_tvCinemaActive && isHorizontalContinuaous,
                             readerMode: ref.watch(_currentReaderMode)!,
                             photoViewController: _photoViewController,
                             photoViewScaleStateController:
@@ -1064,7 +1069,9 @@ class _MangaChapterPageGalleryState
                               webtoonSidePaddingStateProvider,
                             ),
                             showPageGaps: ref.watch(showPageGapsStateProvider),
-                            reverse: _isReverseHorizontal,
+                            reverse: _tvCinemaActive
+                                ? false
+                                : _isReverseHorizontal,
                             tvMode: _isTv,
                             ambient:
                                 _tvCinemaActive &&
@@ -2286,6 +2293,14 @@ class _MangaChapterPageGalleryState
     setState(() {});
   }
 
+  void _onTvPageSized() {
+    if (!mounted) return;
+    setState(() {
+      _tvPairsCache = null;
+      _tvPairsSource = null;
+    });
+  }
+
   Future<void> _openTvSettings() async {
     _keyboardFocusNode.unfocus();
     await showTvReaderSettings(context);
@@ -2336,25 +2351,28 @@ class _MangaChapterPageGalleryState
 
   TvReaderMode get _resolvedTvMode {
     final preference = TvReaderPrefs.instance.mode;
-    final continuous = _isContinuousMode();
-    if (preference == TvReaderMode.panel) return TvReaderMode.panel;
-    if (preference == TvReaderMode.spread) {
-      return continuous ? TvReaderMode.cinema : TvReaderMode.spread;
-    }
-    if (preference == TvReaderMode.cinema) {
-      return continuous ? TvReaderMode.cinema : TvReaderMode.spread;
-    }
-    return continuous ? TvReaderMode.cinema : TvReaderMode.spread;
+    if (preference != TvReaderMode.auto) return preference;
+    // A webtoon is a long vertical strip: cinema is the only layout where a
+    // single column keeps its native resolution. Anything page-shaped reads
+    // better as a two-page spread on a TV.
+    final sample = pages
+        .take(4)
+        .where((page) => page.loadedWidth != null && page.loadedHeight != null)
+        .toList();
+    if (sample.isEmpty) return TvReaderMode.spread;
+    final looksLikeWebtoon = sample.every(
+      (page) => page.loadedHeight! > page.loadedWidth! * 2.5,
+    );
+    return looksLikeWebtoon ? TvReaderMode.cinema : TvReaderMode.spread;
   }
 
   bool get _tvSpreadActive =>
-      _isTv && !_isContinuousMode() && _resolvedTvMode == TvReaderMode.spread;
+      _isTv && _resolvedTvMode == TvReaderMode.spread;
 
   bool get _tvCinemaActive =>
-      _isTv && _isContinuousMode() && _resolvedTvMode == TvReaderMode.cinema;
+      _isTv && _resolvedTvMode == TvReaderMode.cinema;
 
-  bool get _tvPanelActive =>
-      _isTv && TvReaderPrefs.instance.mode == TvReaderMode.panel;
+  bool get _tvPanelActive => _isTv && _resolvedTvMode == TvReaderMode.panel;
 
   bool get _tvReverse {
     final direction = TvReaderPrefs.instance.direction;
