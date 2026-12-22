@@ -535,8 +535,8 @@ void main(List<String> args) async {
         timeout: const Duration(seconds: 10),
       );
       Hive.registerAdapter(TrackSearchAdapter());
-      // Eight independent boxes, opened concurrently: serially they are eight
-      // file opens back to back on the splash path.
+      // Independent boxes, opened concurrently: serially they would be one
+      // file open after another on the splash path.
       await _startupStage('hive boxes', () async {
         await Future.wait(
           const [
