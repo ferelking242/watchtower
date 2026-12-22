@@ -226,6 +226,24 @@ class _TvUpdateService {
       final part = _partFile(file);
       final downloadedSha = await _preference(_downloadedShaKey);
       final hasPart = await part.exists();
+      if (!available) {
+        // The release is already installed; a leftover download or partial
+        // file would otherwise offer the same build again.
+        if (await file.exists()) await file.delete();
+        if (hasPart) await part.delete();
+        return _emit(
+          _with(
+            phase: 'upToDate',
+            updateAvailable: false,
+            sizeBytes: size,
+            latestVersion: currentVersion,
+            releaseNotes: body,
+            publishedAt: publishedAt,
+            releaseUrl: _release!.pageUrl,
+            currentVersion: currentVersion,
+          ),
+        );
+      }
       final hasComplete =
           await file.exists() &&
           !hasPart &&
@@ -411,15 +429,6 @@ class _TvUpdateService {
       );
       _prepared = prepared;
     }
-    final sha = _release?.sha;
-    if (sha != null) {
-      try {
-        await (await SharedPreferences.getInstance()).setString(
-          _installedShaKey,
-          sha,
-        );
-      } catch (_) {}
-    }
     _emit(
       _with(
         phase: 'installing',
@@ -428,6 +437,15 @@ class _TvUpdateService {
       ),
     );
     final started = await WatchtowerUpdateInstaller().install(prepared);
+    final sha = _release?.sha;
+    if (started && sha != null) {
+      try {
+        await (await SharedPreferences.getInstance()).setString(
+          _installedShaKey,
+          sha,
+        );
+      } catch (_) {}
+    }
     _emit(
       _with(
         phase: started ? 'installed' : 'readyToInstall',

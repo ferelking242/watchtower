@@ -867,6 +867,10 @@ class _MangaChapterPageGalleryState
     final tvRailWidth = tvRailEnabled && !_isContinuousMode()
         ? ReaderTvActionRail.widthFor(tvScale)
         : 0.0;
+    final tvChapterPosition = _readerController.getChapterIndex();
+    final tvChapterCount = _readerController.getChaptersLength(
+      tvChapterPosition.$2,
+    );
     final bool isHorizontalContinuaous =
         readerMode == ReaderMode.horizontalContinuous ||
         readerMode == ReaderMode.horizontalContinuousRTL;
@@ -1551,13 +1555,9 @@ class _MangaChapterPageGalleryState
                           locked: _isLocked,
                           canZoom: false,
                           zoom: 1.0,
-                          hasPreviousChapter:
-                              _readerController.getChapterIndex().$1 + 1 !=
-                              _readerController.getChaptersLength(
-                                _readerController.getChapterIndex().$2,
-                              ),
+                          hasPreviousChapter: tvChapterPosition.$1 > 0,
                           hasNextChapter:
-                              _readerController.getChapterIndex().$1 != 0,
+                              tvChapterPosition.$1 + 1 < tvChapterCount,
                           onPreviousChapter: () {
                             _isNavigatingToChapter = true;
                             pushReplacementMangaReaderView(
