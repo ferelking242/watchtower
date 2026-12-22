@@ -2336,9 +2336,14 @@ class _MangaChapterPageGalleryState
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
       }
     }
-    if (_isTv && _isView) {
+    if (_isTv) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _tvSettingsFocusNode.requestFocus();
+        if (!mounted) return;
+        if (_isView) {
+          _tvSettingsFocusNode.requestFocus();
+        } else {
+          _keyboardFocusNode.requestFocus();
+        }
       });
     }
   }

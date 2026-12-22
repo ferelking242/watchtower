@@ -340,6 +340,15 @@ class _TvRailButtonState extends State<_TvRailButton> {
 
     return FocusableActionDetector(
       focusNode: widget.focusNode,
+      onFocusChange: (value) {
+        if (value) {
+          Scrollable.ensureVisible(
+            context,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 140),
+          );
+        }
+      },
       onShowFocusHighlight: (value) {
         if (mounted && value != _focused) setState(() => _focused = value);
       },
