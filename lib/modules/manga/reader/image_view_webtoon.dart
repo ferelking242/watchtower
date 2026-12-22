@@ -66,7 +66,7 @@ class ImageViewWebtoon extends StatelessWidget {
     required this.onDoubleTapDown,
     required this.onDoubleTap,
     this.webtoonSidePadding = 0,
-    this.showPageGaps = true,
+    this.showPageGaps = false,
     this.reverse = false,
     this.tvMode = false,
     this.ambient = false,
