@@ -8,15 +8,18 @@ import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/more/settings/settings_dock_screen.dart';
 import 'package:watchtower/modules/more/settings/settings_hub_items.dart';
 import 'package:watchtower/modules/more/settings/tv/remote_mockup.dart';
+import 'package:watchtower/tv/seanime_sidebar.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
 
-/// The hub on a television: categories on a left dock, the chosen page on the
-/// right. The pages are given explicitly so the test stays on screens that do
-/// not need the Isar database.
+/// The hub on a television: Seanime's icon rail on the left, the chosen page on
+/// the right. The pages are given explicitly so the test stays on screens that
+/// do not need the Isar database.
 void main() {
   const fallback = SettingsHubItem(
     title: 'Sources locales',
     subtitle: 'Dossiers de la machine',
     icon: Broken.folder_open,
+    keywords: ['dossier', 'stockage'],
     route: '/localSources',
     group: SettingsHubGroup.device,
   );
@@ -24,6 +27,7 @@ void main() {
     title: 'Contrôleurs',
     subtitle: 'Télécommande, manettes et clavier',
     icon: Broken.game,
+    keywords: ['manette', 'remote'],
     route: '/remoteControls',
     group: SettingsHubGroup.device,
   );
@@ -31,13 +35,14 @@ void main() {
     title: 'À propos',
     subtitle: 'Version et licences',
     icon: Broken.info_circle,
+    keywords: ['version'],
     route: '/localSources',
     group: SettingsHubGroup.system,
   );
   const items = [fallback, controllers, about];
 
-  Future<void> pumpDock(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+  Future<void> pumpDock(WidgetTester tester, {Size size = const Size(1280, 800)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -69,16 +74,30 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the dock groups the categories and opens one beside them', (
+  Finder rail() => find.byType(SeanimeSidebar);
+  Finder entry(IconData icon) =>
+      find.descendant(of: rail(), matching: find.byIcon(icon));
+
+  testWidgets('the rail is Seanime\'s icon column, labels live in tooltips', (
     tester,
   ) async {
     await pumpDock(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Réglages'), findsOneWidget);
-    expect(find.text('APPAREIL'), findsOneWidget);
-    expect(find.text('SYSTÈME'), findsOneWidget);
-    expect(find.text('Contrôleurs'), findsWidgets);
+    // One square per category, centred in an 80 px rail.
+    expect(tester.getSize(rail()).width, kSeanimeRailWidth);
+    expect(entry(Broken.folder_open), findsOneWidget);
+    expect(entry(Broken.game), findsOneWidget);
+    expect(entry(Broken.info_circle), findsOneWidget);
+    // No label is painted: the name only appears in the hover card.
+    expect(find.text('Contrôleurs'), findsNothing);
+    final tooltips = tester
+        .widgetList<Tooltip>(
+          find.descendant(of: rail(), matching: find.byType(Tooltip)),
+        )
+        .map((t) => t.message)
+        .toList();
+    expect(tooltips, containsAll(['Sources locales', 'Contrôleurs', 'À propos']));
   });
 
   testWidgets('picking a category swaps the right pane in place', (tester) async {
@@ -86,10 +105,9 @@ void main() {
 
     // A page that needs route arguments cannot be built from its name alone:
     // the pane offers a way in instead of breaking.
-    expect(find.text('Sources locales'), findsWidgets);
     expect(find.byType(FilledButton), findsOneWidget);
 
-    await tester.tap(find.text('Contrôleurs').last);
+    await tester.tap(entry(Broken.game));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
@@ -101,21 +119,35 @@ void main() {
 
   testWidgets('an embedded page keeps no chrome of its own', (tester) async {
     await pumpDock(tester);
-    await tester.tap(find.text('Contrôleurs').last);
+    await tester.tap(entry(Broken.game));
     await tester.pumpAndSettle();
 
     // One title (the pane's), no back affordance: the page must not draw a
-    // second header over the dock. The padding belongs to the pane, so the
-    // embedded body starts flush with its card.
-    expect(find.text('Contrôleurs'), findsNWidgets(2)); // dock tile + pane
+    // second header over the rail.
+    expect(find.text('Contrôleurs'), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
-    expect(
-      find.descendant(
-        of: find.byType(RemoteMockup),
-        matching: find.byType(BackButton),
-      ),
-      findsNothing,
-    );
+  });
+
+  testWidgets('the search field narrows the rail without widening it', (
+    tester,
+  ) async {
+    await pumpDock(tester);
+
+    await tester.enterText(find.byType(TextField), 'manette');
+    await tester.pumpAndSettle();
+
+    expect(entry(Broken.game), findsOneWidget);
+    expect(entry(Broken.folder_open), findsNothing);
+    expect(tester.getSize(rail()).width, kSeanimeRailWidth);
+  });
+
+  testWidgets('the search waits for OK on a television panel', (tester) async {
+    await pumpDock(tester, size: const Size(1920, 1080));
+
+    // A d-pad must not pop the keyboard just by walking past the field.
+    expect(find.byType(TvSearchEntry), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(tester.getSize(find.byType(SeanimeSidebar)).width, kSeanimeRailWidth);
   });
 
   testWidgets('the hub offers the controllers only on television and desktop', (

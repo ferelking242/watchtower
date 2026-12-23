@@ -44,6 +44,7 @@ import 'package:watchtower/modules/main_view/widgets/watchtower_menu_overlay.dar
 import 'package:watchtower/modules/main_view/providers/side_drawer_provider.dart';
 import 'package:watchtower/modules/music/widgets/music_mini_player.dart';
 import 'package:watchtower/modules/music/provider/audio_player/audio_player.dart';
+import 'package:watchtower/tv/seanime_sidebar.dart';
 import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/tv/tv_dock_shortcuts.dart';
@@ -1401,31 +1402,10 @@ class _TabletLayoutState extends State<_TabletLayout> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final sizeClass = windowSizeClassFor(screenWidth);
-    final isTv = isTvUi(context);
-    // A 1080p TV reports ~960dp: labels are mandatory at ten feet even though
-    // the same width on a tablet is often icon-only. The old 1240 threshold
-    // left every common TV with unlabelled icons.
-    final showLabels = isTv || screenWidth >= 1240;
-    final sidebarWidth = showLabels
-        ? (isTv
-              ? (screenWidth * 0.24).clamp(196.0, 280.0).toDouble()
-              : (screenWidth * 0.18).clamp(232.0, 320.0).toDouble())
-        : (screenWidth * 0.10).clamp(88.0, 120.0).toDouble();
-    final railWidth = _railWidth(sidebarWidth);
-    final iconSize = isTv
-        ? 28.0
-        : switch (sizeClass) {
-            WindowSizeClass.extraLarge => 30.0,
-            WindowSizeClass.large => 29.0,
-            WindowSizeClass.expanded => 27.0,
-            _ => 25.0,
-          };
-    final itemHeight = showLabels ? (isTv ? 58.0 : 62.0) : 70.0;
-    final labelFontSize = showLabels ? (isTv ? 15.0 : 15.5) : 13.0;
-    final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Seanime's rail is one fixed size on every screen: 80 px of icons. The
+    // page keeps the rest, so a 65-inch panel shows more content instead of
+    // bigger chrome. `_railWidth` still hides it on full-screen pages.
+    final railWidth = _railWidth(kSeanimeRailWidth);
     final location = widget.location;
     // Which side the PC rail sits on. A right-handed mouse never has to cross
     // the screen when the menu is on the right; the setting is a no-op on the
@@ -1433,589 +1413,51 @@ class _TabletLayoutState extends State<_TabletLayout> {
     final sidebarOnRight =
         widget.ref.watch(navSidebarPositionProvider) == 'right';
 
-    final sidebar = AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeInOutCubic,
-      width: railWidth,
-          child: railWidth == 0
-              ? const SizedBox.shrink()
-              : ClipRect(
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                    child: Container(
-                      width: sidebarWidth,
-                      decoration: BoxDecoration(
-                        color: isDark
-                            ? Colors.black.withValues(alpha: 0.30)
-                            : Colors.white.withValues(alpha: 0.25),
-                        border: Border(
-                          right: BorderSide(
-                            color: cs.outlineVariant.withValues(alpha: 0.18),
-                            width: 0.5,
-                          ),
-                        ),
-                      ),
-                      child: Column(
-                        children: [
-                          // ── App icon ────────────────────────────────
-                          SafeArea(
-                            bottom: false,
-                            child: Padding(
-                              padding: const EdgeInsets.only(
-                                top: 16,
-                                bottom: 12,
-                              ),
-                              child: SizedBox(
-                                width: showLabels ? 54 : 46,
-                                height: showLabels ? 54 : 46,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(13),
-                                  child: Image.asset(
-                                    'assets/app_icons/icon.png',
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          // ── Main nav items ──────────────────────────
-                          Expanded(
-                            child: ListView(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              children: _mainItems(context)
-                                  .map(
-                                    (item) => Tooltip(
-                                      message: item.tooltip,
-                                      preferBelow: false,
-                                      child: _SidebarItem(
-                                        icon: location == item.route
-                                            ? Icon(item.activeIcon)
-                                            : Icon(item.icon),
-                                        label: showLabels ? item.tooltip : null,
-                                        active: location == item.route,
-                                        cs: cs,
-                                        iconSize: iconSize,
-                                        verticalPadding: 14,
-                                        horizontalPadding: 16,
-                                        minHeight: itemHeight,
-                                        labelFontSize: labelFontSize,
-                                        onTap: () =>
-                                            widget.route.go(item.route),
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                            ),
-                          ),
-                          // ── Divider ───────────────────────────────────
-                          Divider(
-                            height: 1,
-                            thickness: 0.5,
-                            color: cs.outlineVariant.withValues(alpha: 0.30),
-                            indent: 12,
-                            endIndent: 12,
-                          ),
-                          const SizedBox(height: 4),
-                          // ── Footer: More & Settings ─────────────────
-                          ..._footerItems(context).map(
-                            (item) => Tooltip(
-                              message: item.tooltip,
-                              child: _SidebarItem(
-                                icon: location == item.route
-                                    ? Icon(item.activeIcon)
-                                    : Icon(item.icon),
-                                label: showLabels ? item.tooltip : null,
-                                active: location == item.route,
-                                cs: cs,
-                                iconSize: iconSize,
-                                verticalPadding: 14,
-                                horizontalPadding: 16,
-                                minHeight: itemHeight,
-                                labelFontSize: labelFontSize,
-                                onTap: () => widget.route.go(item.route),
-                              ),
-                            ),
-                          ),
-                          // ── Account ─────────────────────────────────
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Tooltip(
-                              message: 'Compte',
-                              child: InkWell(
-                                onTap: () => showAccountSheet(context),
-                                borderRadius: BorderRadius.circular(24),
-                                child: Container(
-                                  width: showLabels ? 52 : 44,
-                                  height: showLabels ? 52 : 44,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        cs.primary.withValues(alpha: 0.85),
-                                        cs.tertiary.withValues(alpha: 0.80),
-                                      ],
-                                    ),
-                                  ),
-                                  child: const Icon(
-                                    Broken.user,
-                                    color: Colors.white,
-                                    size: 22,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-        );
+    final rail = railWidth == 0
+        ? null
+        : _buildSeanimeRail(context, location);
 
-    // Sidebar on the left (default) or right, with the content taking the
-    // rest. `stretch` keeps the content full-height so pages with their own
-    // background fill the whole area.
+    // Sidebar on the left (default) or right, with the page taking the rest.
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: sidebarOnRight
-          ? [Expanded(child: widget.child), sidebar]
-          : [sidebar, Expanded(child: widget.child)],
-    );
-  }
-}
-
-// ── Toggle button ─────────────────────────────────────────────────────────────
-
-class _SidebarToggle extends StatelessWidget {
-  final bool collapsed;
-  final ColorScheme cs;
-  final VoidCallback onTap;
-
-  const _SidebarToggle({
-    required this.collapsed,
-    required this.cs,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: collapsed
-          ? context.l10n.nav_expand_menu
-          : context.l10n.nav_collapse_menu,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: cs.onSurface.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: cs.outlineVariant.withValues(alpha: 0.25),
-              width: 0.8,
-            ),
-          ),
-          child: Center(
-            child: AnimatedRotation(
-              turns: collapsed ? 0.0 : 0.5,
-              duration: const Duration(milliseconds: 260),
-              curve: Curves.easeInOutCubic,
-              child: Icon(
-                Broken.arrow_right_3,
-                size: 20,
-                color: cs.onSurface.withValues(alpha: 0.65),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Collapsed rail (icon-only) ────────────────────────────────────────────────
-
-class _CollapsedRail extends StatelessWidget {
-  final List<NavigationRailDestination> destinations;
-  final int selectedIndex;
-  final List<String> dest;
-  final GoRouter route;
-  final ColorScheme cs;
-
-  const _CollapsedRail({
-    required this.destinations,
-    required this.selectedIndex,
-    required this.dest,
-    required this.route,
-    required this.cs,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      itemCount: destinations.length,
-      itemBuilder: (context, i) {
-        final active = selectedIndex == i;
-        final d = destinations[i];
-        return Tooltip(
-          message: _extractLabel(d),
-          preferBelow: false,
-          child: _SidebarItem(
-            icon: active ? d.selectedIcon : d.icon,
-            label: null,
-            active: active,
-            cs: cs,
-            onTap: () => route.go(dest[i]),
-          ),
-        );
-      },
+          ? [Expanded(child: widget.child), ?rail]
+          : [?rail, Expanded(child: widget.child)],
     );
   }
 
-  String _extractLabel(NavigationRailDestination d) {
-    final w = d.label;
-    if (w is Padding) {
-      final child = w.child;
-      if (child is Text) return child.data ?? '';
-    }
-    if (w is Text) return w.data ?? '';
-    return '';
-  }
-}
-
-// ── Expanded rail (icon + label) ──────────────────────────────────────────────
-
-class _ExpandedRail extends StatelessWidget {
-  final List<NavigationRailDestination> destinations;
-  final int selectedIndex;
-  final List<String> dest;
-  final GoRouter route;
-  final ColorScheme cs;
-  final double railWidth;
-
-  const _ExpandedRail({
-    required this.destinations,
-    required this.selectedIndex,
-    required this.dest,
-    required this.route,
-    required this.cs,
-    required this.railWidth,
-  });
-
-  String _extractLabel(NavigationRailDestination d) {
-    final w = d.label;
-    if (w is Padding) {
-      final child = w.child;
-      if (child is Text) return child.data ?? '';
-    }
-    if (w is Text) return w.data ?? '';
-    return '';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
-      itemCount: destinations.length,
-      itemBuilder: (context, i) {
-        final active = selectedIndex == i;
-        final d = destinations[i];
-        return _SidebarItem(
-          icon: active ? d.selectedIcon : d.icon,
-          label: _extractLabel(d),
-          active: active,
-          cs: cs,
-          onTap: () => route.go(dest[i]),
-        );
-      },
-    );
-  }
-}
-
-// ── Single sidebar item ───────────────────────────────────────────────────────
-
-class _SidebarItem extends StatefulWidget {
-  final Widget icon;
-  final String? label;
-  final bool active;
-  final ColorScheme cs;
-  final VoidCallback onTap;
-  final int badge;
-  final double iconSize;
-  final double verticalPadding;
-  final double horizontalPadding;
-  final double minHeight;
-  final double labelFontSize;
-
-  const _SidebarItem({
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.cs,
-    required this.onTap,
-    this.badge = 0,
-    this.iconSize = 22,
-    this.verticalPadding = 10,
-    this.horizontalPadding = 12,
-    this.minHeight = 0,
-    this.labelFontSize = 13,
-  });
-
-  @override
-  State<_SidebarItem> createState() => _SidebarItemState();
-}
-
-class _SidebarItemState extends State<_SidebarItem> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = widget.cs;
-    final active = widget.active;
-    final label = widget.label;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: MouseRegion(
-        // A pointing cursor is the most basic "this is clickable" signal a PC
-        // user expects, and a hover wash tells them which row they are on.
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: widget.onTap,
-            focusColor: const Color(0xFFFFC857).withValues(alpha: 0.22),
-            borderRadius: BorderRadius.circular(12),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: label != null
-                  ? EdgeInsets.symmetric(
-                      horizontal: widget.horizontalPadding,
-                      vertical: widget.verticalPadding,
-                    )
-                  : EdgeInsets.symmetric(vertical: widget.verticalPadding),
-              constraints: BoxConstraints(minHeight: widget.minHeight),
-              decoration: BoxDecoration(
-                color: active
-                    ? cs.primary.withValues(alpha: isDark ? 0.18 : 0.12)
-                    : _hovered
-                    ? cs.onSurface.withValues(alpha: isDark ? 0.08 : 0.06)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
-                border: active
-                    ? Border.all(
-                        color: cs.primary.withValues(alpha: 0.25),
-                        width: 0.8,
-                      )
-                    : null,
-              ),
-              child: Row(
-                mainAxisAlignment: label != null
-                    ? MainAxisAlignment.start
-                    : MainAxisAlignment.center,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      IconTheme(
-                        data: IconThemeData(
-                          color: active
-                              ? cs.primary
-                              : cs.onSurface.withValues(alpha: 0.55),
-                          size: widget.iconSize,
-                        ),
-                        child: widget.icon,
-                      ),
-                      if (widget.badge > 0)
-                        Positioned(
-                          top: -4,
-                          right: -4,
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minWidth: 15,
-                              minHeight: 15,
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade600,
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(color: cs.surface, width: 1.2),
-                            ),
-                            child: Center(
-                              child: Text(
-                                widget.badge > 99 ? '99+' : '${widget.badge}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 8.5,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.0,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (label != null) ...[
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: widget.labelFontSize,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                          color: active
-                              ? cs.primary
-                              : cs.onSurface.withValues(alpha: 0.70),
-                        ),
-                      ),
-                    ),
-                    if (active) ...[
-                      const Spacer(),
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: cs.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Sidebar footer ────────────────────────────────────────────────────────────
-
-class _SidebarFooter extends StatelessWidget {
-  final ColorScheme cs;
-  final bool collapsed;
-
-  const _SidebarFooter({required this.cs, required this.collapsed});
-
-  @override
-  Widget build(BuildContext context) {
-    if (collapsed) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                cs.primary.withValues(alpha: 0.80),
-                cs.tertiary.withValues(alpha: 0.75),
-              ],
-            ),
-          ),
-          child: const Icon(Broken.user, color: Colors.white, size: 18),
-        ),
+  /// Seanime's rail, as the web build ships it: opaque, fixed width, icons
+  /// only, and the label in the hover card.
+  Widget _buildSeanimeRail(BuildContext context, String? location) {
+    SeanimeSidebarItem item(
+      ({String route, IconData icon, IconData activeIcon, String tooltip}) entry,
+    ) {
+      return SeanimeSidebarItem(
+        icon: entry.icon,
+        activeIcon: entry.activeIcon,
+        label: entry.tooltip,
+        active: location == entry.route,
+        onTap: () => widget.route.go(entry.route),
       );
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  cs.primary.withValues(alpha: 0.85),
-                  cs.tertiary.withValues(alpha: 0.80),
-                ],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: cs.primary.withValues(alpha: 0.28),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Icon(Broken.user, color: Colors.white, size: 17),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Mon profil',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurface.withValues(alpha: 0.80),
-              ),
-            ),
-          ),
-          InkWell(
-            borderRadius: BorderRadius.circular(8),
-            onTap: () => context.go('/settings'),
-            child: Padding(
-              padding: const EdgeInsets.all(5),
-              child: Icon(
-                Broken.setting_4,
-                size: 16,
-                color: cs.onSurface.withValues(alpha: 0.45),
-              ),
-            ),
-          ),
-        ],
+
+    return SeanimeSidebar(
+      logo: SizedBox(
+        width: 40,
+        height: 40,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Image.asset('assets/app_icons/icon.png', fit: BoxFit.cover),
+        ),
       ),
+      items: _mainItems(context).map(item).toList(),
+      footerItems: _footerItems(context).map(item).toList(),
     );
   }
 }
 
-// Legacy static helper kept for reference (no longer called directly)
-double _getNavigationRailWidthLegacy(bool isLongPressed, String? location) {
-  if (isLongPressed) return 0;
-  const validLocations = {
-    '/Library',
-    '/MangaLibrary',
-    '/AnimeLibrary',
-    '/MoviesLibrary',
-    '/SeriesLibrary',
-    '/NovelLibrary',
-    '/MusicLibrary',
-    '/GameLibrary',
-    '/WatchtowerHome',
-    '/history',
-    '/updates',
-    '/browse',
-    '/settings',
-    '/trackerLibrary',
-  };
-  return (location == null || validLocations.contains(location)) ? 200 : 0;
-}
+// ── Floating dock ─────────────────────────────────────────────────────────────
 
-// ─────────────────────────────────────────────────────────────────────────────
 // Floating Glass Dock (replaces classic NavigationBar)
 // ─────────────────────────────────────────────────────────────────────────────
 

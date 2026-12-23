@@ -20,6 +20,7 @@ import 'package:watchtower/modules/more/settings/sync/sync.dart';
 import 'package:watchtower/modules/more/settings/track/track.dart';
 import 'package:watchtower/modules/more/settings/tv/remote_controls_screen.dart';
 import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
+import 'package:watchtower/tv/seanime_sidebar.dart';
 
 /// The page behind a hub entry, mounted beside the dock instead of pushed.
 ///
@@ -62,64 +63,13 @@ class SettingsDockScreen extends StatefulWidget {
 
 class _SettingsDockScreenState extends State<SettingsDockScreen> {
   String _route = '';
+  final _search = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _route = widget.items.first.route;
   }
-
-  @override
-  void didUpdateWidget(SettingsDockScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!widget.items.any((item) => item.route == _route)) {
-      _route = widget.items.first.route;
-    }
-  }
-
-  SettingsHubItem get _selected =>
-      widget.items.firstWhere((item) => item.route == _route);
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      body: SafeArea(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _Dock(
-              items: widget.items,
-              selected: _route,
-              onSelected: (route) => setState(() => _route = route),
-            ),
-            VerticalDivider(width: 1, thickness: 1, color: cs.outlineVariant),
-            Expanded(child: _Pane(item: _selected, selectedKey: _route)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Dock extends StatefulWidget {
-  const _Dock({
-    required this.items,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final List<SettingsHubItem> items;
-  final String selected;
-  final ValueChanged<String> onSelected;
-
-  @override
-  State<_Dock> createState() => _DockState();
-}
-
-class _DockState extends State<_Dock> {
-  final _search = TextEditingController();
 
   @override
   void dispose() {
@@ -141,219 +91,117 @@ class _DockState extends State<_Dock> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final languageCode = Localizations.localeOf(context).languageCode;
-    final french = languageCode == 'fr';
-    final visible = _visible;
-
-    final groups = <SettingsHubGroup, List<SettingsHubItem>>{};
-    for (final item in visible) {
-      groups.putIfAbsent(item.group, () => []).add(item);
+  void didUpdateWidget(SettingsDockScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.items.any((item) => item.route == _route)) {
+      _route = widget.items.first.route;
     }
+  }
 
-    return Container(
-      width: 330,
-      color: cs.surfaceContainerLow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(26, 28, 22, 12),
-            child: Text(
-              french ? 'Réglages' : 'Settings',
-              style: const TextStyle(
-                fontSize: 30,
-                fontWeight: FontWeight.w700,
-                height: 1.1,
-                letterSpacing: -0.4,
+  SettingsHubItem get _selected =>
+      widget.items.firstWhere((item) => item.route == _route);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _Dock(
+              items: _visible,
+              selected: _route,
+              onSelected: (route) => setState(() => _route = route),
+            ),
+            Expanded(
+              child: _Pane(
+                item: _selected,
+                selectedKey: _route,
+                search: _search,
+                onSearchChanged: () => setState(() {}),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-            child: isTvUi(context)
-                ? TvSearchEntry(
-                    controller: _search,
-                    hint: french ? 'Chercher un réglage' : 'Find a setting',
-                    height: 42,
-                    borderRadius: 12,
-                    foregroundColor: cs.onSurface,
-                    accentColor: cs.primary,
-                    onChanged: (_) => setState(() {}),
-                  )
-                : TextField(
-                    controller: _search,
-                    onChanged: (_) => setState(() {}),
-                    style: const TextStyle(fontSize: 14),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      hintText:
-                          french ? 'Chercher un réglage' : 'Find a setting',
-                      prefixIcon:
-                          const Icon(Broken.search_normal, size: 18),
-                      filled: true,
-                      fillColor: cs.onSurface.withValues(alpha: 0.06),
-                      contentPadding:
-                          const EdgeInsets.symmetric(vertical: 11),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-          ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 26),
-              children: [
-                for (final entry in groups.entries) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 14, 7),
-                    child: Text(
-                      entry.key.label(languageCode).toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  for (final item in entry.value)
-                    _DockTile(
-                      item: item,
-                      selected: item.route == widget.selected,
-                      onTap: () => widget.onSelected(item.route),
-                    ),
-                ],
-                if (visible.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
-                    child: Text(
-                      french ? 'Aucun résultat' : 'No match',
-                      style: TextStyle(color: cs.onSurfaceVariant),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _DockTile extends StatefulWidget {
-  const _DockTile({
-    required this.item,
+class _Dock extends StatelessWidget {
+  const _Dock({
+    required this.items,
     required this.selected,
-    required this.onTap,
+    required this.onSelected,
   });
 
-  final SettingsHubItem item;
-  final bool selected;
-  final VoidCallback onTap;
+  final List<SettingsHubItem> items;
+  final String selected;
+  final ValueChanged<String> onSelected;
 
   @override
-  State<_DockTile> createState() => _DockTileState();
+  Widget build(BuildContext context) {
+    final languageCode = Localizations.localeOf(context).languageCode;
+    final french = languageCode == 'fr';
+
+    return SeanimeSidebar(
+      logo: SizedBox(
+        width: 40,
+        height: 40,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Image.asset('assets/app_icons/icon.png', fit: BoxFit.cover),
+        ),
+      ),
+      items: [
+        for (final item in items)
+          SeanimeSidebarItem(
+            icon: item.icon,
+            label: item.title,
+            sectionLabel: item.group.label(languageCode),
+            active: item.route == selected,
+            onTap: () => onSelected(item.route),
+          ),
+        if (items.isEmpty)
+          SeanimeSidebarItem(
+            icon: Broken.search_status,
+            label: french ? 'Aucun résultat' : 'No match',
+            onTap: () {},
+          ),
+      ],
+    );
+  }
 }
 
-class _DockTileState extends State<_DockTile> {
-  bool _focused = false;
+/// The search box of the hub. It lives in the pane header, not in the rail:
+/// Seanime's rail only ever holds icons, and a field there would either widen
+/// it or hide the categories behind a scroll.
+class _SearchField extends StatelessWidget {
+  const _SearchField({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final VoidCallback onChanged;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final selected = widget.selected;
-    final highlighted = _focused || selected;
-
-    final Color background = selected
-        ? cs.primary.withValues(alpha: 0.16)
-        : _focused
-        ? cs.onSurface.withValues(alpha: 0.08)
-        : Colors.transparent;
-    final Color foreground = highlighted ? cs.onSurface : cs.onSurfaceVariant;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
-      child: FocusableActionDetector(
-        onShowFocusHighlight: (value) => setState(() => _focused = value),
-        actions: {
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              widget.onTap();
-              return null;
-            },
-          ),
-        },
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
-        },
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: GestureDetector(
-            onTap: widget.onTap,
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              padding: const EdgeInsets.fromLTRB(14, 11, 12, 11),
-              decoration: BoxDecoration(
-                color: background,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: _focused ? cs.primary : Colors.transparent,
-                  width: 1.5,
-                ),
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 26,
-                    child: Icon(widget.item.icon, size: 20, color: foreground),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: foreground,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.item.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (selected)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: Icon(
-                        Broken.arrow_right_3,
-                        size: 16,
-                        color: cs.primary,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+    final french = Localizations.localeOf(context).languageCode == 'fr';
+    return TextField(
+      controller: controller,
+      onChanged: (_) => onChanged(),
+      style: const TextStyle(fontSize: 13),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: french ? 'Chercher' : 'Search',
+        hintStyle: const TextStyle(fontSize: 13),
+        prefixIcon: const Icon(Broken.search_normal, size: 16),
+        prefixIconConstraints: const BoxConstraints(minWidth: 34),
+        filled: true,
+        fillColor: cs.onSurface.withValues(alpha: .06),
+        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide.none,
         ),
       ),
     );
@@ -361,14 +209,22 @@ class _DockTileState extends State<_DockTile> {
 }
 
 class _Pane extends StatelessWidget {
-  const _Pane({required this.item, required this.selectedKey});
+  const _Pane({
+    required this.item,
+    required this.selectedKey,
+    required this.search,
+    required this.onSearchChanged,
+  });
 
   final SettingsHubItem item;
   final String selectedKey;
+  final TextEditingController search;
+  final VoidCallback onSearchChanged;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final fr = Localizations.localeOf(context).languageCode == 'fr';
     final page = settingsPageFor(item.route);
 
     return Padding(
@@ -404,6 +260,24 @@ class _Pane extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
+              SizedBox(
+                width: 240,
+                child: isTvUi(context)
+                    ? TvSearchEntry(
+                        controller: search,
+                        hint: fr ? 'Chercher un réglage' : 'Find a setting',
+                        height: 40,
+                        borderRadius: 12,
+                        foregroundColor: cs.onSurface,
+                        accentColor: cs.primary,
+                        onChanged: (_) => onSearchChanged(),
+                      )
+                    : _SearchField(
+                        controller: search,
+                        onChanged: onSearchChanged,
+                      ),
+              ),
+              const SizedBox(width: 8),
               IconButton(
                 tooltip: Localizations.localeOf(context).languageCode == 'fr'
                     ? 'Ouvrir en pleine page'
