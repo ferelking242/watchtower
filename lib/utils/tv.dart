@@ -1,3 +1,5 @@
+import 'dart:io' if (dart.library.js_interop) 'package:watchtower/utils/io_stub.dart';
+
 import 'package:flutter/material.dart';
 import 'package:watchtower/services/device_capabilities.dart';
 
@@ -22,4 +24,14 @@ bool isTvUi(BuildContext context) {
 double tvChromeScale(BuildContext context, double configuredScale) {
   if (!isTvUi(context)) return 1.0;
   return configuredScale.clamp(1.0, 1.75).toDouble();
+}
+
+/// Whether the app runs somewhere a two-pane settings hub makes sense: a
+/// television or a desktop computer.
+///
+/// Phones and tablets keep the single-column list, where a permanent left dock
+/// would eat half the screen.
+bool isDesktopOrTv(BuildContext context) {
+  if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) return true;
+  return isTvUi(context);
 }

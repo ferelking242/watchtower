@@ -6,6 +6,25 @@ import 'package:watchtower/modules/more/settings/settings_subpage_route.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/more/settings/widgets/settings_search_index.dart';
 
+/// Marks the settings pages mounted inside the two-pane hub.
+///
+/// A page inside the hub must not draw a back chevron, a page title or a
+/// search field: the dock already names the page and owns navigation. The
+/// scope does the switch without every page having to know about it.
+class SettingsHostScope extends InheritedWidget {
+  const SettingsHostScope({super.key, required this.embedded, required super.child});
+
+  final bool embedded;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<SettingsHostScope>()?.embedded ??
+      false;
+
+  @override
+  bool updateShouldNotify(SettingsHostScope oldWidget) =>
+      oldWidget.embedded != embedded;
+}
+
 /// Collapsing header shared by every settings page.
 ///
 /// Rest state (scroll offset 0) has no bar at all: the only chrome is the back
@@ -153,6 +172,39 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
     setState(() {});
   }
 
+  /// The rows of the page, shared by the standalone layout and the embedded
+  /// one. An embedded page never filters itself through the cross-page search:
+  /// the hub has no search bar to type in.
+  List<Widget> _contentSlivers(String globalQuery) {
+    if (_headerSearchActive && !_usesLocalFilter) {
+      return [
+        SliverToBoxAdapter(
+          child: _GlobalSearchResults(
+            query: _headerSearch.text,
+            onDismiss: _closeHeaderSearch,
+          ),
+        ),
+      ];
+    }
+    if (globalQuery.isNotEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _GlobalSearchResults(
+            query: globalQuery,
+            onDismiss: () {
+              _pageSearch.clear();
+              setState(() {});
+            },
+          ),
+        ),
+      ];
+    }
+    if (widget.body != null) {
+      return [SliverFillRemaining(hasScrollBody: true, child: widget.body!)];
+    }
+    return widget.slivers;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -164,29 +216,22 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
       slivers: [
         _buildAppBar(context, cs),
         SliverToBoxAdapter(child: _pageHeader(context, cs)),
-        if (_headerSearchActive && !_usesLocalFilter)
-          SliverToBoxAdapter(
-            child: _GlobalSearchResults(
-              query: _headerSearch.text,
-              onDismiss: _closeHeaderSearch,
-            ),
-          )
-        else if (globalQuery.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _GlobalSearchResults(
-              query: globalQuery,
-              onDismiss: () {
-                _pageSearch.clear();
-                setState(() {});
-              },
-            ),
-          )
-        else if (widget.body != null)
-          SliverFillRemaining(hasScrollBody: true, child: widget.body!)
-        else
-          ...widget.slivers,
+        ..._contentSlivers(globalQuery),
       ],
     );
+
+    if (SettingsHostScope.of(context)) {
+      return CustomScrollView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 32),
+            sliver: SliverMainAxisGroup(slivers: _contentSlivers('')),
+          ),
+        ],
+      );
+    }
 
     // On a wide window a settings list stretched edge to edge is hard to read:
     // a full-width row of text at 2000px forces the eye to travel. Constrain

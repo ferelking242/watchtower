@@ -88,19 +88,18 @@ void main() {
     );
   });
 
-  test('the remote page is easy to find in the settings list', () {
-    final list = File(
-      'lib/modules/more/settings/settings_screen.dart',
+  test('the remote page is offered only on television and desktop', () {
+    final items = File(
+      'lib/modules/more/settings/settings_hub_items.dart',
     ).readAsStringSync();
-    final tile = list.indexOf("route: '/remoteControls'");
+    final tile = items.indexOf("route: '/remoteControls'");
     expect(tile, greaterThan(0), reason: 'the tile vanished from the hub');
-    // Discoverability is the point: a tile buried under fifteen others reads as
-    // missing. Keep it above the libraries, in the first screenful.
-    expect(
-      tile,
-      lessThan(list.indexOf("route: '/librarySettings'")),
-      reason: 'the tile slid back down the list',
-    );
+
+    // A phone has no D-pad to configure: the entry must stay behind the
+    // desktop/television check, and above the libraries so it needs no scroll.
+    final guard = items.lastIndexOf('isDesktopOrTv(context)', tile);
+    expect(guard, greaterThan(-1), reason: 'the entry is no longer gated');
+    expect(tile, lessThan(items.indexOf("route: '/librarySettings'")));
 
     final index = File(
       'lib/modules/more/settings/widgets/settings_search_index.dart',
