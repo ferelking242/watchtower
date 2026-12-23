@@ -39,6 +39,8 @@ import 'package:watchtower/modules/manga/reader/widgets/page_indicator.dart';
 import 'package:watchtower/modules/manga/reader/widgets/image_actions_dialog.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_provider.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
+import 'package:watchtower/tv/remote_action.dart';
+import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/manga/reader/providers/push_router.dart';
 import 'package:watchtower/services/get_chapter_pages.dart';
@@ -234,6 +236,7 @@ class _MangaChapterPageGalleryState
 
   // ── Android TV ──────────────────────────────────────────────────────────
   bool _firstPageSolo = false;
+  double _tvPageZoom = 1.0;
 
   /// Focus target used when the TV rail appears: the settings button.
   final FocusNode _tvSettingsFocusNode = FocusNode(
@@ -283,6 +286,7 @@ class _MangaChapterPageGalleryState
 
   @override
   void dispose() {
+    TvReaderPrefs.instance.removeListener(_onTvPrefsChanged);
     _tvAutoScrollTimer?.cancel();
     _tvChromeTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -429,6 +433,13 @@ class _MangaChapterPageGalleryState
     _applyReaderRotation();
     _initConnectivity();
     _initReaderPrefs();
+    TvReaderPrefs.instance.addListener(_onTvPrefsChanged);
+  }
+
+  void _onTvPrefsChanged() {
+    if (!mounted || !_isTv) return;
+    _tvPairsCache = null;
+    setState(() {});
   }
 
   // ── Reader preference effects ────────────────────────────────────────────
@@ -868,9 +879,6 @@ class _MangaChapterPageGalleryState
     _isTv = isTv;
     _firstPageSolo = isTv && ref.watch(tvFirstPageSoloProvider);
     final tvRailEnabled = isTv && tvSideRail != 'off';
-    final tvRailWidth = tvRailEnabled && _isView && !_isContinuousMode()
-        ? ReaderTvActionRail.widthFor(tvScale) + 16
-        : 0.0;
     final tvAppBarHeight = isTv
         ? ReaderAppBar.tvHeight(
             MediaQuery.textScalerOf(context).scale(1.0),
@@ -955,13 +963,26 @@ class _MangaChapterPageGalleryState
       onToggleAutoScroll: _tvCinemaActive ? _toggleTvAutoScroll : null,
       onToggleControls: _isViewFunction,
       onEscape: () {
+        if (_isLocked) {
+          _toggleScreenLock();
+          return;
+        }
         if (_isView) {
           _hideTvChrome();
           return;
         }
         _goBack(context);
       },
-      onToggleUi: _isViewFunction,
+      onToggleUi: () {
+        if (_isLocked) {
+          _toggleScreenLock();
+          return;
+        }
+        _isViewFunction();
+      },
+      onZoomIn: () => _tvZoom(1.15),
+      onZoomOut: () => _tvZoom(1 / 1.15),
+      onZoomReset: _tvZoomReset,
       uiVisible: _isView,
       tvMode: _isTv,
       onFullScreen: () => _setFullScreen(),
@@ -994,7 +1015,16 @@ class _MangaChapterPageGalleryState
       },
     );
     _syncKeyboardHandler(handler, volumeNavEnabled: volumeNavEnabled);
-    return handler.wrapWithKeyboardListener(
+    return TvActionRegion(
+      onAction: _handleTvReaderAction,
+      activate: () {
+        if (_isLocked) {
+          _toggleScreenLock();
+          return;
+        }
+        _isViewFunction();
+      },
+      child: handler.wrapWithKeyboardListener(
       isReverseHorizontal: _tvReverse,
       focusNode: _keyboardFocusNode,
       child: NotificationListener<UserScrollNotification>(
@@ -1042,13 +1072,25 @@ class _MangaChapterPageGalleryState
                 return Stack(
                   children: [
                     Positioned.fill(
-                      left: tvRailEnabled && tvSideRail != 'right'
-                          ? tvRailWidth
-                          : 0,
-                      right: tvRailEnabled && tvSideRail == 'right'
-                          ? tvRailWidth
-                          : 0,
-                      child: _tvPanelActive
+                      // The TV rail floats over the letterboxed side margin.
+                      // Reserving a gutter used to resize and recenter the
+                      // page whenever the chrome appeared, which read as a
+                      // flicker/jump. The page now keeps one stable size.
+                      child: ClipRect(
+                        child: Transform.scale(
+                          scale: _tvPageZoom,
+                          child: _tvSingleActive
+                          ? TvSpreadView(
+                              key: _tvSpreadKey,
+                              pages: pages,
+                              pairs: _tvSinglePairs,
+                              currentPage: _currentIndex ?? 0,
+                              reverse: _tvReverse,
+                              backgroundColor: backgroundColor,
+                              onPageChanged: _onPageChanged,
+                              onPageSized: _onTvPageSized,
+                            )
+                          : _tvPanelActive
                           ? TvPanelView(
                               key: _tvPanelKey,
                               pages: pages,
@@ -1068,17 +1110,18 @@ class _MangaChapterPageGalleryState
                               onPageChanged: _onPageChanged,
                               onPageSized: _onTvPageSized,
                             )
-                          : (_isContinuousMode() || _tvCinemaActive)
+                          : (_isContinuousMode() ||
+                                _tvCinemaActive ||
+                                _tvHorizontalActive)
                         ? ImageViewWebtoon(
                             pages: pages,
                             itemScrollController: _itemScrollController,
                             scrollOffsetController: _pageOffsetController,
                             itemPositionsListener: _itemPositionsListener,
-                            scrollDirection: _tvCinemaActive
+                            scrollDirection:
+                                _tvCinemaActive || !_tvHorizontalActive
                                 ? Axis.vertical
-                                : isHorizontalContinuaous
-                                ? Axis.horizontal
-                                : Axis.vertical,
+                                : Axis.horizontal,
                             // "Nombre de pages à précharger" drives *how early*
                             // the next/previous chapter is fetched, not how much
                             // decoded bitmap the viewport keeps resident. Using
@@ -1114,7 +1157,9 @@ class _MangaChapterPageGalleryState
                                 _pageMode == PageMode.doublePage &&
                                 !isHorizontalContinuaous,
                             isHorizontalContinuous:
-                                !_tvCinemaActive && isHorizontalContinuaous,
+                                !_tvCinemaActive &&
+                                (isHorizontalContinuaous ||
+                                    _tvHorizontalActive),
                             readerMode: ref.watch(_currentReaderMode)!,
                             photoViewController: _photoViewController,
                             photoViewScaleStateController:
@@ -1432,6 +1477,8 @@ class _MangaChapterPageGalleryState
                                     onPageChanged: _onPageChanged,
                                   ),
                           ),
+                        ),
+                      ),
                     ),
                     Consumer(
                       builder: (context, ref, child) {
@@ -1688,7 +1735,8 @@ class _MangaChapterPageGalleryState
           ),
         ),
       ),
-    );
+        ),
+      );
   }
 
   Duration? _doubleTapAnimationDuration() {
@@ -2382,7 +2430,12 @@ class _MangaChapterPageGalleryState
   /// Flat page index currently displayed, used by the TV page rail.
   int _tvActualPageIndex() {
     final index = _currentIndex ?? 0;
-    if (_isContinuousReaderMode(ref.read(_currentReaderMode))) return index;
+    if (_tvSingleActive) return index;
+    if (_isContinuousReaderMode(ref.read(_currentReaderMode)) ||
+        _tvCinemaActive ||
+        _tvHorizontalActive) {
+      return index;
+    }
     return _isDoublePageActive ? _pageViewToActualIndex(index) : index;
   }
 
@@ -2390,6 +2443,62 @@ class _MangaChapterPageGalleryState
   ///
   /// Paged modes scale the page itself; continuous modes zoom the whole strip
   /// through the existing photo controller.
+  void _tvZoom(double factor) {
+    if (!ref.read(tvRemoteZoomProvider)) return;
+    if (_isContinuousMode() || _tvCinemaActive || _tvHorizontalActive) {
+      final next = ((_photoViewController.scale ?? 1.0) * factor).clamp(
+        1.0,
+        4.0,
+      );
+      _photoViewController.scale = next;
+      return;
+    }
+    setState(() {
+      _tvPageZoom = (_tvPageZoom * factor).clamp(1.0, 2.5);
+    });
+  }
+
+  void _tvZoomReset() {
+    if (_isContinuousMode() || _tvCinemaActive || _tvHorizontalActive) {
+      _photoViewController.scale = 1.0;
+      return;
+    }
+    if (_tvPageZoom != 1.0) setState(() => _tvPageZoom = 1.0);
+  }
+
+  bool _handleTvReaderAction(RemoteAction action) {
+    if (!_isTv) return false;
+    switch (action) {
+      case RemoteAction.pageUp:
+        if (_isLocked) return true;
+        _isNavigatingToChapter = true;
+        pushReplacementMangaReaderView(
+          context: context,
+          chapter: _readerController.getPrevChapter(),
+        );
+        return true;
+      case RemoteAction.pageDown:
+        if (_isLocked) return true;
+        _isNavigatingToChapter = true;
+        pushReplacementMangaReaderView(
+          context: context,
+          chapter: _resolveNextChapter() ?? _readerController.getNextChapter(),
+        );
+        return true;
+      case RemoteAction.zoomIn:
+        _tvZoom(1.15);
+        return true;
+      case RemoteAction.zoomOut:
+        _tvZoom(1 / 1.15);
+        return true;
+      case RemoteAction.menu:
+        _isViewFunction();
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /// Single/double page toggle shared by the bottom bar and the TV rail.
   Future<void> _togglePageMode() async {
     final readerMode = ref.read(_currentReaderMode);
@@ -2449,8 +2558,11 @@ class _MangaChapterPageGalleryState
   }
 
   String get _tvModeLabel => switch (_resolvedTvMode) {
+    TvReaderMode.inherit => 'Téléphone',
+    TvReaderMode.single => 'Page',
     TvReaderMode.spread => 'Manga',
     TvReaderMode.cinema => 'Webtoon',
+    TvReaderMode.horizontal => 'Horizontal',
     TvReaderMode.panel => 'Panneaux',
     TvReaderMode.auto => 'Auto',
   };
@@ -2531,6 +2643,7 @@ class _MangaChapterPageGalleryState
   }
 
   String _currentIndexLabel(int index) {
+    if (_tvSingleActive) return '${index + 1}';
     if (_tvSpreadActive) {
       final pairs = _tvPairs;
       if (pairs.isEmpty) return "${index + 1}";
@@ -2569,6 +2682,17 @@ class _MangaChapterPageGalleryState
 
   TvReaderMode get _resolvedTvMode {
     final preference = TvReaderPrefs.instance.mode;
+    if (preference == TvReaderMode.inherit) {
+      final mode = ref.read(_currentReaderMode);
+      if (mode == ReaderMode.horizontalContinuous ||
+          mode == ReaderMode.horizontalContinuousRTL) {
+        return TvReaderMode.horizontal;
+      }
+      if (_isContinuousReaderMode(mode)) return TvReaderMode.cinema;
+      return _pageMode == PageMode.doublePage
+          ? TvReaderMode.spread
+          : TvReaderMode.single;
+    }
     if (preference != TvReaderMode.auto) return preference;
     // A webtoon is a long vertical strip: cinema is the only layout where a
     // single column keeps its native resolution. Anything page-shaped reads
@@ -2584,11 +2708,17 @@ class _MangaChapterPageGalleryState
     return looksLikeWebtoon ? TvReaderMode.cinema : TvReaderMode.spread;
   }
 
+  bool get _tvSingleActive =>
+      _isTv && _resolvedTvMode == TvReaderMode.single;
+
   bool get _tvSpreadActive =>
       _isTv && _resolvedTvMode == TvReaderMode.spread;
 
   bool get _tvCinemaActive =>
       _isTv && _resolvedTvMode == TvReaderMode.cinema;
+
+  bool get _tvHorizontalActive =>
+      _isTv && _resolvedTvMode == TvReaderMode.horizontal;
 
   bool get _tvPanelActive => _isTv && _resolvedTvMode == TvReaderMode.panel;
 
@@ -2612,7 +2742,13 @@ class _MangaChapterPageGalleryState
     return _tvPairsCache!;
   }
 
+  List<List<int>> get _tvSinglePairs =>
+      [for (var i = 0; i < pages.length; i++) [i]];
+
   int _tvSpreadIndex(int actualPage) {
+    if (_tvSingleActive) {
+      return actualPage.clamp(0, pages.length - 1).toInt();
+    }
     final pairs = _tvPairs;
     if (pairs.isEmpty) return 0;
     return tvSpreadIndexForPage(pairs, actualPage);
@@ -2625,6 +2761,7 @@ class _MangaChapterPageGalleryState
   ///   PV 0 → pages[0] (first page shown solo)
   ///   PV n (n>0) → pages[2n-1] (first page of the pair)
   int _pageViewToActualIndex(int pageViewIndex) {
+    if (_tvSingleActive) return pageViewIndex;
     if (_tvSpreadActive) return pageViewIndex;
     if (!_isDoublePageActive || pages.isEmpty) return pageViewIndex;
     return mangaSpreadFirstPage(
@@ -2636,6 +2773,7 @@ class _MangaChapterPageGalleryState
   /// Converts an actual [pages] array index to a page view index
   /// for double page mode.
   int _actualToPageViewIndex(int actualIndex) {
+    if (_tvSingleActive) return actualIndex;
     if (_tvSpreadActive) return _tvSpreadIndex(actualIndex);
     if (!_isDoublePageActive) return actualIndex;
     return mangaSpreadViewIndexForPage(
@@ -2647,6 +2785,7 @@ class _MangaChapterPageGalleryState
   /// Total page count as seen by the page view controller.
   /// In double page mode, each PV page shows 2 actual pages.
   int get _pageViewPageCount {
+    if (_tvSingleActive) return pages.length;
     if (_tvSpreadActive) return _tvPairs.length;
     return _isDoublePageActive
         ? mangaSpreadViewCount(pages.length, firstPageSolo: _firstPageSolo)

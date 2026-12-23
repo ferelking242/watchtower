@@ -7,6 +7,7 @@ import 'package:shimmer/shimmer.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/media/extension_image_headers.dart';
 import 'package:watchtower/utils/cached_network.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Device tier used by every responsive helper in [AppUI].
 enum AppDeviceKind { phone, tablet, desktop, tv }
@@ -25,9 +26,11 @@ abstract final class AppUI {
   static const double posterAspectRatio = 2 / 3;
 
   /// Device tier from the layout width. Android TV renders its 10-foot UI
-  /// at 960–1920dp wide; the `tv` tier starts at 1600dp where bigger padding
-  /// and rail scaling genuinely help readability across the room.
+  /// at 960–1920dp wide. The native Leanback flag is authoritative: a 1080p
+  /// TV must not fall back to the tablet tier just because it is narrower than
+  /// 1600dp.
   static AppDeviceKind device(BuildContext context) {
+    if (isTvUi(context)) return AppDeviceKind.tv;
     final width = MediaQuery.sizeOf(context).width;
     if (width >= 1600) return AppDeviceKind.tv;
     if (width >= 1024) return AppDeviceKind.desktop;
@@ -53,7 +56,7 @@ abstract final class AppUI {
   }
 
   static double pagePadding(BuildContext context) => switch (device(context)) {
-    AppDeviceKind.tv => tvPadding,
+    AppDeviceKind.tv => MediaQuery.sizeOf(context).width < 900 ? 32 : tvPadding,
     AppDeviceKind.desktop => desktopPadding,
     AppDeviceKind.tablet => tabletPadding,
     AppDeviceKind.phone => phonePadding,
@@ -61,6 +64,12 @@ abstract final class AppUI {
 
   static int mediaGridColumns(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    if (isTvUi(context)) {
+      if (width >= 1800) return 6;
+      if (width >= 1200) return 5;
+      if (width >= 900) return 4;
+      return 3;
+    }
     if (width >= 2000) return 8;
     if (width >= 1200) return 6;
     if (width >= 900) return 5;
@@ -84,6 +93,9 @@ abstract final class AppUI {
 
   static double horizontalCardWidth(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    if (isTvUi(context)) {
+      return width >= 1400 ? 160 : 140;
+    }
     if (width >= 1400) return 138;
     if (width >= 900) return 118;
     if (width >= 650) return 108;
@@ -93,7 +105,7 @@ abstract final class AppUI {
   /// 16:9 landscape rail cards (ScrollingLandscapeMovies and friends).
   static double landscapeCardWidth(BuildContext context) =>
       switch (device(context)) {
-        AppDeviceKind.tv => 300,
+        AppDeviceKind.tv => 260,
         AppDeviceKind.desktop => 268,
         AppDeviceKind.tablet => 252,
         AppDeviceKind.phone => 238,
@@ -102,7 +114,7 @@ abstract final class AppUI {
   /// Ranked poster rails: card width plus the matching rail height.
   static double rankedCardWidth(BuildContext context) =>
       switch (device(context)) {
-        AppDeviceKind.tv => 148,
+        AppDeviceKind.tv => 140,
         AppDeviceKind.desktop => 128,
         AppDeviceKind.tablet => 118,
         AppDeviceKind.phone => 110,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:watchtower/models/manga.dart' show ItemType;
 import 'package:watchtower/modules/more/settings/advanced/providers/ui_scale_provider.dart';
 import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/remote_bindings.dart';
@@ -168,7 +169,13 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
         return KeyEventResult.ignored;
       }
       final handled = TvDockShortcuts.instance.onSlot?.call(slot) ?? false;
-      return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+      if (handled) return KeyEventResult.handled;
+      // The phone dock owns the numeric shortcuts. On the TV rail there is no
+      // floating dock, so map 1–9 to the rail destinations instead of letting
+      // the digits fall through to the platform.
+      final route = _railShortcuts[slot - 1];
+      widget.router.go(route);
+      return KeyEventResult.handled;
     }
 
     TvActionDispatcher.instance.lastKey.value = key;
@@ -185,6 +192,20 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
     return _runGlobal(action);
   }
 
+  /// Numeric shortcuts on the TV rail, in rail order. The floating dock has
+  /// its own handler; this list is only the fallback when that dock is absent.
+  static const List<String> _railShortcuts = [
+    '/MoviesLibrary',
+    '/discover',
+    '/WatchtowerHome',
+    '/AnimeLibrary',
+    '/SeriesLibrary',
+    '/MangaLibrary',
+    '/NovelLibrary',
+    '/MusicLibrary',
+    '/GameLibrary',
+  ];
+
   bool _runGlobal(RemoteAction action) {
     final router = widget.router;
     final location = router.state.uri.path;
@@ -194,13 +215,16 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
       case RemoteAction.activate:
         return _activateFocused();
       case RemoteAction.home:
-        router.go('/Library');
+        router.go('/WatchtowerHome');
         return true;
       case RemoteAction.search:
-        router.go('/globalSearch');
+        router.pushNamed(
+          'globalSearch',
+          extra: (null, _itemTypeForLocation(location)),
+        );
         return true;
       case RemoteAction.settings:
-        router.go('/settings');
+        router.push('/settings');
         return true;
       case RemoteAction.menu:
         return TvDockShortcuts.instance.onMenu?.call() ?? false;
@@ -291,16 +315,32 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
     return null;
   }
 
-  /// Sections in the same order as the dock.
+  ItemType _itemTypeForLocation(String location) {
+    if (location.startsWith('/Anime') ||
+        location.startsWith('/Movies') ||
+        location.startsWith('/Series') ||
+        location.startsWith('/WatchtowerHome') ||
+        location.startsWith('/discover') ||
+        location.startsWith('/schedule')) {
+      return ItemType.anime;
+    }
+    if (location.startsWith('/Novel')) return ItemType.novel;
+    if (location.startsWith('/Music')) return ItemType.music;
+    if (location.startsWith('/Game')) return ItemType.game;
+    if (location.startsWith('/Short')) return ItemType.short;
+    return ItemType.manga;
+  }
+
+  /// Sections in the same order as the TV rail.
   static const List<String> _sections = [
+    '/MoviesLibrary',
     '/AnimeLibrary',
+    '/SeriesLibrary',
     '/MangaLibrary',
     '/NovelLibrary',
     '/MusicLibrary',
     '/GameLibrary',
     '/ShortLibrary',
-    '/MoviesLibrary',
-    '/SeriesLibrary',
     '/Library',
   ];
 

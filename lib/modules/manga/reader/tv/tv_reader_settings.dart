@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:watchtower/modules/manga/reader/tv/tv_reader_prefs.dart';
+import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_provider.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
 
 /// Full-width translucent settings panel for the TV reader.
@@ -102,6 +103,19 @@ class _TvReaderSettingsDialogState
                           children: [
                             const _SectionTitle('Disposition'),
                             _choice(
+                              icon: Icons.settings_suggest_rounded,
+                              title: 'Comme le téléphone',
+                              subtitle:
+                                  'Reprend le mode de lecture choisi dans les '
+                                  'réglages du lecteur.',
+                              selected: prefs.mode == TvReaderMode.inherit,
+                              autofocus: prefs.mode == TvReaderMode.inherit,
+                              onTap: () {
+                                prefs.setMode(TvReaderMode.inherit);
+                                _update(() {});
+                              },
+                            ),
+                            _choice(
                               icon: Icons.auto_awesome_rounded,
                               title: 'Auto',
                               subtitle:
@@ -115,6 +129,19 @@ class _TvReaderSettingsDialogState
                               },
                             ),
                             _choice(
+                              icon: Icons.crop_portrait_rounded,
+                              title: 'Page unique',
+                              subtitle:
+                                  'Une page à la fois, sans accouplement. '
+                                  'Utile pour les scans pleine page.',
+                              selected: prefs.mode == TvReaderMode.single,
+                              autofocus: prefs.mode == TvReaderMode.single,
+                              onTap: () {
+                                prefs.setMode(TvReaderMode.single);
+                                _update(() {});
+                              },
+                            ),
+                            _choice(
                               icon: Icons.menu_book_rounded,
                               title: 'Manga — double page',
                               subtitle:
@@ -124,6 +151,19 @@ class _TvReaderSettingsDialogState
                               autofocus: prefs.mode == TvReaderMode.spread,
                               onTap: () {
                                 prefs.setMode(TvReaderMode.spread);
+                                _update(() {});
+                              },
+                            ),
+                            _choice(
+                              icon: Icons.view_carousel_rounded,
+                              title: 'Lecture horizontale',
+                              subtitle:
+                                  'Défilement horizontal continu, page après '
+                                  'page.',
+                              selected: prefs.mode == TvReaderMode.horizontal,
+                              autofocus: prefs.mode == TvReaderMode.horizontal,
+                              onTap: () {
+                                prefs.setMode(TvReaderMode.horizontal);
                                 _update(() {});
                               },
                             ),
@@ -190,6 +230,7 @@ class _TvReaderSettingsDialogState
                               },
                             ),
                             _cropSwitch(),
+                            _textScaleTile(),
                             ListTile(
                               leading: const Icon(Icons.speed_rounded),
                               title: const Text('Vitesse du défilement'),
@@ -349,6 +390,41 @@ class _TvReaderSettingsDialogState
         ref.read(cropBordersStateProvider.notifier).set(value);
         _update(() {});
       },
+    );
+  }
+
+  Widget _textScaleTile() {
+    final scale = ref.watch(tvTextScaleProvider).clamp(1.0, 1.75).toDouble();
+    final notifier = ref.read(tvTextScaleProvider.notifier);
+    return ListTile(
+      leading: const Icon(Icons.format_size_rounded),
+      title: const Text('Taille du texte TV'),
+      subtitle: Text('${(scale * 100).round()} % — menus et lecteur'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FocusAutoScroll(
+            builder: (node) => IconButton(
+              focusNode: node,
+              onPressed: scale <= 1.0
+                  ? null
+                  : () => notifier.set((scale - 0.1).clamp(1.0, 1.75).toDouble()),
+              tooltip: 'Réduire le texte',
+              icon: const Icon(Icons.text_decrease_rounded),
+            ),
+          ),
+          _FocusAutoScroll(
+            builder: (node) => IconButton(
+              focusNode: node,
+              onPressed: scale >= 1.75
+                  ? null
+                  : () => notifier.set((scale + 0.1).clamp(1.0, 1.75).toDouble()),
+              tooltip: 'Agrandir le texte',
+              icon: const Icon(Icons.text_increase_rounded),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -56,6 +56,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   final _textEditingController = TextEditingController();
   late final bool _showNSFW = ref.read(showNSFWStateProvider);
 
+  /// On a narrow TV (720p reports ~640dp) the keyboard and a results grid
+  /// cannot share the height. The keyboard takes the body while typing, then
+  /// hands it back to the results after Search.
+  bool _tvKeyboardOpen = true;
+
   // ── Filter state ──────────────────────────────────────────────────────────
   String? _selectedLang;
   SourceCodeLanguage? _selectedType;
@@ -246,6 +251,9 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   void _submitQuery(String value) {
     final submitted = value.trim();
+    if (_isTv) {
+      setState(() => _tvKeyboardOpen = false);
+    }
     if (submitted == _query) return;
     AppLogger.log(
       'Global search started | type=${widget.itemType.name} '
@@ -384,6 +392,19 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                 },
               ),
             ),
+            if (_isTv && MediaQuery.sizeOf(context).width < 900)
+              IconButton(
+                tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
+                onPressed: () =>
+                    setState(() => _tvKeyboardOpen = !_tvKeyboardOpen),
+                icon: Icon(
+                  _tvKeyboardOpen
+                      ? Broken.search_normal_1
+                      : Broken.keyboard,
+                  size: 20,
+                  color: cs.onSurface.withValues(alpha: 0.75),
+                ),
+              ),
             _buildFilterButton(context, cs),
             AdaptiveOverlayMenu<_GlobalSearchMenuAction>(
               tooltip: l10n.browse_more_options,
@@ -491,21 +512,48 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
         ),
       ),
       body: _isTv
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: content),
-                SizedBox(
-                  width: 620,
-                  child: TvFocusTextEntry(
-                    child: TvSearchKeyboard(
-                      controller: _textEditingController,
-                      sidePanel: true,
-                      onSubmit: () => _submitQuery(_textEditingController.text),
-                    ),
-                  ),
-                ),
-              ],
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final sidePanel = constraints.maxWidth >= 900;
+                if (sidePanel) {
+                  final keyboardWidth =
+                      (constraints.maxWidth * 0.52).clamp(500.0, 620.0)
+                          .toDouble();
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: content),
+                      SizedBox(
+                        width: keyboardWidth,
+                        child: TvFocusTextEntry(
+                          child: TvSearchKeyboard(
+                            controller: _textEditingController,
+                            sidePanel: true,
+                            onSubmit: () =>
+                                _submitQuery(_textEditingController.text),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                // 720p TV: one pane at a time. The app bar button switches
+                // between the letter grid and the results.
+                return _tvKeyboardOpen
+                    ? Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: TvFocusTextEntry(
+                            child: TvSearchKeyboard(
+                              controller: _textEditingController,
+                              onSubmit: () =>
+                                  _submitQuery(_textEditingController.text),
+                            ),
+                          ),
+                        ),
+                      )
+                    : content;
+              },
             )
           : content,
     );

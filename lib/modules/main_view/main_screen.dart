@@ -48,6 +48,7 @@ import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 import 'package:watchtower/tv/tv_focus_guard.dart';
+import 'package:watchtower/utils/tv.dart';
 
 final libLocationRegex = RegExp(
   r"^/(Manga|Anime|Novel|Music|Game|Movies|Series)Library$",
@@ -447,13 +448,13 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         final isLongPressed = ref.watch(isLongPressedStateProvider);
 
         // ── PC sidebar mode (also auto-activates on Android TV / Smart TV) ──
-        // NavigationMode.directional is set by the Android TV system when
-        // a D-pad / remote control is the primary input device.
-        final _isTV =
-            MediaQuery.of(context).navigationMode == NavigationMode.directional;
+        // The native Leanback flag is authoritative. Width alone is not
+        // enough: a 720p TV reports ~640dp and used to fall back to the phone
+        // dock, which is where the bottom settings bar came from.
+        final _isTV = isTvUi(context);
         if ((dockStyle == 'pc_sidebar' || _isTV) &&
-            MediaQuery.of(context).size.width >= 700 &&
-            !isReadingScreen) {
+            !isReadingScreen &&
+            (MediaQuery.sizeOf(context).width >= 600 || _isTV)) {
           return PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
@@ -1250,6 +1251,31 @@ class _TabletLayout extends StatefulWidget {
 }
 
 class _TabletLayoutState extends State<_TabletLayout> {
+  late final bool Function() _menuShortcut = _openMenu;
+
+  @override
+  void initState() {
+    super.initState();
+    // The floating dock also registers this singleton; whichever layout is
+    // mounted owns the remote shortcuts. Without this, Menu did nothing on the
+    // TV rail because only the phone dock had a callback.
+    TvDockShortcuts.instance.onMenu = _menuShortcut;
+  }
+
+  @override
+  void dispose() {
+    if (TvDockShortcuts.instance.onMenu == _menuShortcut) {
+      TvDockShortcuts.instance.onMenu = null;
+    }
+    super.dispose();
+  }
+
+  bool _openMenu() {
+    if (!mounted) return false;
+    widget.ref.read(menuOpenProvider.notifier).state = true;
+    return true;
+  }
+
   static const _validLocations = {
     '/Library',
     '/MangaLibrary',
@@ -1377,22 +1403,27 @@ class _TabletLayoutState extends State<_TabletLayout> {
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final sizeClass = windowSizeClassFor(screenWidth);
-    // PC and Android TV get larger targets, icons and labels than a tablet in
-    // landscape: a mouse pointer and a big monitor need a bigger hit area than
-    // a thumb, and small 12px labels are unreadable on a 1440p panel.
-    final showLabels = screenWidth >= 1240;
+    final isTv = isTvUi(context);
+    // A 1080p TV reports ~960dp: labels are mandatory at ten feet even though
+    // the same width on a tablet is often icon-only. The old 1240 threshold
+    // left every common TV with unlabelled icons.
+    final showLabels = isTv || screenWidth >= 1240;
     final sidebarWidth = showLabels
-        ? (screenWidth * 0.18).clamp(232.0, 320.0).toDouble()
+        ? (isTv
+              ? (screenWidth * 0.24).clamp(196.0, 280.0).toDouble()
+              : (screenWidth * 0.18).clamp(232.0, 320.0).toDouble())
         : (screenWidth * 0.10).clamp(88.0, 120.0).toDouble();
     final railWidth = _railWidth(sidebarWidth);
-    final iconSize = switch (sizeClass) {
-      WindowSizeClass.extraLarge => 30.0,
-      WindowSizeClass.large => 29.0,
-      WindowSizeClass.expanded => 27.0,
-      _ => 25.0,
-    };
-    final itemHeight = showLabels ? 62.0 : 70.0;
-    final labelFontSize = showLabels ? 15.5 : 13.0;
+    final iconSize = isTv
+        ? 28.0
+        : switch (sizeClass) {
+            WindowSizeClass.extraLarge => 30.0,
+            WindowSizeClass.large => 29.0,
+            WindowSizeClass.expanded => 27.0,
+            _ => 25.0,
+          };
+    final itemHeight = showLabels ? (isTv ? 58.0 : 62.0) : 70.0;
+    final labelFontSize = showLabels ? (isTv ? 15.0 : 15.5) : 13.0;
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final location = widget.location;

@@ -3,10 +3,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// How the TV reader lays a chapter out.
 enum TvReaderMode {
+  /// Use the phone/tablet reader mode as-is (single, double, webtoon, horizontal).
+  inherit,
+
   /// Spread for paged manga, cinema for a webtoon strip, panel never implied.
   auto,
+
+  /// One page at a time, letterboxed on the TV.
+  single,
+
+  /// Two pages side by side, paged left/right.
   spread,
+
+  /// Vertical strip, full width, no gaps.
   cinema,
+
+  /// Continuous horizontal strip, one page after another.
+  horizontal,
+
+  /// One detected panel at a time.
   panel,
 }
 
