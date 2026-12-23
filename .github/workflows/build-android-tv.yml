@@ -1,7 +1,7 @@
 name: Build Android TV APK
 
 on:
-  # Manual only: one armv7 Gradle build, fast enough to rerun on demand.
+  # Manual only: one Gradle build per architecture, fast enough to rerun on demand.
   workflow_dispatch:
 
 permissions:
@@ -13,9 +13,27 @@ concurrency:
 
 jobs:
   build-tv:
-    name: Build Android TV (Leanback) APK (armv7)
+    name: Build Android TV APK (${{ matrix.tag }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Recent Google TV devices, the Shield and most boxes are 64-bit and
+          # refuse a 32-bit APK; the older smart TVs and cheap boxes only have a
+          # 32-bit userspace and refuse a 64-bit one. Both are published, and
+          # the in-app updater downloads the one matching its own ABI.
+          - abi: arm64-v8a
+            tag: arm64
+            flutter_target: android-arm64
+            go_target: android/arm64
+            rust_target: aarch64-linux-android
+          - abi: armeabi-v7a
+            tag: armv7a
+            flutter_target: android-arm
+            go_target: android/arm
+            rust_target: armv7-linux-androideabi
 
     steps:
       - name: Checkout
@@ -44,27 +62,25 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/pubspec.lock', 'android/gradle.properties') }}
+          key: gradle-${{ runner.os }}-${{ matrix.tag }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/pubspec.lock', 'android/gradle.properties') }}
           restore-keys: |
+            gradle-${{ runner.os }}-${{ matrix.tag }}-
             gradle-${{ runner.os }}-
 
-      - name: Cache Rust (Android armv7)
+      - name: Cache Rust (${{ matrix.tag }})
         uses: actions/cache@v5
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             build/rust_lib_watchtower
-          key: rust-android-armv7-${{ runner.os }}-${{ hashFiles('rust/**', '**/Cargo.toml', '**/Cargo.lock') }}
-          restore-keys: rust-android-armv7-${{ runner.os }}-
+          key: rust-android-${{ matrix.tag }}-${{ runner.os }}-${{ hashFiles('rust/**', '**/Cargo.toml', '**/Cargo.lock') }}
+          restore-keys: rust-android-${{ matrix.tag }}-${{ runner.os }}-
 
-      # Most cheap Android TV boxes and smart TVs run a 32-bit userspace
-      # (A53 cores, 1 GB RAM) even on Android 13/14. The arm64/x86_64 APKs
-      # were never installable there, so only armv7 is built now.
-      - name: Install Rust Android target (armv7)
+      - name: Install Rust Android target (${{ matrix.tag }})
         run: |
-          rustup target add armv7-linux-androideabi
-          rustup target list --installed | grep armv7-linux-androideabi
+          rustup target add ${{ matrix.rust_target }}
+          rustup target list --installed | grep ${{ matrix.rust_target }}
 
       - name: Get packages
         run: flutter pub get
@@ -87,83 +103,162 @@ jobs:
           echo "$KEYSTORE_B64" | base64 --decode > android/app/watchtower-debug.keystore
           echo "Keystore size: $(wc -c < android/app/watchtower-debug.keystore) bytes"
 
-      # The torrent/Telegram sidecar only needs the 32-bit ARM libraries for
-      # this APK; building the other targets doubled the wall time for nothing.
-      - name: Build Go sidecar (torrent + Telegram, armv7)
+      - name: Build Go sidecar (torrent + Telegram, ${{ matrix.tag }})
         uses: ./.github/actions/build-go-aar
         with:
-          targets: android/arm
+          targets: ${{ matrix.go_target }}
 
-      # `watchtowerCiAbi` is what makes Gradle keep only armeabi-v7a and strip
-      # every other ABI from the native libraries, so the APK is a real 32-bit
-      # artifact instead of an arm64 one with a Flutter armv7 lib bolted on.
-      - name: Build TV APK (armeabi-v7a)
+      # `watchtowerCiAbi` is what makes Gradle keep only the requested ABI and
+      # strip every other from the native libraries, so the APK is a real
+      # single-architecture artifact rather than a multi-ABI one.
+      - name: Build TV APK (${{ matrix.abi }})
         env:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
-          ORG_GRADLE_PROJECT_watchtowerCiAbi: armeabi-v7a
+          ORG_GRADLE_PROJECT_watchtowerCiAbi: ${{ matrix.abi }}
         run: |
           rm -f build/app/outputs/flutter-apk/app-release.apk
           flutter build apk \
             --release \
-            --target-platform android-arm \
+            --target-platform ${{ matrix.flutter_target }} \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             --dart-define=TV_BUILD_SHA=${{ github.sha }} \
             --tree-shake-icons
           test -f build/app/outputs/flutter-apk/app-release.apk \
-            || { echo 'armeabi-v7a APK was not produced'; exit 1; }
+            || { echo 'APK was not produced'; exit 1; }
           mkdir -p build/tv
           cp build/app/outputs/flutter-apk/app-release.apk \
-            build/tv/watchtower-tv-armv7a.apk
+            build/tv/watchtower-tv-${{ matrix.tag }}.apk
 
       # An APK that ships without its native libraries installs but crashes on
       # launch, so the artifact is checked for the ABI it claims to carry.
-      - name: Verify TV APK
+      - name: Verify TV APK (${{ matrix.abi }})
         run: |
           set -euo pipefail
           ls -lh build/tv
-          APK=build/tv/watchtower-tv-armv7a.apk
-          if ! unzip -l "$APK" | grep -q "lib/armeabi-v7a/libflutter.so"; then
-            echo "ERROR: $APK has no lib/armeabi-v7a/libflutter.so"
+          APK=build/tv/watchtower-tv-${{ matrix.tag }}.apk
+          if ! unzip -l "$APK" | grep -q "lib/${{ matrix.abi }}/libflutter.so"; then
+            echo "ERROR: $APK has no lib/${{ matrix.abi }}/libflutter.so"
             unzip -l "$APK" | grep 'lib/' | head -20 || true
             exit 1
           fi
-          if unzip -l "$APK" | grep -q "lib/arm64-v8a/"; then
-            echo "ERROR: $APK still contains arm64-v8a libraries"
-            exit 1
-          fi
+          for other in arm64-v8a armeabi-v7a x86_64; do
+            if [ "$other" != "${{ matrix.abi }}" ] && unzip -l "$APK" | grep -q "lib/$other/"; then
+              echo "ERROR: $APK still contains lib/$other"
+              exit 1
+            fi
+          done
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools/ | sort -V | tail -1)/apksigner verify --print-certs "$APK" | head -3
 
-      - name: Upload TV APK
+      - name: Upload TV APK (${{ matrix.tag }})
         uses: actions/upload-artifact@v5
         with:
-          name: watchtower-android-tv-armv7a
-          path: build/tv/watchtower-tv-armv7a.apk
+          name: watchtower-android-tv-${{ matrix.tag }}
+          path: build/tv/watchtower-tv-${{ matrix.tag }}.apk
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Publish android-tv-latest
+    needs: build-tv
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Collect APKs
+        uses: actions/download-artifact@v5
+        with:
+          pattern: watchtower-android-tv-*
+          path: dist
+          merge-multiple: true
+
+      - name: Prepare assets
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          cd dist
+          for apk in *.apk; do
+            sha256sum "$apk" > "$apk.sha256"
+            size=$(stat -c %s "$apk")
+            echo "$apk: $size octets"
+          done
 
       # Rolling release: refresh the `android-tv-latest` tag + release on every
       # green build. Release assets download as the raw .apk, unlike the
       # Actions artifact which GitHub always serves as a .zip.
-      - name: Publish android-tv-latest rolling release
+      - name: Publish release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release delete android-tv-latest --yes --cleanup-tag 2>/dev/null || true
-          APK=build/tv/watchtower-tv-armv7a.apk
-          sha256sum "$APK" > "$APK.sha256"
+          # The commit of the previous build bounds the changelog: it is the
+          # `SHA:` line the in-app updater also reads.
+          PREV_SHA=$(gh release view android-tv-latest --json body \
+            --jq '.body' 2>/dev/null | sed -n 's/^SHA: //p' | head -1 || true)
           NOTES=$(mktemp)
-          printf 'APK Android TV (Leanback) armv7 — auto depuis "main".\n\n' > "$NOTES"
-          printf 'Télécharge `watchtower-tv-armv7a.apk` ci-dessous : le fichier se télécharge directement en .apk (pas le .zip des artifacts Actions).\n\n' >> "$NOTES"
-          printf 'Cet APK est 32-bit (armeabi-v7a) uniquement, pour les smart TV et box qui répondent "incompatible avec cet appareil" aux APK arm64.\n\n' >> "$NOTES"
-          printf 'Taille : %s octets\nSHA-256 : %s\n' \
-            "$(stat -c %s "$APK")" "$(cut -d" " -f1 "$APK.sha256")" >> "$NOTES"
-          # The in-app TV updater compares this commit with the one embedded in
-          # the APK; it is what makes "Vérifier les mises à jour" report a
-          # newer rolling build without inventing a version number.
-          printf 'SHA: %s\n' "$GITHUB_SHA" >> "$NOTES"
+          {
+            echo "## Watchtower Android TV — $(date -u '+%d/%m/%Y %H:%M UTC')"
+            echo
+            echo "APK signé, compilé depuis \`main\` (commit \`${GITHUB_SHA:0:7}\`)."
+            echo
+            echo "### Nouveautés"
+            CHANGELOG=""
+            if [ -n "$PREV_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
+              CHANGELOG=$(git log --no-decorate --pretty='- %s' \
+                "${PREV_SHA}..${GITHUB_SHA}" | head -30 || true)
+            else
+              CHANGELOG=$(git log --no-decorate --pretty='- %s' -12 \
+                "${GITHUB_SHA}" || true)
+            fi
+            if [ -z "$CHANGELOG" ]; then
+              CHANGELOG="- Recompilation à l'identique : aucun changement de code depuis le build précédent."
+            fi
+            echo "$CHANGELOG"
+            echo
+            echo "### Téléchargements"
+            echo
+            echo "| Appareil | Fichier | Taille | SHA-256 |"
+            echo "| --- | --- | --- | --- |"
+            for apk in dist/*.apk; do
+              name=$(basename "$apk")
+              bytes=$(stat -c %s "$apk")
+              mib=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
+              sha=$(cut -d' ' -f1 "dist/$name.sha256")
+              case "$name" in
+                *arm64*) device="TV 64-bit — Google TV, Shield, box récentes" ;;
+                *armv7a*) device="TV 32-bit — smart TV et box anciennes" ;;
+                *) device="Toute TV" ;;
+              esac
+              echo "| $device | \`$name\` | ${mib} Mo | \`$sha\` |"
+            done
+            echo
+            echo "\`arm64\` est le bon choix par défaut. Si l'installateur répond"
+            echo "« incompatible avec cet appareil », prends \`armv7a\` : c'est une TV"
+            echo "dont l'espace utilisateur est en 32 bits."
+            echo
+            echo "### Installation"
+            echo
+            echo "1. Télécharge l'APK ci-dessus (les assets se téléchargent en \`.apk\`,"
+            echo "   pas en \`.zip\` comme les artifacts Actions)."
+            echo "2. \`adb install -r watchtower-tv-arm64.apk\`, ou clé USB, ou l'app"
+            echo "   Downloader sur la TV."
+            echo "3. Ensuite, « Vérifier les mises à jour » dans À propos propose"
+            echo "   automatiquement l'APK correspondant à l'architecture de la TV."
+            echo
+            echo "SHA: ${GITHUB_SHA}"
+          } > "$NOTES"
+          gh release delete android-tv-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-tv-latest \
-            "$APK" "$APK.sha256" \
-            --title "Watchtower Android TV (latest, armv7)" \
-            --notes-file "$NOTES" \
-            --prerelease
+            dist/*.apk dist/*.apk.sha256 \
+            --title "Watchtower Android TV (latest, arm64 + armv7a)" \
+            --notes-file "$NOTES"
+          # A full release, but not the repository's "latest": the phone feed
+          # (`/releases/latest`) must keep pointing at the Android build.
+          RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/android-tv-latest" --jq '.id')
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -f make_latest=false >/dev/null
+          gh release view android-tv-latest --json url,isPrerelease --jq '.url, .isPrerelease'

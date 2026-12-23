@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:app_updater/app_updater.dart';
@@ -139,7 +140,33 @@ class _TvUpdateService {
   static const String _owner = 'ferelking242';
   static const String _repo = 'watchtower';
   static const String _tag = 'android-tv-latest';
-  static const String _assetName = 'watchtower-tv-armv7a.apk';
+
+  /// The release ships one APK per architecture. A television can only install
+  /// the one that matches its userspace, so the file is chosen from the ABI the
+  /// running build was compiled for, never from a fixed name.
+  String get assetTag {
+    switch (Abi.current()) {
+      case Abi.androidArm64:
+        return 'arm64';
+      case Abi.androidArm:
+        return 'armv7a';
+      case Abi.androidX64:
+        return 'x86_64';
+      default:
+        return 'universal';
+    }
+  }
+
+  /// Preferred file names, best match first. `armv7a` stays as a last resort so
+  /// a release that predates the arm64 build is still usable on a 32-bit TV.
+  List<String> get _assetCandidates => [
+    'watchtower-tv-$assetTag.apk',
+    'watchtower-tv-universal.apk',
+    'watchtower-tv-armv7a.apk',
+    'watchtower-tv-arm64.apk',
+  ];
+
+  String _assetName = 'watchtower-tv-universal.apk';
   static const String _downloadedShaKey = 'tv_update_downloaded_sha';
   static const String _installedShaKey = 'tv_update_installed_sha';
 
@@ -183,17 +210,24 @@ class _TvUpdateService {
           .map((asset) => asset.cast<String, dynamic>())
           .toList(growable: false);
       Map<String, dynamic>? asset;
-      for (final candidate in assets) {
-        if (candidate['name'] == _assetName) {
-          asset = candidate;
-          break;
+      for (final wanted in _assetCandidates) {
+        for (final candidate in assets) {
+          if (candidate['name'] == wanted) {
+            asset = candidate;
+            _assetName = wanted;
+            break;
+          }
         }
+        if (asset != null) break;
       }
       if (asset == null) {
+        // Nothing matched by architecture: take whichever TV APK exists rather
+        // than offering nothing at all.
         for (final candidate in assets) {
           final name = (candidate['name'] ?? '').toString().toLowerCase();
           if (name.endsWith('.apk') && name.contains('tv')) {
             asset = candidate;
+            _assetName = candidate['name'].toString();
             break;
           }
         }
@@ -744,6 +778,13 @@ class AppUpdateService {
 
   /// Checks immediately, bypassing the switch and the interval.
   Future<UpdateInfoView> checkNow() async {
+    AppLogger.log(
+      'app_updater: feed=${_isTv ? 'android-tv' : 'android'} '
+          'abi=${_tv.assetTag} television=${DeviceCapabilities.isTelevision} '
+          'tvBuild=${const String.fromEnvironment('TV_BUILD_SHA').isNotEmpty}',
+      logLevel: LogLevel.info,
+      tag: LogTag.network,
+    );
     if (_isTv) return _tv.checkNow();
     final state = await controller.check(manual: true, force: true);
     return _viewOf(state);
