@@ -6,7 +6,7 @@ import 'package:watchtower/widgets/shimmer_skeleton.dart';
 /// Full-page loading skeleton for the Marketplace.
 ///
 /// It mirrors the real page structure (header, tabs, hero carousel, shelf
-/// blocks with their 2 × 2 grids, then the trailing catalogue rows) so the
+/// blocks with responsive card grids, then the trailing catalogue rows) so the
 /// first paint already fills the viewport and the content does not "jump" into
 /// place once the catalogue arrives. The previous placeholder drew a handful of
 /// rows and left the rest of the screen empty.
@@ -117,46 +117,50 @@ class _HeroBlock extends StatelessWidget {
   }
 }
 
-/// One shelf: a title row with its "see all" pill, then a 2 × 2 grid of cards.
+/// One shelf: a title row with its "see all" pill, then a responsive card grid.
 class _ShelfBlock extends StatelessWidget {
   const _ShelfBlock();
 
   @override
   Widget build(BuildContext context) {
-    final cardWidth = CatalogCardMetrics.cardWidthFor(
-      MediaQuery.sizeOf(context).width - CatalogCardMetrics.padding * 2,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(18, 16, 16, 10),
-          child: Row(
-            children: [
-              _Bone(width: 168, height: 15, radius: 6),
-              Spacer(),
-              _Bone(width: 62, height: 20, radius: 10),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: CatalogCardMetrics.shelfHeight,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: CatalogCardMetrics.padding,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final available = width - CatalogCardMetrics.padding * 2;
+        final columns = (available / 190).floor().clamp(2, 8);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(18, 16, 16, 10),
+              child: Row(
+                children: [
+                  _Bone(width: 168, height: 15, radius: 6),
+                  Spacer(),
+                  _Bone(width: 62, height: 20, radius: 10),
+                ],
+              ),
             ),
-            itemCount: 4,
-            separatorBuilder: (_, _) =>
-                const SizedBox(width: CatalogCardMetrics.gap),
-            itemBuilder: (_, _) => SizedBox(
-              width: cardWidth,
-              child: const _SkeletonCard(),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(
+                horizontal: CatalogCardMetrics.padding,
+              ),
+              itemCount: columns * 2,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: CatalogCardMetrics.gap,
+                crossAxisSpacing: CatalogCardMetrics.gap,
+                mainAxisExtent: CatalogCardMetrics.cardHeight,
+              ),
+              itemBuilder: (_, _) => const _SkeletonCard(),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

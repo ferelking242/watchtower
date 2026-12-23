@@ -19,6 +19,8 @@ import 'package:watchtower/modules/manga/detail/widgets/migrate_screen.dart';
 import 'package:watchtower/modules/manga/home/manga_home_screen.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
+import 'package:watchtower/tv/tv_focus_ring.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/modules/watch/home/watch_extension_home_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/router/router.dart';
@@ -221,8 +223,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     }
   }
 
-  bool get _isTv =>
-      MediaQuery.maybeOf(context)?.navigationMode == NavigationMode.directional;
+  bool get _isTv => isTvUi(context);
 
   void _clearFilters() {
     setState(() {
@@ -496,10 +497,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                 Expanded(child: content),
                 SizedBox(
                   width: 620,
-                  child: TvSearchKeyboard(
-                    controller: _textEditingController,
-                    sidePanel: true,
-                    onSubmit: () => _submitQuery(_textEditingController.text),
+                  child: TvFocusTextEntry(
+                    child: TvSearchKeyboard(
+                      controller: _textEditingController,
+                      sidePanel: true,
+                      onSubmit: () => _submitQuery(_textEditingController.text),
+                    ),
                   ),
                 ),
               ],

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:watchtower/tv/tv_focus_ring.dart';
+
 /// Letter sets of the numeric keypad used by old phones.
 ///
 /// 2–6 and 8 carry three letters, 7 and 9 carry four. This mapping is only
@@ -532,11 +534,11 @@ class _TvKeyState extends State<_TvKey> {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: _focused
-                  ? cs.primary.withValues(alpha: .24)
+                  ? kTvFocusGold.withValues(alpha: .24)
                   : cs.onSurface.withValues(alpha: .06),
               border: Border.all(
                 color: _focused
-                    ? cs.primary
+                    ? kTvFocusGold
                     : cs.outlineVariant.withValues(alpha: .5),
                 width: _focused ? 2 : 1,
               ),

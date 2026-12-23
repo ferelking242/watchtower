@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/models/catalog_entry.dart';
@@ -48,7 +49,7 @@ enum CatalogCardStatus { available, installed, update }
 /// The card is deliberately primitive-only: it takes an [entry] plus the
 /// install state as booleans and callbacks, so it can be rendered in a widget
 /// test without a provider scope, a network stack, or the Marketplace screen.
-class CatalogCard extends StatelessWidget {
+class CatalogCard extends StatefulWidget {
   final CatalogEntryView entry;
 
   /// Pre-computed tags for this entry. Passed in because the shelf builder
@@ -91,7 +92,65 @@ class CatalogCard extends StatelessWidget {
     this.onOpenSite,
   });
 
+  @override
+  State<CatalogCard> createState() => _CatalogCardState();
+}
+
+class _CatalogCardState extends State<CatalogCard> {
+  final FocusNode _cardFocus = FocusNode(debugLabel: 'catalog-card');
+  final FocusNode _actionFocus = FocusNode(
+    debugLabel: 'catalog-card-action',
+    skipTraversal: true,
+  );
+
+  CatalogEntryView get entry => widget.entry;
+  List<String> get tags => widget.tags;
+  CatalogCardStatus get status => widget.status;
+  bool get busy => widget.busy;
+  bool get isNew => widget.isNew;
+  String? get iconUrl => widget.iconUrl;
+  String get description => widget.description;
+  VoidCallback get onTap => widget.onTap;
+  VoidCallback? get onInstall => widget.onInstall;
+  VoidCallback? get onSettings => widget.onSettings;
+  VoidCallback? get onOpenSite => widget.onOpenSite;
   bool get _featured => tags.contains('featured');
+
+  bool get _actionAvailable {
+    if (busy) return false;
+    return status == CatalogCardStatus.installed
+        ? onSettings != null
+        : onInstall != null;
+  }
+
+  KeyEventResult _onCardKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.arrowRight &&
+        _actionAvailable) {
+      _actionFocus.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _onActionKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowUp ||
+        key == LogicalKeyboardKey.arrowDown) {
+      _cardFocus.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  void dispose() {
+    _cardFocus.dispose();
+    _actionFocus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,12 +168,17 @@ class CatalogCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: entry.name,
-      child: Material(
-        color: surface,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _onCardKey,
+        child: Material(
+          color: surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            focusNode: _cardFocus,
+            onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
@@ -134,11 +198,17 @@ class CatalogCard extends StatelessWidget {
                       tint: scheme.primary,
                     ),
                     const Spacer(),
-                    _StatusAction(
-                      status: status,
-                      busy: busy,
-                      onInstall: onInstall,
-                      onSettings: onSettings,
+                    Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      onKeyEvent: _onActionKey,
+                      child: _StatusAction(
+                        status: status,
+                        busy: busy,
+                        focusNode: _actionFocus,
+                        onInstall: onInstall,
+                        onSettings: onSettings,
+                      ),
                     ),
                   ],
                 ),
@@ -188,6 +258,7 @@ class CatalogCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -424,12 +495,14 @@ class _Badge extends StatelessWidget {
 class _StatusAction extends StatelessWidget {
   final CatalogCardStatus status;
   final bool busy;
+  final FocusNode? focusNode;
   final VoidCallback? onInstall;
   final VoidCallback? onSettings;
 
   const _StatusAction({
     required this.status,
     required this.busy,
+    this.focusNode,
     this.onInstall,
     this.onSettings,
   });
@@ -471,6 +544,7 @@ class _StatusAction extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: IconButton(
+        focusNode: focusNode,
         onPressed: action,
         visualDensity: VisualDensity.compact,
         padding: EdgeInsets.zero,
@@ -711,57 +785,55 @@ class CatalogShelfSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MarketplacePalette.of(context);
     final surface = palette.surfaceHigh;
-    final width = MediaQuery.sizeOf(context).width;
-    final cardWidth = CatalogCardMetrics.cardWidthFor(
-      width - CatalogCardMetrics.padding * 2,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (spec != null) CatalogShelfHeader(spec: spec!, count: 0),
-        ShimmerSkeleton(
-          effect: ShimmerEffect(
-            baseColor: palette.skeletonBase,
-            highlightColor: palette.skeletonHighlight,
-          ),
-          child: SizedBox(
-            height: CatalogCardMetrics.shelfHeight,
-            child: Row(
-              children: [
-                for (var column = 0; column < 2; column++) ...[
-                  SizedBox(
-                    width: cardWidth,
-                    child: Column(
-                      children: [
-                        for (var row = 0; row < 2; row++) ...[
-                          Container(
-                            height: CatalogCardMetrics.cardHeight,
-                            decoration: BoxDecoration(
-                              color: surface,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                          ),
-                          if (row == 0)
-                            const SizedBox(height: CatalogCardMetrics.gap),
-                        ],
-                      ],
-                    ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final available = width - CatalogCardMetrics.padding * 2;
+        // Fill the whole viewing width: a TV or tablet should not show a
+        // lonely 2 × 2 block pinned to the left while the page loads.
+        final columns = (available / 190).floor().clamp(2, 8);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (spec != null) CatalogShelfHeader(spec: spec!, count: 0),
+            ShimmerSkeleton(
+              effect: ShimmerEffect(
+                baseColor: palette.skeletonBase,
+                highlightColor: palette.skeletonHighlight,
+              ),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: CatalogCardMetrics.padding,
+                ),
+                itemCount: columns * 2,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: CatalogCardMetrics.gap,
+                  crossAxisSpacing: CatalogCardMetrics.gap,
+                  mainAxisExtent: CatalogCardMetrics.cardHeight,
+                ),
+                itemBuilder: (_, _) => Container(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  if (column == 0)
-                    const SizedBox(width: CatalogCardMetrics.gap),
-                ],
-              ],
+                ),
+              ),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
 
 /// Full loading surface for a catalogue tab.
 ///
-/// Renders the tab's real shelves — titles included — with shimmering cards, so
+/// Renders the tab's real shelves — titles included — with shimmering cards that
 /// the first paint already shows the page's structure and the user can read
 /// what is coming instead of staring at anonymous grey blocks.
 class CatalogShelvesSkeleton extends StatelessWidget {

@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/more/settings/advanced/providers/ui_scale_provider.dart';
 import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/remote_bindings.dart';
+import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 import 'package:watchtower/tv/tv_focus_guard.dart';
+import 'package:watchtower/tv/tv_focus_ring.dart';
 
 /// Routes a remote/gamepad action to whoever can act on it.
 ///
@@ -160,6 +162,15 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
     final typesText = (event.character?.isNotEmpty ?? false);
     if (typesText && _inTextField()) return KeyEventResult.ignored;
 
+    final slot = _dockSlotForKey(key);
+    if (slot != null) {
+      if (TvDockShortcuts.instance.textEntryActive) {
+        return KeyEventResult.ignored;
+      }
+      final handled = TvDockShortcuts.instance.onSlot?.call(slot) ?? false;
+      return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+
     TvActionDispatcher.instance.lastKey.value = key;
     final bindings = ref.read(remoteBindingsProvider);
     final action = bindings.actionFor(key);
@@ -191,6 +202,8 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
       case RemoteAction.settings:
         router.go('/settings');
         return true;
+      case RemoteAction.menu:
+        return TvDockShortcuts.instance.onMenu?.call() ?? false;
       case RemoteAction.sectionNext:
         return _cycleSection(router, location, 1);
       case RemoteAction.sectionPrevious:
@@ -238,6 +251,46 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
     return true;
   }
 
+  int? _dockSlotForKey(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.digit1 ||
+        key == LogicalKeyboardKey.numpad1) {
+      return 1;
+    }
+    if (key == LogicalKeyboardKey.digit2 ||
+        key == LogicalKeyboardKey.numpad2) {
+      return 2;
+    }
+    if (key == LogicalKeyboardKey.digit3 ||
+        key == LogicalKeyboardKey.numpad3) {
+      return 3;
+    }
+    if (key == LogicalKeyboardKey.digit4 ||
+        key == LogicalKeyboardKey.numpad4) {
+      return 4;
+    }
+    if (key == LogicalKeyboardKey.digit5 ||
+        key == LogicalKeyboardKey.numpad5) {
+      return 5;
+    }
+    if (key == LogicalKeyboardKey.digit6 ||
+        key == LogicalKeyboardKey.numpad6) {
+      return 6;
+    }
+    if (key == LogicalKeyboardKey.digit7 ||
+        key == LogicalKeyboardKey.numpad7) {
+      return 7;
+    }
+    if (key == LogicalKeyboardKey.digit8 ||
+        key == LogicalKeyboardKey.numpad8) {
+      return 8;
+    }
+    if (key == LogicalKeyboardKey.digit9 ||
+        key == LogicalKeyboardKey.numpad9) {
+      return 9;
+    }
+    return null;
+  }
+
   /// Sections in the same order as the dock.
   static const List<String> _sections = [
     '/AnimeLibrary',
@@ -265,7 +318,15 @@ class _TvRemoteRouterState extends ConsumerState<TvRemoteRouter> {
     return Focus(
       focusNode: _node,
       onKeyEvent: _onKey,
-      child: TvFocusGuard(child: widget.child),
+      child: TvFocusGuard(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            const Positioned.fill(child: TvFocusRing()),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:watchtower/tv/tv_dock_shortcuts.dart';
+
 /// Makes D-pad navigation impossible to "get stuck" on.
 ///
 /// Flutter's built-in directional traversal (`DirectionalFocusAction`) asks the
@@ -193,6 +195,10 @@ class RobustDirectionalFocusAction extends DirectionalFocusAction {
     }
     if (from.focusInDirection(intent.direction)) return;
     if (TvFocusMover.move(from, intent.direction)) return;
+    if (intent.direction == TraversalDirection.down &&
+        (TvDockShortcuts.instance.focusDock?.call() ?? false)) {
+      return;
+    }
     TvFocusMover.page(from, intent.direction);
   }
 }

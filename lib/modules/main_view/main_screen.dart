@@ -44,6 +44,10 @@ import 'package:watchtower/modules/main_view/widgets/watchtower_menu_overlay.dar
 import 'package:watchtower/modules/main_view/providers/side_drawer_provider.dart';
 import 'package:watchtower/modules/music/widgets/music_mini_player.dart';
 import 'package:watchtower/modules/music/provider/audio_player/audio_player.dart';
+import 'package:watchtower/tv/remote_action.dart';
+import 'package:watchtower/tv/tv_key_router.dart';
+import 'package:watchtower/tv/tv_dock_shortcuts.dart';
+import 'package:watchtower/tv/tv_focus_guard.dart';
 
 final libLocationRegex = RegExp(
   r"^/(Manga|Anime|Novel|Music|Game|Movies|Series)Library$",
@@ -1759,7 +1763,7 @@ class _SidebarItemState extends State<_SidebarItem> {
           color: Colors.transparent,
           child: InkWell(
             onTap: widget.onTap,
-            focusColor: cs.primary.withValues(alpha: 0.14),
+            focusColor: const Color(0xFFFFC857).withValues(alpha: 0.22),
             borderRadius: BorderRadius.circular(12),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -2054,6 +2058,18 @@ double _floatingDockScale(double screenWidth) {
 
 class _FloatingDockState extends State<_FloatingDock> {
   final PageController _pageController = PageController();
+  final FocusNode _dockFocus = FocusNode(
+    debugLabel: 'floating-dock',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  late final bool Function(RemoteAction) _dockActionHandler =
+      _handleDockAction;
+  late final bool Function(int) _slotShortcut = _handleDockSlot;
+  late final bool Function() _menuShortcut = _handleMenu;
+  late final bool Function() _focusShortcut = _focusDock;
+  List<_DockItemData> _currentItems = const [];
+  bool _inSubDock = false;
   bool _menuOpen = false;
 
   static const double _baseItemWidth = 52.0;
@@ -2088,9 +2104,92 @@ class _FloatingDockState extends State<_FloatingDock> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    TvActionDispatcher.instance.push(_dockActionHandler);
+    TvDockShortcuts.instance.onSlot = _slotShortcut;
+    TvDockShortcuts.instance.onMenu = _menuShortcut;
+    TvDockShortcuts.instance.focusDock = _focusShortcut;
+  }
+
+  @override
   void dispose() {
+    TvActionDispatcher.instance.remove(_dockActionHandler);
+    if (TvDockShortcuts.instance.onSlot == _slotShortcut) {
+      TvDockShortcuts.instance.onSlot = null;
+    }
+    if (TvDockShortcuts.instance.onMenu == _menuShortcut) {
+      TvDockShortcuts.instance.onMenu = null;
+    }
+    if (TvDockShortcuts.instance.focusDock == _focusShortcut) {
+      TvDockShortcuts.instance.focusDock = null;
+    }
+    _dockFocus.dispose();
     _pageController.dispose();
     super.dispose();
+  }
+
+  bool _handleMenu() {
+    if (!_isVisible()) return false;
+    HapticFeedback.selectionClick();
+    widget.ref.read(menuOpenProvider.notifier).state =
+        !widget.ref.read(menuOpenProvider);
+    return true;
+  }
+
+  bool _handleDockAction(RemoteAction action) {
+    if (!_isVisible()) return false;
+    switch (action) {
+      case RemoteAction.menu:
+        return _handleMenu();
+      case RemoteAction.back:
+        if (_menuOpen) {
+          widget.ref.read(menuOpenProvider.notifier).state = false;
+          return true;
+        }
+        if (_inSubDock && _currentItems.isNotEmpty) {
+          HapticFeedback.selectionClick();
+          widget.onDestinationSelected(_currentItems.first.route);
+          return true;
+        }
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  List<_DockItemData> get _numberTargets {
+    if (_inSubDock && _currentItems.length >= 3) {
+      return _currentItems.sublist(1, _currentItems.length - 1);
+    }
+    return _currentItems
+        .where((item) => item.route != '_watchtower_menu')
+        .toList();
+  }
+
+  bool _handleDockSlot(int slot) {
+    if (!_isVisible() || _menuOpen) return false;
+    final targets = _numberTargets;
+    if (slot < 1 || slot > targets.length) return false;
+    HapticFeedback.selectionClick();
+    widget.onDestinationSelected(targets[slot - 1].route);
+    return true;
+  }
+
+  bool _focusDock() {
+    if (!_isVisible()) return false;
+    final from = FocusManager.instance.primaryFocus;
+    final dockContext = _dockFocus.context;
+    if (from == null ||
+        from is FocusScopeNode ||
+        from.context == null ||
+        dockContext == null) {
+      return false;
+    }
+    if (ModalRoute.of(from.context!) != ModalRoute.of(dockContext)) {
+      return false;
+    }
+    return TvFocusMover.focusFirstWithin(_dockFocus);
   }
 
   bool _isVisible() {
@@ -2424,6 +2523,15 @@ class _FloatingDockState extends State<_FloatingDock> {
 
   @override
   Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _dockFocus,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: _buildDock(context),
+    );
+  }
+
+  Widget _buildDock(BuildContext context) {
     // Rebuild whenever scroll-direction-driven visibility changes.
     widget.ref.watch(dockHiddenProvider);
     _menuOpen = widget.ref.watch(menuOpenProvider);
@@ -2464,6 +2572,8 @@ class _FloatingDockState extends State<_FloatingDock> {
         (items.first.route == '_disableLibSwitch' ||
             items.first.route == '_disableMarketplaceSwitch' ||
             items.first.route == '_nfileBack');
+    _currentItems = items;
+    _inSubDock = inSubDock;
 
     if ((_menuOpen || sideDrawerOpen) && !inSubDock) {
       // The side menu is open: fold the floating dock into a single round
@@ -3313,7 +3423,7 @@ class _DockItemWidget extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
-        focusColor: accent.withValues(alpha: 0.16),
+        focusColor: const Color(0xFFFFC857).withValues(alpha: 0.22),
         borderRadius: BorderRadius.circular(14),
         onLongPress: editMode
           ? null
