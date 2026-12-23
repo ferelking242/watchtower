@@ -78,9 +78,29 @@ class SeanimeSidebar extends StatelessWidget {
               child: Center(child: logo),
             ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              children: _withSeparators(items, cs),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // A 1080p television is 540 dp tall and can list thirteen
+                // titles, so the 40 px entry of the web build has to give: the
+                // icons keep their 20 px and the row tightens until every
+                // entry is on screen. A desktop window tall enough keeps
+                // Seanime's exact metrics.
+                final footer = footerItems.isEmpty ? 0.0 : 65.0;
+                final free = constraints.maxHeight - footer - 12;
+                final perEntry = items.isEmpty ? 40.0 : free / items.length;
+                final compact = perEntry < 44;
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  children: _withSeparators(
+                    items,
+                    cs,
+                    entryHeight: compact
+                        ? (perEntry - 2).clamp(24.0, 40.0)
+                        : 40.0,
+                    gap: compact ? 2.0 : 4.0,
+                  ),
+                );
+              },
             ),
           ),
           if (footerItems.isNotEmpty) ...[
@@ -107,6 +127,8 @@ class SeanimeSidebar extends StatelessWidget {
     List<SeanimeSidebarItem> items,
     ColorScheme cs, {
     bool separators = true,
+    double entryHeight = 40,
+    double gap = 4,
   }) {
     final children = <Widget>[];
     String? previousSection;
@@ -128,7 +150,9 @@ class SeanimeSidebar extends StatelessWidget {
         );
       }
       if (item.sectionLabel != null) previousSection = item.sectionLabel;
-      children.add(SeanimeSidebarEntry(item: item));
+      children.add(
+        SeanimeSidebarEntry(item: item, height: entryHeight, gap: gap),
+      );
     }
     return children;
   }
@@ -136,9 +160,16 @@ class SeanimeSidebar extends StatelessWidget {
 
 /// One 40 px square of the rail: icon only, label in the hover card.
 class SeanimeSidebarEntry extends StatefulWidget {
-  const SeanimeSidebarEntry({super.key, required this.item});
+  const SeanimeSidebarEntry({
+    super.key,
+    required this.item,
+    this.height = 40,
+    this.gap = 4,
+  });
 
   final SeanimeSidebarItem item;
+  final double height;
+  final double gap;
 
   @override
   State<SeanimeSidebarEntry> createState() => _SeanimeSidebarEntryState();
@@ -154,7 +185,7 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
     final highlighted = item.active || _focused;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: widget.gap),
       child: Semantics(
         button: true,
         selected: item.active,
@@ -175,7 +206,7 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 130),
-              height: 40,
+              height: widget.height,
               decoration: BoxDecoration(
                 color: highlighted
                     ? cs.onSurface.withValues(alpha: .10)
