@@ -5365,6 +5365,30 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   int _rankCacheInstalled = -1;
   List<TasteMatch<_ExtEntry>> _rankCache = const [];
 
+  /// Memoised views of the catalogue.
+  ///
+  /// The store front rebuilds on every focus move, install tick and keystroke,
+  /// and each of the getters below used to scan and sort the whole catalogue
+  /// (hundreds of sources) on every rebuild. They are keyed on the identity of
+  /// the list they were built from, the same way the shelves are, so a rebuild
+  /// costs a lookup while a catalogue reload still recomputes them.
+  List<_ExtEntry>? _featuredSource;
+  bool? _featuredNsfw;
+  List<_ExtEntry> _featuredCache = const [];
+
+  List<_ExtEntry>? _featuredTabSource;
+  int _featuredTabIndex = -1;
+  List<_ExtEntry> _featuredTabCache = const [];
+
+  List<_ExtEntry>? _newestSource;
+  List<_ExtEntry> _newestCache = const [];
+
+  List<_ExtEntry>? _tagSource;
+  List<String> _tagCache = const [];
+
+  List<_ExtEntry>? _mediumSource;
+  Map<CatalogMedium, List<_ExtEntry>> _mediumCache = const {};
+
   static int _tabForItemType(ItemType? type) => switch (type) {
     ItemType.anime => 1,
     ItemType.manga => 2,
@@ -5840,8 +5864,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// cover. Adult niches can only appear here for a user who opted into them,
   /// because the entries carrying them are not in `_visible` otherwise.
   List<String> _browseableTags() {
+    final visible = _visible;
+    if (identical(_tagSource, visible)) return _tagCache;
     final present = <String>{};
-    for (final entry in _visible) {
+    for (final entry in visible) {
       for (final tag in _shelfBuilder.tagsOf(entry)) {
         if (CatalogTaxonomy.contentTags.contains(tag) ||
             CatalogTaxonomy.adultTags.contains(tag) ||
@@ -5850,7 +5876,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         }
       }
     }
-    return CatalogTaxonomy.orderTags(present);
+    _tagSource = visible;
+    _tagCache = CatalogTaxonomy.orderTags(present);
+    return _tagCache;
   }
 
   /// A chip cloud of categories, each opening its own page.
@@ -5863,7 +5891,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     if (tags.isEmpty) return const SizedBox.shrink();
     final l10n = context.l10n;
     final palette = MarketplacePalette.of(context);
-    return Padding(
+    return withCatalogTextScale(
+      context,
+      Padding(
       padding: const EdgeInsets.fromLTRB(16, 22, 16, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -5895,6 +5925,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             ],
           ),
         ],
+      ),
       ),
     );
   }
@@ -5947,21 +5978,29 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// Ordered with the same comparator as the "featured" shelf, so the banner
   /// and the shelf beneath it never disagree about which source leads.
   List<_ExtEntry> get _featured {
+    final entries = widget.entries;
+    if (identical(_featuredSource, entries) && _featuredNsfw == widget.showNsfw) {
+      return _featuredCache;
+    }
     final builder = _shelfBuilder;
-    final featured = widget.entries
+    final featured = entries
         .where((entry) => widget.showNsfw || !entry.isNsfw)
         .where((entry) => builder.tagsOf(entry).contains('featured'))
-        .toList();
-    if (featured.isEmpty) return const [];
-    featured.sort(
-      (a, b) => CatalogShelves.featured.compare(
-        a,
-        b,
-        builder.tagsOf(a),
-        builder.tagsOf(b),
-      ),
-    );
-    return featured.take(6).toList();
+        .toList()
+      ..sort(
+        (a, b) => CatalogShelves.featured.compare(
+          a,
+          b,
+          builder.tagsOf(a),
+          builder.tagsOf(b),
+        ),
+      );
+    _featuredSource = entries;
+    _featuredNsfw = widget.showNsfw;
+    _featuredCache = featured.isEmpty
+        ? const []
+        : featured.take(6).toList();
+    return _featuredCache;
   }
 
   List<String> get _catalogueLanguages {
@@ -6709,6 +6748,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         icons: _tabIcons,
         selected: _tab,
         onSelected: _selectTab,
+        extent: 48 * CatalogCardMetrics.scaleOf(context),
       ),
     );
   }
@@ -6739,31 +6779,43 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// entries of that tab when the index declares any, otherwise the tab's
   /// entries in the same deterministic order as its shelves.
   List<_ExtEntry> _featuredForTab(int tab) {
-    if (tab == 0) return _featured;
-    final builder = _shelfBuilder;
-    final scoped = _visible.where(_tabMatches).toList();
-    if (scoped.isEmpty) return const [];
-    final featured = scoped
-        .where((entry) => builder.tagsOf(entry).contains('featured'))
-        .toList();
-    final source = featured.isNotEmpty ? featured : scoped;
-    source.sort(
-      (a, b) => CatalogShelves.featured.compare(
-        a,
-        b,
-        builder.tagsOf(a),
-        builder.tagsOf(b),
-      ),
-    );
-    return source;
+    final visible = tab == 0 ? _featured : _visible;
+    if (identical(_featuredTabSource, visible) && _featuredTabIndex == tab) {
+      return _featuredTabCache;
+    }
+    List<_ExtEntry> result;
+    if (tab == 0) {
+      result = visible;
+    } else {
+      final builder = _shelfBuilder;
+      final scoped = visible.where(_tabMatches).toList();
+      final featured = scoped
+          .where((entry) => builder.tagsOf(entry).contains('featured'))
+          .toList();
+      final source = featured.isNotEmpty ? featured : scoped;
+      source.sort(
+        (a, b) => CatalogShelves.featured.compare(
+          a,
+          b,
+          builder.tagsOf(a),
+          builder.tagsOf(b),
+        ),
+      );
+      result = source;
+    }
+    _featuredTabSource = visible;
+    _featuredTabIndex = tab;
+    _featuredTabCache = result;
+    return result;
   }
 
   Widget _buildHeroFor(List<_ExtEntry> sourceEntries, String label) {
     final l10n = context.l10n;
     final entries = sourceEntries.take(6).toList();
     if (entries.isEmpty) return const SizedBox(height: 8);
+    final scale = CatalogCardMetrics.scaleOf(context);
     return SizedBox(
-      height: 176,
+      height: 176 * scale,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
         scrollDirection: Axis.horizontal,
@@ -6775,10 +6827,15 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           final colors = index.isEven
               ? [hero.heroStart, hero.heroEnd]
               : [hero.heroAlt.$1, hero.heroAlt.$2];
+          // A phone shows one hero at a time; a wide screen shows two, so the
+          // row reads as a selection instead of a lonely card pinned to the
+          // left with half the width empty.
+          final screen = MediaQuery.sizeOf(context).width;
+          final heroWidth = screen >= 720
+              ? (screen - 32 - 10) / 2
+              : (screen - 32).clamp(280.0, 540.0).toDouble();
           return SizedBox(
-            width: (MediaQuery.sizeOf(context).width - 32)
-                .clamp(280.0, 540.0)
-                .toDouble(),
+            width: heroWidth,
             child: TvTapRow(
               onTap: () => _showDetails(entry),
               borderRadius: 18,
@@ -6931,8 +6988,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
 
   /// Every source inside the "new" window, newest first.
   List<_ExtEntry> _newestEntries() {
+    final visible = _visible;
+    if (identical(_newestSource, visible)) return _newestCache;
     final builder = _shelfBuilder;
-    final fresh = _visible.where(builder.isNew).toList()
+    _newestCache = visible.where(builder.isNew).toList()
       ..sort((a, b) {
         final byDate = (b.addedAt ?? DateTime(0)).compareTo(
           a.addedAt ?? DateTime(0),
@@ -6940,7 +6999,48 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         if (byDate != 0) return byDate;
         return a.sortName.compareTo(b.sortName);
       });
-    return fresh;
+    _newestSource = visible;
+    return _newestCache;
+  }
+
+  /// Label of the install action for [entry], as the lead tile shows it.
+  String _actionLabelFor(_ExtEntry entry) {
+    final l10n = context.l10n;
+    if (!widget.installed.contains(entry.id)) return l10n.install;
+    return _hasUpdate(entry) ? l10n.update : l10n.home_open;
+  }
+
+  /// What the lead tile's button does: install, update, open the settings of an
+  /// installed source, or fall back to the details sheet.
+  VoidCallback? _actionFor(_ExtEntry entry) {
+    if (!widget.installed.contains(entry.id) || _hasUpdate(entry)) {
+      return () => widget.onInstall(entry);
+    }
+    return () => widget.onSettings(entry.id);
+  }
+
+  /// The lead block of a section: a wide spotlight beside the grid, or the
+  /// plain rail on a narrow screen. This is the pattern breaker: the page used
+  /// to stack identical two-row grids and read as one long wall on a TV.
+  Widget _buildLeadBlock(List<_ExtEntry> entries) {
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final leader = entries.first;
+    return CatalogSpotlightBlock(
+      leader: leader,
+      rest: entries.skip(1).toList(growable: false),
+      cardBuilder: (context, entry) => _buildCatalogCard(entry as _ExtEntry),
+      iconUrl: _mktIconUrl(leader.iconUrl),
+      description: _playDescription(context.l10n, leader),
+      status: !widget.installed.contains(leader.id)
+          ? CatalogCardStatus.available
+          : _hasUpdate(leader)
+          ? CatalogCardStatus.update
+          : CatalogCardStatus.installed,
+      busy: widget.busy[leader.id] == true,
+      actionLabel: _actionLabelFor(leader),
+      onTap: () => _showDetails(leader),
+      onAction: _actionFor(leader),
+    );
   }
 
   /// "New extensions": the block that leads the page.
@@ -6971,13 +7071,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           ),
         ),
       ),
-      SliverToBoxAdapter(
-        child: CatalogShelfGrid(
-          entries: shown,
-          cardBuilder: (context, entry) =>
-              _buildCatalogCard(entry as _ExtEntry),
-        ),
-      ),
+      SliverToBoxAdapter(child: _buildLeadBlock(shown)),
     ];
   }
 
@@ -7079,11 +7173,43 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     return '';
   }
 
+  /// The visible catalogue grouped by medium, each block ordered like the
+  /// tab's own shelves: curation first, then the most recent addition, so no
+  /// block contradicts the tab behind it.
+  ///
+  /// Grouping, tagging and sorting the whole catalogue cost several full passes
+  /// on every rebuild; they now happen once per catalogue load.
+  Map<CatalogMedium, List<_ExtEntry>> get _entriesByMedium {
+    final visible = _visible;
+    if (identical(_mediumSource, visible)) return _mediumCache;
+    final builder = _shelfBuilder;
+    final byMedium = <CatalogMedium, List<_ExtEntry>>{};
+    final tagsById = <int, List<String>>{};
+    for (final entry in visible) {
+      final medium = _mediumOf(entry);
+      if (medium == null) continue;
+      (byMedium[medium] ??= <_ExtEntry>[]).add(entry);
+      tagsById[entry.id] = builder.tagsOf(entry);
+    }
+    for (final entries in byMedium.values) {
+      entries.sort(
+        (a, b) => CatalogShelves.featured.compare(
+          a,
+          b,
+          tagsById[a.id] ?? const [],
+          tagsById[b.id] ?? const [],
+        ),
+      );
+    }
+    _mediumSource = visible;
+    _mediumCache = byMedium;
+    return _mediumCache;
+  }
+
   /// One block per medium, so the page covers watch, read, short, music and
   /// games instead of leading with manga.
   List<Widget> _buildMediumSections() {
     final l10n = context.l10n;
-    final builder = _shelfBuilder;
     final sections = <(String, String, CatalogMedium)>[
       (
         l10n.catalog_shelf_for_you_watch,
@@ -7113,25 +7239,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     ];
 
     final widgets = <Widget>[];
+    final byMedium = _entriesByMedium;
     for (final (title, description, medium) in sections) {
-      final entries = _visible
-          .where((entry) => _mediumOf(entry) == medium)
-          .toList();
+      final entries = byMedium[medium] ?? const <_ExtEntry>[];
       if (entries.length < kShelfMinEntries) continue;
-      // Same order as the tab's own shelves: curation first, then the most
-      // recent addition, so a block never contradicts the tab behind it. Tags
-      // are computed once per entry rather than once per comparison.
-      final tagsById = <int, List<String>>{
-        for (final entry in entries) entry.id: builder.tagsOf(entry),
-      };
-      entries.sort(
-        (a, b) => CatalogShelves.featured.compare(
-          a,
-          b,
-          tagsById[a.id] ?? const [],
-          tagsById[b.id] ?? const [],
-        ),
-      );
       final shown = entries.take(12).toList();
       widgets.add(
         SliverToBoxAdapter(
@@ -7156,15 +7267,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
           ),
         ),
       );
-      widgets.add(
-        SliverToBoxAdapter(
-          child: CatalogShelfGrid(
-            entries: shown,
-            cardBuilder: (context, entry) =>
-                _buildCatalogCard(entry as _ExtEntry),
-          ),
-        ),
-      );
+      widgets.add(SliverToBoxAdapter(child: _buildLeadBlock(shown)));
     }
     return widgets;
   }
@@ -7244,8 +7347,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   Widget _buildLanguageExplorer() {
     final languages = _catalogueLanguages;
     if (languages.isEmpty) return const SizedBox.shrink();
+    final scale = CatalogCardMetrics.scaleOf(context);
     return SizedBox(
-      height: 124,
+      height: 124 * scale,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         scrollDirection: Axis.horizontal,
@@ -7254,7 +7358,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         itemBuilder: (_, index) {
           final language = languages[index];
           final count = _languageCountsCache?[language] ?? 0;
-          return InkWell(
+          return TvTapRow(
             onTap: () {
               _searchController.text = language;
               setState(() {
@@ -7262,16 +7366,19 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
               });
               _searchFocus.requestFocus();
             },
-            borderRadius: BorderRadius.circular(16),
-            child: Ink(
-              width: 132,
-              padding: const EdgeInsets.all(13),
+            borderRadius: 16,
+            semanticLabel: _MarketplaceScreenState._langDisplayName(language),
+            child: Container(
+              width: 132 * scale,
+              padding: EdgeInsets.all(13 * scale),
               decoration: BoxDecoration(
                 color: _surface,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: _palette.border),
               ),
-              child: Column(
+              child: withCatalogTextScale(
+                context,
+                Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -7295,6 +7402,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
                     style: TextStyle(color: _muted, fontSize: 10),
                   ),
                 ],
+                ),
               ),
             ),
           );
@@ -7439,8 +7547,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     bool showArrow = false,
     String? trailing,
   }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 14, 10),
+    final scale = CatalogCardMetrics.scaleOf(context);
+    return withCatalogTextScale(
+      context,
+      Padding(
+      padding: EdgeInsets.fromLTRB(18, 16 * scale, 14, 10 * scale),
       child: Row(
         children: [
           Expanded(
@@ -7469,6 +7580,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             ),
         ],
       ),
+      ),
     );
   }
 
@@ -7489,16 +7601,16 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
-          final columns = (constraints.crossAxisExtent / 200).floor().clamp(
-            2,
-            6,
+          final columns = CatalogCardMetrics.columnsFor(
+            context,
+            constraints.crossAxisExtent,
           );
           return SliverGrid.builder(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
-              mainAxisSpacing: CatalogCardMetrics.gap,
-              crossAxisSpacing: CatalogCardMetrics.gap,
-              mainAxisExtent: CatalogCardMetrics.cardHeight,
+              mainAxisSpacing: CatalogCardMetrics.gapOf(context),
+              crossAxisSpacing: CatalogCardMetrics.gapOf(context),
+              mainAxisExtent: CatalogCardMetrics.cardHeightOf(context),
             ),
             itemCount: entries.length,
             itemBuilder: (context, index) => _buildCatalogCard(entries[index]),
@@ -7851,18 +7963,22 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
   final int selected;
   final ValueChanged<int> onSelected;
 
+  /// Strip height, grown by the ten-foot scale so a remote target stays usable.
+  final double extent;
+
   _MarketplaceTabHeaderDelegate({
     required this.labels,
     required this.icons,
     required this.selected,
     required this.onSelected,
+    this.extent = 48,
   });
 
   @override
-  double get minExtent => 48;
+  double get minExtent => extent;
 
   @override
-  double get maxExtent => 48;
+  double get maxExtent => extent;
 
   @override
   Widget build(
@@ -7872,7 +7988,10 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
   ) {
     final palette = MarketplacePalette.of(context);
     final selectedColor = palette.accentCyan;
-    return DecoratedBox(
+    final scale = CatalogCardMetrics.scaleOf(context);
+    return withCatalogTextScale(
+      context,
+      DecoratedBox(
       decoration: BoxDecoration(
         color: palette.background,
         border: Border(
@@ -7901,7 +8020,7 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
                   children: [
                     Icon(
                       icons[index],
-                      size: 15,
+                      size: 15 * scale,
                       color: isSelected ? selectedColor : palette.muted,
                     ),
                     const SizedBox(width: 6),
@@ -7929,6 +8048,7 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
           );
         },
       ),
+      ),
     );
   }
 
@@ -7937,6 +8057,7 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
       oldDelegate.selected != selected ||
       oldDelegate.labels != labels ||
       oldDelegate.icons != icons ||
+      oldDelegate.extent != extent ||
       oldDelegate.onSelected != onSelected;
 }
 
@@ -8449,7 +8570,8 @@ class _PlayStoreIcon extends StatelessWidget {
                 placeholderBuilder: (_) => _fallback(context),
                 errorBuilder: (_, _, _) => _fallback(context),
               )
-            : cachedNetworkImage(
+            : cachedSizedNetworkImage(
+                context: context,
                 imageUrl: url,
                 width: size,
                 height: size,

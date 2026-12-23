@@ -8,6 +8,8 @@ import 'package:watchtower/models/catalog_taxonomy.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/widgets/shimmer_skeleton.dart';
 
 /// Card geometry shared by every shelf, so two shelves never disagree on how
@@ -39,6 +41,76 @@ class CatalogCardMetrics {
 
   /// Height of a shelf block: two rows plus the gap between them.
   static const double shelfHeight = cardHeight * 2 + gap;
+
+  // ── Ten-foot geometry ────────────────────────────────────────────────────
+  //
+  // A 1080p set reports 960 × 540 dp at density 2, but cheap boxes report
+  // 1920 × 1080 dp at density 1. Sizing from the dp box alone would either
+  // stretch every tile on those boxes or keep them at phone size, which is the
+  // wall of small boxes a television user complained about. Taking the short
+  // side against the 540 dp reference hands both the same physical size.
+
+  /// Multiplier applied to every card dimension on a television.
+  static double scaleOf(BuildContext context) {
+    if (!isTvUi(context)) return 1;
+    final shortest = MediaQuery.sizeOf(context).shortestSide;
+    return (shortest / 540).clamp(1.0, 2.0);
+  }
+
+  /// Multiplier applied to the type inside a card.
+  ///
+  /// Lower than [scaleOf]: a tile twice as big does not need twice the type,
+  /// and the card has to keep its title, meta line and description in view.
+  static double textScaleOf(BuildContext context) =>
+      scaleOf(context).clamp(1.0, 1.35);
+
+  static double cardHeightOf(BuildContext context) =>
+      cardHeight * scaleOf(context);
+
+  static double gapOf(BuildContext context) => gap * scaleOf(context);
+
+  /// Height of a shelf block on this screen.
+  static double shelfHeightOf(BuildContext context) =>
+      cardHeightOf(context) * 2 + gapOf(context);
+
+  static double minCardWidthOf(BuildContext context) =>
+      minCardWidth * scaleOf(context);
+
+  static double maxCardWidthOf(BuildContext context) =>
+      maxCardWidth * scaleOf(context);
+
+  /// Card width for a viewport of [availableWidth] on this screen.
+  static double cardWidthOf(BuildContext context, double availableWidth) {
+    final target = (availableWidth - gapOf(context)) / 2;
+    return target
+        .clamp(minCardWidthOf(context), maxCardWidthOf(context))
+        .toDouble();
+  }
+
+  /// Columns a full-width grid of [availableWidth] should show.
+  ///
+  /// Driven by the widest card the screen allows, then floored, so a phone gets
+  /// two columns and a television gets four wide ones instead of a dozen
+  /// postage stamps.
+  static int columnsFor(BuildContext context, double availableWidth) {
+    final usable = availableWidth - padding * 2;
+    final step = maxCardWidthOf(context) + gapOf(context);
+    return ((usable + gapOf(context)) / step).floor().clamp(2, 12);
+  }
+}
+
+/// Applies the ten-foot type scale to [child] without dropping the user's
+/// accessibility setting: the caller's scaler is multiplied, not replaced.
+Widget withCatalogTextScale(BuildContext context, Widget child) {
+  final scale = CatalogCardMetrics.textScaleOf(context);
+  if (scale == 1) return child;
+  final media = MediaQuery.of(context);
+  return MediaQuery(
+    data: media.copyWith(
+      textScaler: TextScaler.linear(media.textScaler.scale(1) * scale),
+    ),
+    child: child,
+  );
 }
 
 /// Visual state of an entry inside the catalogue.
@@ -164,27 +236,35 @@ class _CatalogCardState extends State<CatalogCard> {
     final border = palette.border;
     final text = palette.text;
     final muted = palette.muted;
+    final scale = CatalogCardMetrics.scaleOf(context);
 
     return Semantics(
       button: true,
       label: entry.name,
-      child: Focus(
+      child: withCatalogTextScale(
+        context,
+        Focus(
         canRequestFocus: false,
         skipTraversal: true,
         onKeyEvent: _onCardKey,
         child: Material(
           color: surface,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(16 * scale),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             focusNode: _cardFocus,
             onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(16 * scale),
               border: Border.all(color: border),
             ),
-            padding: const EdgeInsets.fromLTRB(11, 11, 11, 9),
+            padding: EdgeInsets.fromLTRB(
+              11 * scale,
+              11 * scale,
+              11 * scale,
+              9 * scale,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -194,7 +274,7 @@ class _CatalogCardState extends State<CatalogCard> {
                     CatalogIcon(
                       name: entry.name,
                       iconUrl: iconUrl,
-                      size: 38,
+                      size: 38 * scale,
                       tint: scheme.primary,
                     ),
                     const Spacer(),
@@ -258,6 +338,7 @@ class _CatalogCardState extends State<CatalogCard> {
             ),
           ),
         ),
+      ),
       ),
       ),
     );
@@ -390,7 +471,12 @@ class _AutoScrollTagsState extends State<_AutoScrollTags>
   void _sync(Duration _) {
     if (!mounted || !_scroll.hasClients) return;
     _extent = _scroll.position.maxScrollExtent;
-    if (_extent <= 0 || MediaQuery.disableAnimationsOf(context)) {
+    // A store front paints dozens of cards at once: one looping ticker per
+    // card is what made a television drop every frame while the page was idle.
+    // The strip stays scrollable; only the idle animation is off.
+    if (_extent <= 0 ||
+        isTvUi(context) ||
+        MediaQuery.disableAnimationsOf(context)) {
       _drift?.stop();
       return;
     }
@@ -584,7 +670,8 @@ class CatalogIcon extends StatelessWidget {
         height: size,
         child: url == null || url.isEmpty
             ? _fallback(context)
-            : cachedNetworkImage(
+            : cachedSizedNetworkImage(
+                context: context,
                 imageUrl: url,
                 width: size,
                 height: size,
@@ -639,10 +726,15 @@ class CatalogShelfGrid extends StatelessWidget {
   final Widget Function(BuildContext context, CatalogEntryView entry)
   cardBuilder;
 
+  /// Drops the outer horizontal padding, for a grid nested in a row that
+  /// already carries the page margin ([CatalogSpotlightBlock]).
+  final bool flush;
+
   const CatalogShelfGrid({
     super.key,
     required this.entries,
     required this.cardBuilder,
+    this.flush = false,
   });
 
   @override
@@ -651,24 +743,26 @@ class CatalogShelfGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final cardWidth = CatalogCardMetrics.cardWidthFor(
-          width - CatalogCardMetrics.padding * 2,
+        final gap = CatalogCardMetrics.gapOf(context);
+        final horizontal = flush ? 0.0 : CatalogCardMetrics.padding;
+        final cardWidth = CatalogCardMetrics.cardWidthOf(
+          context,
+          width - horizontal * 2,
         );
         // Card width is capped, so a phone shows exactly two columns and a
         // tablet shows the same card at the same size with more of them in
-        // view, instead of two oversized tiles.
+        // view, instead of two oversized tiles. A television widens the cap by
+        // the ten-foot multiplier, so the same rule gives four big tiles.
         return SizedBox(
-          height: CatalogCardMetrics.shelfHeight,
+          height: CatalogCardMetrics.shelfHeightOf(context),
           child: GridView.builder(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(
-              horizontal: CatalogCardMetrics.padding,
-            ),
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
             physics: const BouncingScrollPhysics(),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              mainAxisSpacing: CatalogCardMetrics.gap,
-              crossAxisSpacing: CatalogCardMetrics.gap,
+              mainAxisSpacing: gap,
+              crossAxisSpacing: gap,
               mainAxisExtent: cardWidth,
             ),
             itemCount: entries.length,
@@ -705,7 +799,9 @@ class CatalogShelfHeader extends StatelessWidget {
     final l10n = context.l10n;
     final palette = MarketplacePalette.of(context);
     final note = spec.orderNote(l10n);
-    final row = Padding(
+    final row = withCatalogTextScale(
+      context,
+      Padding(
       padding: const EdgeInsets.fromLTRB(16, 18, 12, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -761,6 +857,7 @@ class CatalogShelfHeader extends StatelessWidget {
             ),
         ],
       ),
+      ),
     );
     if (onSeeAll == null) return row;
     return InkWell(
@@ -790,10 +887,11 @@ class CatalogShelfSkeleton extends StatelessWidget {
         final width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final available = width - CatalogCardMetrics.padding * 2;
         // Fill the whole viewing width: a TV or tablet should not show a
-        // lonely 2 × 2 block pinned to the left while the page loads.
-        final columns = (available / 190).floor().clamp(2, 8);
+        // lonely 2 × 2 block pinned to the left while the page loads. The
+        // column rule is the loaded grid's, so the placeholder is the shape of
+        // the page that lands.
+        final columns = CatalogCardMetrics.columnsFor(context, width);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -812,9 +910,9 @@ class CatalogShelfSkeleton extends StatelessWidget {
                 itemCount: columns * 2,
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: columns,
-                  mainAxisSpacing: CatalogCardMetrics.gap,
-                  crossAxisSpacing: CatalogCardMetrics.gap,
-                  mainAxisExtent: CatalogCardMetrics.cardHeight,
+                  mainAxisSpacing: CatalogCardMetrics.gapOf(context),
+                  crossAxisSpacing: CatalogCardMetrics.gapOf(context),
+                  mainAxisExtent: CatalogCardMetrics.cardHeightOf(context),
                 ),
                 itemBuilder: (_, _) => Container(
                   decoration: BoxDecoration(
@@ -827,6 +925,221 @@ class CatalogShelfSkeleton extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// The head of a catalogue section, shaped differently from the rail under it.
+///
+/// Every shelf on the page is the same two-row grid, so a television store front
+/// read as a wall of identical tiles. The lead block breaks that rhythm: the
+/// first source gets a tall tile with its description and its install action,
+/// and the rest of the block sits beside it in the usual grid. A narrow screen
+/// keeps the plain rail, because two shapes do not fit in one phone column.
+class CatalogSpotlightBlock extends StatelessWidget {
+  final CatalogEntryView leader;
+  final List<CatalogEntryView> rest;
+  final Widget Function(BuildContext context, CatalogEntryView entry)
+  cardBuilder;
+  final String? iconUrl;
+  final String description;
+  final CatalogCardStatus status;
+  final bool busy;
+  final String actionLabel;
+  final VoidCallback onTap;
+  final VoidCallback? onAction;
+
+  /// Below this width the block is a plain rail: a 2:3 split needs room.
+  static const double wideBreakpoint = 720;
+
+  const CatalogSpotlightBlock({
+    super.key,
+    required this.leader,
+    required this.rest,
+    required this.cardBuilder,
+    required this.onTap,
+    required this.status,
+    required this.actionLabel,
+    this.iconUrl,
+    this.description = '',
+    this.busy = false,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < wideBreakpoint || rest.isEmpty) {
+          return CatalogShelfGrid(
+            entries: [leader, ...rest],
+            cardBuilder: cardBuilder,
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SizedBox(
+            height: CatalogCardMetrics.shelfHeightOf(context),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: CatalogSpotlightTile(
+                    entry: leader,
+                    iconUrl: iconUrl,
+                    description: description,
+                    status: status,
+                    busy: busy,
+                    actionLabel: actionLabel,
+                    onTap: onTap,
+                    onAction: onAction,
+                  ),
+                ),
+                SizedBox(width: CatalogCardMetrics.gapOf(context)),
+                Expanded(
+                  flex: 3,
+                  child: CatalogShelfGrid(
+                    entries: rest,
+                    cardBuilder: cardBuilder,
+                    flush: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The tall tile of [CatalogSpotlightBlock]: artwork, name, summary, action.
+class CatalogSpotlightTile extends StatelessWidget {
+  final CatalogEntryView entry;
+  final String? iconUrl;
+  final String description;
+  final CatalogCardStatus status;
+  final bool busy;
+  final String actionLabel;
+  final VoidCallback onTap;
+  final VoidCallback? onAction;
+
+  const CatalogSpotlightTile({
+    super.key,
+    required this.entry,
+    required this.status,
+    required this.actionLabel,
+    required this.onTap,
+    this.iconUrl,
+    this.description = '',
+    this.busy = false,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MarketplacePalette.of(context);
+    final scale = CatalogCardMetrics.scaleOf(context);
+    return TvTapRow(
+      onTap: onTap,
+      borderRadius: 18,
+      semanticLabel: entry.name,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [palette.heroStart, palette.heroEnd],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: palette.border),
+        ),
+        child: withCatalogTextScale(
+          context,
+          Padding(
+            padding: EdgeInsets.all(16 * scale),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CatalogIcon(
+                      name: entry.name,
+                      iconUrl: iconUrl,
+                      size: 56 * scale,
+                      tint: palette.accent,
+                    ),
+                    const Spacer(),
+                  ],
+                ),
+                SizedBox(height: 10 * scale),
+                Text(
+                  entry.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.heroTitle,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    height: 1.15,
+                  ),
+                ),
+                if (description.trim().isNotEmpty) ...[
+                  SizedBox(height: 5 * scale),
+                  Expanded(
+                    child: Text(
+                      description.trim(),
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.heroSubtitle,
+                        fontSize: 12,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ] else
+                  const Spacer(),
+                SizedBox(height: 8 * scale),
+                SizedBox(
+                  width: double.infinity,
+                  height: 34 * scale,
+                  child: FilledButton(
+                    onPressed: busy ? null : onAction,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.accent,
+                      foregroundColor: palette.onAccent,
+                      padding: EdgeInsets.zero,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: busy
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: palette.onAccent,
+                            ),
+                          )
+                        : Text(
+                            actionLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

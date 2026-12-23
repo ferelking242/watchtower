@@ -128,8 +128,7 @@ class _ShelfBlock extends StatelessWidget {
         final width = constraints.maxWidth.isFinite
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final available = width - CatalogCardMetrics.padding * 2;
-        final columns = (available / 190).floor().clamp(2, 8);
+        final columns = CatalogCardMetrics.columnsFor(context, width);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -152,9 +151,9 @@ class _ShelfBlock extends StatelessWidget {
               itemCount: columns * 2,
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
-                mainAxisSpacing: CatalogCardMetrics.gap,
-                crossAxisSpacing: CatalogCardMetrics.gap,
-                mainAxisExtent: CatalogCardMetrics.cardHeight,
+                mainAxisSpacing: CatalogCardMetrics.gapOf(context),
+                crossAxisSpacing: CatalogCardMetrics.gapOf(context),
+                mainAxisExtent: CatalogCardMetrics.cardHeightOf(context),
               ),
               itemBuilder: (_, _) => const _SkeletonCard(),
             ),
@@ -211,8 +210,10 @@ class _RowsBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final available = MediaQuery.sizeOf(context).width - 32;
-    final columns = (available / 200).floor().clamp(2, 6);
+    final columns = CatalogCardMetrics.columnsFor(
+      context,
+      MediaQuery.sizeOf(context).width,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -228,9 +229,9 @@ class _RowsBlock extends StatelessWidget {
             itemCount: columns * 2,
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: columns,
-              mainAxisSpacing: CatalogCardMetrics.gap,
-              crossAxisSpacing: CatalogCardMetrics.gap,
-              mainAxisExtent: CatalogCardMetrics.cardHeight,
+              mainAxisSpacing: CatalogCardMetrics.gapOf(context),
+              crossAxisSpacing: CatalogCardMetrics.gapOf(context),
+              mainAxisExtent: CatalogCardMetrics.cardHeightOf(context),
             ),
             itemBuilder: (_, _) => const _SkeletonCard(),
           ),

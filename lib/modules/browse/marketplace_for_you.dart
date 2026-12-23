@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:watchtower/modules/browse/catalog_widgets.dart';
 import 'package:watchtower/modules/browse/marketplace_palette.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/utils/cached_network.dart';
 
 /// One page of the featured banner.
@@ -64,15 +66,28 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
   static const double _wideHeight = 232;
 
   final PageController _controller = PageController();
+  final FocusNode _focus = FocusNode(debugLabel: 'banner-carousel');
   Timer? _timer;
   int _page = 0;
   bool _dragging = false;
   bool _lifecyclePaused = false;
 
+  /// A remote focuses a slide before pressing OK, and a banner that slides
+  /// away from under the selection is a trap: the timer holds while anything
+  /// inside the carousel has focus.
+  bool _focused = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _focus.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (!mounted || _focus.hasFocus == _focused) return;
+    _focused = _focus.hasFocus;
+    _syncTimer();
   }
 
   @override
@@ -102,7 +117,8 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
   void _syncTimer() {
     if (!mounted) return;
     final visible = TickerMode.valuesOf(context).enabled && !_lifecyclePaused;
-    final wanted = visible && !_dragging && widget.slides.length > 1;
+    final wanted =
+        visible && !_dragging && !_focused && widget.slides.length > 1;
     if (wanted && _timer == null) {
       _timer = Timer.periodic(widget.interval, (_) => _advance());
     } else if (!wanted) {
@@ -123,6 +139,8 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
     _timer?.cancel();
     _controller.dispose();
     super.dispose();
@@ -133,10 +151,15 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
     final slides = widget.slides;
     if (slides.isEmpty) return const SizedBox.shrink();
     final palette = MarketplacePalette.of(context);
+    final scale = CatalogCardMetrics.scaleOf(context);
     final height = MediaQuery.sizeOf(context).width >= 720
-        ? _wideHeight
+        ? _wideHeight * scale
         : _phoneHeight;
-    return Column(
+    return Focus(
+      focusNode: _focus,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: Column(
       children: [
         SizedBox(
           height: height,
@@ -159,6 +182,7 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
                 child: _BannerCard(
                   slide: slides[index],
+                  height: height,
                   onTap: () => widget.onTap(index),
                 ),
               ),
@@ -186,25 +210,34 @@ class _MarketplaceBannerCarouselState extends State<MarketplaceBannerCarousel>
             ),
           ),
       ],
+      ),
     );
   }
 }
 
 class _BannerCard extends StatelessWidget {
   final MarketplaceBannerSlide slide;
+  final double height;
   final VoidCallback onTap;
 
-  const _BannerCard({required this.slide, required this.onTap});
+  const _BannerCard({
+    required this.slide,
+    required this.height,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final palette = MarketplacePalette.of(context);
     final banner = slide.bannerUrl;
+    final artworkWidth = MediaQuery.sizeOf(context).width - 32;
     return Semantics(
       button: true,
       label: slide.name,
-      child: GestureDetector(
+      child: TvTapRow(
         onTap: onTap,
+        borderRadius: 20,
+        semanticLabel: slide.name,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(20),
           child: DecoratedBox(
@@ -219,15 +252,18 @@ class _BannerCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (banner != null)
-                  cachedNetworkImage(
+                  // Decoded at the size of the page, not of the source: six
+                  // 1920 px banners kept alive by the pager are most of the
+                  // memory the Marketplace used to take.
+                  cachedSizedNetworkImage(
+                    context: context,
                     imageUrl: banner,
-                    width: null,
-                    height: null,
+                    width: artworkWidth,
+                    height: height,
                     fit: BoxFit.cover,
                     // Artwork is decorative: a missing banner keeps the
                     // gradient instead of painting an error icon over it.
                     errorWidget: const SizedBox.shrink(),
-                    loadingWidget: const SizedBox.shrink(),
                   ),
                 // Scrim: white text over arbitrary artwork needs its own
                 // contrast, and it doubles as the no-artwork look.
@@ -373,6 +409,7 @@ class MarketplaceSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = MarketplacePalette.of(context);
+    final scale = CatalogCardMetrics.scaleOf(context);
     final hasMenu =
         onRefresh != null || onInstallAll != null || onSeeAll != null;
     final titleRow = Row(
@@ -415,8 +452,10 @@ class MarketplaceSectionHeader extends StatelessWidget {
       ],
     );
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 6, 8),
+    return withCatalogTextScale(
+      context,
+      Padding(
+      padding: EdgeInsets.fromLTRB(16, 20 * scale, 6, 8 * scale),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -455,8 +494,8 @@ class MarketplaceSectionHeader extends StatelessWidget {
           ),
           if (hasMenu)
             SizedBox(
-              width: 40,
-              height: 34,
+              width: 40 * scale,
+              height: 34 * scale,
               child: PopupMenuButton<_SectionAction>(
                 tooltip: title,
                 icon: Icon(
@@ -512,6 +551,7 @@ class MarketplaceSectionHeader extends StatelessWidget {
             ),
         ],
       ),
+      ),
     );
   }
 
@@ -562,12 +602,16 @@ class MarketplaceTasteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = MarketplacePalette.of(context);
     final url = iconUrl;
-    return InkWell(
+    final scale = CatalogCardMetrics.scaleOf(context);
+    return TvTapRow(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        width: 236,
-        padding: const EdgeInsets.all(12),
+      borderRadius: 16,
+      semanticLabel: name,
+      child: withCatalogTextScale(
+        context,
+        Container(
+        width: 236 * scale,
+        padding: EdgeInsets.all(12 * scale),
         decoration: BoxDecoration(
           color: palette.surface,
           borderRadius: BorderRadius.circular(16),
@@ -582,14 +626,15 @@ class MarketplaceTasteCard extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 44 * scale,
+                    height: 44 * scale,
                     child: url == null
                         ? _iconFallback(palette)
-                        : cachedNetworkImage(
+                        : cachedSizedNetworkImage(
+                            context: context,
                             imageUrl: url,
-                            width: 44,
-                            height: 44,
+                            width: 44 * scale,
+                            height: 44 * scale,
                             fit: BoxFit.cover,
                             errorWidget: _iconFallback(palette),
                             loadingWidget: _iconFallback(palette),
@@ -633,7 +678,7 @@ class MarketplaceTasteCard extends StatelessWidget {
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
-              height: 30,
+              height: 30 * scale,
               child: installed && !hasUpdate
                   ? OutlinedButton(
                       onPressed: onTap,
@@ -681,6 +726,7 @@ class MarketplaceTasteCard extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -705,7 +751,7 @@ class MarketplaceTasteRail extends StatelessWidget {
   Widget build(BuildContext context) {
     if (cards.isEmpty) return const SizedBox.shrink();
     return SizedBox(
-      height: height,
+      height: height * CatalogCardMetrics.scaleOf(context),
       child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,

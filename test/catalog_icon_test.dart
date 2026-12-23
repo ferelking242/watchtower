@@ -50,10 +50,15 @@ void main() {
       // Logos go through the app's disk cache instead of a plain
       // `Image.network`, which re-downloaded every icon on each visit.
       final image = tester.widget<ExtendedImage>(find.byType(ExtendedImage));
+      // And they are decoded at the size of the tile: a store front of 512 px
+      // logos decoded at full size is what killed the Marketplace on a box.
+      final resized = image.image as ExtendedResizeImage;
       expect(
-        (image.image as CustomExtendedNetworkImageProvider).url,
+        (resized.imageProvider as CustomExtendedNetworkImageProvider).url,
         'https://example.test/spotify.png',
       );
+      expect(resized.width, isNotNull);
+      expect(resized.height, isNotNull);
     });
 
     testWidgets('falls back to initials when the image fails to load', (

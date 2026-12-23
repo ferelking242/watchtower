@@ -139,14 +139,16 @@ class _CatalogCategoryPageState extends State<CatalogCategoryPage> {
             // not change size when the user drills into the full list.
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) {
-                final columns = (constraints.crossAxisExtent / 200).floor()
-                    .clamp(2, 6);
+                final columns = CatalogCardMetrics.columnsFor(
+                  context,
+                  constraints.crossAxisExtent,
+                );
                 return SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
-                    mainAxisSpacing: CatalogCardMetrics.gap,
-                    crossAxisSpacing: CatalogCardMetrics.gap,
-                    mainAxisExtent: CatalogCardMetrics.cardHeight,
+                    mainAxisSpacing: CatalogCardMetrics.gapOf(context),
+                    crossAxisSpacing: CatalogCardMetrics.gapOf(context),
+                    mainAxisExtent: CatalogCardMetrics.cardHeightOf(context),
                   ),
                   itemCount: entries.length,
                   itemBuilder: (context, index) =>

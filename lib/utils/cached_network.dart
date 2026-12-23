@@ -88,6 +88,82 @@ Widget cachedNetworkImage({
   );
 }
 
+/// Network image decoded at the size it is painted at.
+///
+/// A store front paints hundreds of 38 px icons and a handful of wide banners.
+/// Decoding the 512 px source of every icon at full size, and each banner at
+/// 1920 px, is what fills the image cache until a 1 GB television box is killed
+/// with an allocation failure. Wrapping the provider in an [ExtendedResizeImage]
+/// keeps only the pixels actually drawn: the cache shrinks by an order of
+/// magnitude and the decode itself gets cheaper.
+///
+/// [width] and [height] are logical pixels; the device pixel ratio is applied
+/// here so callers pass the box size they laid out.
+Widget cachedSizedNetworkImage({
+  required BuildContext context,
+  required String imageUrl,
+  required double width,
+  required double height,
+  BoxFit fit = BoxFit.cover,
+  AlignmentGeometry alignment = Alignment.center,
+  Map<String, String>? headers,
+  bool useCustomNetworkImage = true,
+  int? sourceId,
+  Widget errorWidget =
+      const Icon(Icons.image_not_supported_outlined, size: 22, color: Colors.white38),
+  Widget loadingWidget = const SizedBox.shrink(),
+}) {
+  final ratio = MediaQuery.devicePixelRatioOf(context);
+  final decodeWidth = (width * ratio).round().clamp(1, 4096);
+  final decodeHeight = (height * ratio).round().clamp(1, 4096);
+  if (kIsWeb) {
+    return Image.network(
+      imageUrl,
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+      filterQuality: FilterQuality.medium,
+      cacheWidth: decodeWidth,
+      cacheHeight: decodeHeight,
+      errorBuilder: (_, _, _) => errorWidget,
+    );
+  }
+  final provider = useCustomNetworkImage
+      ? CustomExtendedNetworkImageProvider(
+          imageUrl,
+          headers: headers,
+          sourceId: sourceId,
+        )
+      : ExtendedNetworkImageProvider(imageUrl, headers: headers);
+  return ExtendedImage(
+    image: ExtendedResizeImage(
+      provider,
+      width: decodeWidth,
+      height: decodeHeight,
+    ),
+    width: width,
+    height: height,
+    fit: fit,
+    alignment: alignment,
+    filterQuality: FilterQuality.medium,
+    mode: ExtendedImageMode.none,
+    loadStateChanged: (state) {
+      if (state.extendedImageLoadState == LoadState.loading) {
+        return loadingWidget;
+      }
+      if (state.extendedImageLoadState == LoadState.failed) {
+        _logRenderFailure(
+          imageUrl,
+          hasHeaders: headers != null && headers.isNotEmpty,
+        );
+        return errorWidget;
+      }
+      return null;
+    },
+  );
+}
+
 Widget cachedCompressedNetworkImage({
   Map<String, String>? headers,
   required String imageUrl,
