@@ -160,4 +160,67 @@ void main() {
     await tester.pump();
     expect(controller.text, isEmpty);
   });
+
+  testWidgets('space applies the completion when auto-correction is on', (
+    tester,
+  ) async {
+    final controller = TextEditingController(text: 'Naruto S');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 540,
+            height: 420,
+            child: TvSearchKeyboard(
+              controller: controller,
+              onSubmit: () {},
+              autocorrect: true,
+              completion: (_) => 'Naruto Shippuden',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await _tapSpace(tester);
+    await tester.pumpAndSettle();
+    expect(controller.text, 'Naruto Shippuden ');
+  });
+
+  testWidgets('space stays a space when auto-correction is off', (
+    tester,
+  ) async {
+    final controller = TextEditingController(text: 'Naruto S');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 540,
+            height: 420,
+            child: TvSearchKeyboard(
+              controller: controller,
+              onSubmit: () {},
+              autocorrect: false,
+              completion: (_) => 'Naruto Shippuden',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _tapSpace(tester);
+    await tester.pumpAndSettle();
+    expect(controller.text, 'Naruto S ');
+  });
+}
+
+/// The keyboard labels come from `MaterialLocalizations`, which is English in
+/// tests: the space key reads "SPACE" here and "ESPACE" on a French device.
+Future<void> _tapSpace(WidgetTester tester) async {
+  final space = find.textContaining(
+    RegExp(r'^(SPACE|ESPACE)$'),
+    findRichText: true,
+  );
+  await tester.tap(space);
 }

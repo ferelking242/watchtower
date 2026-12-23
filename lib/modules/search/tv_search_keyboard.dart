@@ -65,12 +65,21 @@ class TvSearchKeyboard extends StatefulWidget {
   /// screen instead of a full-width strip under the results.
   final bool sidePanel;
 
+  /// When on, SPACE accepts the best title completion instead of inserting a
+  /// blank: typing "naruto shipp" then space yields "Naruto Shippuden ".
+  final bool autocorrect;
+
+  /// Completion offered for the current text, or null when there is none.
+  final String? Function(String text)? completion;
+
   const TvSearchKeyboard({
     super.key,
     required this.controller,
     required this.onSubmit,
     this.autofocus = true,
     this.sidePanel = false,
+    this.autocorrect = false,
+    this.completion,
   });
 
   @override
@@ -282,21 +291,9 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     final cs = theme.colorScheme;
     final localizations = MaterialLocalizations.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: cs.surface,
-        border: widget.sidePanel
-            ? Border(
-                left: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: .45),
-                ),
-              )
-            : Border(
-                top: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: .45),
-                ),
-              ),
-      ),
+    // No panel: the keys sit directly on the screen background, like the rest
+    // of the ten-foot UI. A filled box here was the only opaque block left.
+    return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
       child: Focus(
         focusNode: _keyboardFocus,
@@ -417,25 +414,25 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
       children: [
         _bottomKey(
           cs,
-          width: 170,
+          width: 168,
           icon: Icons.space_bar,
-          label: localizations.keyboardKeySpace.toUpperCase(),
+          label: _shortLabel(localizations.keyboardKeySpace, 'ESPACE'),
           onTap: _insertSpace,
         ),
         const SizedBox(width: 6),
         _bottomKey(
           cs,
-          width: 132,
+          width: 140,
           icon: Icons.clear_all,
-          label: localizations.clearButtonTooltip.toUpperCase(),
+          label: _shortLabel(localizations.clearButtonTooltip, 'EFFACER'),
           onTap: _clear,
         ),
         const SizedBox(width: 6),
         _bottomKey(
           cs,
-          width: 170,
+          width: 168,
           icon: Icons.search,
-          label: localizations.searchFieldLabel.toUpperCase(),
+          label: _shortLabel(localizations.searchFieldLabel, 'RECHERCHER'),
           onTap: _submit,
         ),
       ],
@@ -477,8 +474,29 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     );
   }
 
+  /// Keeps the key labels inside their width: the locale strings can be long
+  /// ("Effacer la saisie"), a truncated label is worse than a short one.
+  String _shortLabel(String raw, String fallback) {
+    final value = raw.trim().toUpperCase();
+    if (value.isEmpty) return fallback;
+    if (value.length <= 11) return value;
+    final word = value.split(' ').first;
+    return word.length <= 11 ? word : fallback;
+  }
+
   void _insertSpace() {
     _resetT9();
+    if (widget.autocorrect) {
+      final completed = widget.completion?.call(_controller.text);
+      if (completed != null && completed.trim().isNotEmpty) {
+        final next = '$completed ';
+        _controller.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: next.length),
+        );
+        return;
+      }
+    }
     _insert(' ');
   }
 }

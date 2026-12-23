@@ -336,6 +336,14 @@ const List<List<String>> _titleSynonyms = [
 /// again for each de-duplication check, so one expansion ran hundreds of
 /// `normalizeTitle` passes. The alias list is `const`, so its normalized form
 /// is computed once for the process lifetime.
+/// Every alias of the synonym seed, in display-ready shape.
+///
+/// Used by the search completion: these are titles of works only, which is
+/// what a suggestion list may offer (never characters, actors or places).
+List<String> knownWorkTitles() => [
+  for (final group in _titleSynonyms) ...group,
+];
+
 final List<List<(String, String)>> _normalizedSynonymGroups = [
   for (final group in _titleSynonyms)
     [for (final alias in group) (alias, normalizeTitle(alias))],
