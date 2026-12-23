@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
@@ -594,9 +595,9 @@ class _LibraryFilterSortMenuState extends ConsumerState<LibraryFilterSortMenu> {
     required bool enabled,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return TvTapRow(
       onTap: enabled ? onTap : null,
-      behavior: HitTestBehavior.opaque,
+      borderRadius: 13,
       child: Container(
         width: 26,
         height: 26,

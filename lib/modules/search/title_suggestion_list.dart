@@ -20,6 +20,7 @@ class TitleSuggestionList extends StatelessWidget {
     this.heading,
     this.dense = false,
     this.maxHeight,
+    this.trailingOf,
   });
 
   final List<TitleSuggestion> suggestions;
@@ -34,6 +35,10 @@ class TitleSuggestionList extends StatelessWidget {
 
   /// Caps the list height; the list scrolls past it.
   final double? maxHeight;
+
+  /// Optional right-hand caption, e.g. the content type and language of the
+  /// catalogue entry a completion points at.
+  final String? Function(TitleSuggestion suggestion)? trailingOf;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +69,7 @@ class TitleSuggestionList extends StatelessWidget {
               suggestion: suggestions[index],
               prefix: prefix,
               dense: dense,
+              trailing: trailingOf?.call(suggestions[index]),
               onTap: () => onPick(suggestions[index].title),
             ),
           );
@@ -102,10 +108,12 @@ class _TitleSuggestionRow extends StatefulWidget {
     required this.prefix,
     required this.onTap,
     this.dense = false,
+    this.trailing,
   });
 
   final TitleSuggestion suggestion;
   final String prefix;
+  final String? trailing;
   final VoidCallback onTap;
   final bool dense;
 
@@ -187,6 +195,16 @@ class _TitleSuggestionRowState extends State<_TitleSuggestionRow> {
                 ),
                 SizedBox(width: widget.dense ? 10 : 12),
                 Expanded(child: Text.rich(_label(cs), maxLines: 1)),
+                if (widget.trailing != null) ...[
+                  const SizedBox(width: 10),
+                  Text(
+                    widget.trailing!,
+                    style: TextStyle(
+                      fontSize: widget.dense ? 10 : 10.5,
+                      color: cs.onSurface.withValues(alpha: .45),
+                    ),
+                  ),
+                ],
                 if (_focused)
                   Icon(Broken.arrow_right_2, size: 16, color: kTvFocusGold),
               ],

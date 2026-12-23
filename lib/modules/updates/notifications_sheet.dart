@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/update.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/utils/isar_batch.dart';
 
 /// RE:OTAKU-style notification centre, shown as a bottom sheet from the bell.
@@ -31,7 +32,33 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
   int _tab = 1;
 
   Future<void> _markAllRead() async {
-    await isar.writeTxn(() => isar.updates.clear());
+    try {
+      await isar.writeTxn(() => isar.updates.clear());
+    } catch (_) {
+      // The box also opens on the first frame and in tests, where the database
+      // may not be open yet: an unread counter is not worth a crash.
+    }
+  }
+
+  /// Same guard as the bell: the sheet can be opened before the database is
+  /// open (first frame, headless host), so the stream degrades to empty.
+  Stream<List<Update>> _watchUpdates() {
+    try {
+      return isar.updates
+          .where()
+          .sortByUpdatedAtDesc()
+          .watch(fireImmediately: true);
+    } catch (_) {
+      return Stream.value(const <Update>[]);
+    }
+  }
+
+  Stream<List<Update>> _watchAll() {
+    try {
+      return isar.updates.where().watch(fireImmediately: true);
+    } catch (_) {
+      return Stream.value(const <Update>[]);
+    }
   }
 
   void _close() => Navigator.of(context).pop();
@@ -56,155 +83,154 @@ class _NotificationsSheetState extends ConsumerState<_NotificationsSheet> {
         ),
         child: SafeArea(
           top: false,
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: cs.onSurface.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Notifications',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.7,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                    ),
-                    _RoundButton(
-                      icon: Broken.filter,
-                      onTap: () => _go('/settings'),
-                    ),
-                    const SizedBox(width: 10),
-                    _RoundButton(
-                      icon: Broken.close_circle,
-                      onTap: _close,
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
+          child: TvSheetFocus(
+            child: Column(
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 40,
+                  height: 4,
                   decoration: BoxDecoration(
-                    color: cs.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(16),
+                    color: cs.onSurface.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(2),
                   ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
                   child: Row(
                     children: [
-                      for (var i = 0; i < _tabs.length; i++)
-                        Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _tab = i),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              height: 40,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: _tab == i
-                                    ? cs.primary
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                _tabs[i],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          'Notifications',
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.7,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      _RoundButton(
+                        icon: Broken.filter,
+                        onTap: () => _go('/settings'),
+                      ),
+                      const SizedBox(width: 10),
+                      _RoundButton(
+                        icon: Broken.close_circle,
+                        onTap: _close,
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < _tabs.length; i++)
+                          Expanded(
+                            child: TvTapRow(
+                              borderRadius: 12,
+                              onTap: () => setState(() => _tab = i),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                height: 40,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
                                   color: _tab == i
-                                      ? cs.onPrimary
-                                      : cs.onSurface.withValues(alpha: 0.62),
+                                      ? cs.primary
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  _tabs[i],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _tab == i
+                                        ? cs.onPrimary
+                                        : cs.onSurface.withValues(alpha: 0.62),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: StreamBuilder<List<Update>>(
-                  stream: isar.updates
-                      .where()
-                      .sortByUpdatedAtDesc()
-                      .watch(fireImmediately: true),
-                  builder: (context, snapshot) {
-                    final updates = snapshot.data ?? const <Update>[];
-                    final showUpdates = _tab == 0 || _tab == 1;
-                    if (!showUpdates || updates.isEmpty) {
-                      return _EmptyNotifications(
-                        icon: _tab == 2
-                            ? Broken.calendar
-                            : _tab == 3
-                            ? Broken.notification
-                            : Broken.notification,
-                        title: _tab == 2
-                            ? 'Rien à venir'
-                            : _tab == 3
-                            ? 'Aucune annonce'
-                            : 'Vous êtes à jour',
-                        subtitle: _tab == 2
-                            ? 'Les prochains épisodes de vos séries apparaîtront ici.'
-                            : _tab == 3
-                            ? 'Les annonces de l’application apparaîtront ici.'
-                            : 'Les nouveaux épisodes de vos séries apparaîtront ici.',
-                      );
-                    }
-                    return _UpdatesList(updates: updates);
-                  },
+                const SizedBox(height: 8),
+                Expanded(
+                  child: StreamBuilder<List<Update>>(
+                    stream: _watchUpdates(),
+                    builder: (context, snapshot) {
+                      final updates = snapshot.data ?? const <Update>[];
+                      final showUpdates = _tab == 0 || _tab == 1;
+                      if (!showUpdates || updates.isEmpty) {
+                        return _EmptyNotifications(
+                          icon: _tab == 2
+                              ? Broken.calendar
+                              : _tab == 3
+                              ? Broken.notification
+                              : Broken.notification,
+                          title: _tab == 2
+                              ? 'Rien à venir'
+                              : _tab == 3
+                              ? 'Aucune annonce'
+                              : 'Vous êtes à jour',
+                          subtitle: _tab == 2
+                              ? 'Les prochains épisodes de vos séries apparaîtront ici.'
+                              : _tab == 3
+                              ? 'Les annonces de l’application apparaîtront ici.'
+                              : 'Les nouveaux épisodes de vos séries apparaîtront ici.',
+                        );
+                      }
+                      return _UpdatesList(updates: updates);
+                    },
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: StreamBuilder<List<Update>>(
-                  stream: isar.updates.where().watch(fireImmediately: true),
-                  builder: (context, snapshot) {
-                    final hasUpdates = (snapshot.data ?? const []).isNotEmpty;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: hasUpdates ? _markAllRead : null,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 180),
-                        opacity: hasUpdates ? 1 : 0.45,
-                        child: Container(
-                          height: 52,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(26),
-                          ),
-                          child: Text(
-                            'Tout marquer comme lu',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: StreamBuilder<List<Update>>(
+                    stream: _watchAll(),
+                    builder: (context, snapshot) {
+                      final hasUpdates = (snapshot.data ?? const []).isNotEmpty;
+                      return TvTapRow(
+                        borderRadius: 26,
+                        onTap: hasUpdates ? _markAllRead : null,
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 180),
+                          opacity: hasUpdates ? 1 : 0.45,
+                          child: Container(
+                            height: 52,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(26),
+                            ),
+                            child: Text(
+                              'Tout marquer comme lu',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: cs.onSurface,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -349,8 +375,8 @@ class _RoundButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return TvTapRow(
+      borderRadius: 22,
       onTap: onTap,
       child: Container(
         width: 44,

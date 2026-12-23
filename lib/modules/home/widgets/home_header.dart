@@ -5,6 +5,7 @@ import 'package:watchtower/modules/profile/account_avatar.dart';
 import 'package:watchtower/modules/profile/account_store.dart';
 import 'package:watchtower/modules/profile/auth_flow.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Tab definitions — must stay in sync with _HomeTab in watchtower_home_screen
@@ -75,8 +76,10 @@ class Account3DButton extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return AnimatedBuilder(
       animation: AccountStore.instance,
-      builder: (context, _) => GestureDetector(
+      builder: (context, _) => TvTapRow(
         onTap: onTap,
+        borderRadius: size / 2,
+        semanticLabel: 'Mon compte',
         child: Container(
           width: size,
           height: size,
@@ -114,17 +117,22 @@ class Account3DButton extends StatelessWidget {
 // Account bottom sheet
 // ─────────────────────────────────────────────────────────────────────────────
 
-void showAccountSheet(BuildContext context) {
+void showAccountSheet(BuildContext context, {Widget? marketplaceOptions}) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => const _AccountSheet(),
+    builder: (_) => _AccountSheet(marketplaceOptions: marketplaceOptions),
   );
 }
 
 class _AccountSheet extends StatelessWidget {
-  const _AccountSheet();
+  const _AccountSheet({this.marketplaceOptions});
+
+  /// Extra rows the Marketplace adds to the same account surface, so the
+  /// account box stays one component instead of a second copy living in the
+  /// extension catalogue.
+  final Widget? marketplaceOptions;
 
   void _close(BuildContext context) => Navigator.of(context).pop();
 
@@ -156,127 +164,148 @@ class _AccountSheet extends StatelessWidget {
           color: cs.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
+        // Rows are ListTiles: they paint their ink on the nearest Material, so
+        // the coloured container below must not be their Material ancestor.
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: TvSheetFocus(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Votre compte',
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.7,
-                          color: cs.onSurface,
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                    _RoundSheetButton(
-                      icon: Broken.close_circle,
-                      onTap: () => _close(context),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Votre compte',
+                            style: TextStyle(
+                              fontSize: 28,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.7,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                        ),
+                        _RoundSheetButton(
+                          icon: Broken.close_circle,
+                          onTap: () => _close(context),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    _ProfileCard(
+                      name: profile.signedIn ? profile.name : 'Invité',
+                      subtitle: profile.signedIn
+                          ? (profile.displayHandle.isEmpty
+                                ? 'Profil, photo et succès'
+                                : profile.displayHandle)
+                          : 'Sans compte · vos données restent sur cet appareil',
+                      onTap: () {
+                        if (profile.signedIn) {
+                          _go(context, '/profile');
+                        } else {
+                          final rootContext = Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).context;
+                          _close(context);
+                          showLoginSheet(rootContext);
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _XpCard(color: cs.primary, surface: cs.surfaceContainerHigh),
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 1.7,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        _AccountActionCard(
+                          icon: Broken.task_square,
+                          label: 'Ma liste',
+                          onTap: () => _go(context, '/Library'),
+                        ),
+                        _AccountActionCard(
+                          icon: Broken.clock,
+                          label: 'Reprendre la lecture',
+                          onTap: () => _go(context, '/history'),
+                        ),
+                        _AccountActionCard(
+                          icon: Broken.presention_chart,
+                          label: l10n.statistics,
+                          onTap: () => _go(context, '/statistics'),
+                        ),
+                        _AccountActionCard(
+                          icon: Broken.messages_2,
+                          label: 'Communauté',
+                          onTap: () => _comingSoon(context, 'Communauté'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Divider(
+                      color: cs.outlineVariant.withValues(alpha: 0.3),
+                      height: 1,
+                    ),
+                    if (marketplaceOptions != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Marketplace',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                          color: cs.onSurface.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      marketplaceOptions!,
+                    ],
+                    _AccountRow(
+                      icon: Broken.setting,
+                      label: l10n.account_settings,
+                      onTap: () => _go(context, '/settings'),
+                    ),
+                    _AccountRow(
+                      icon: Broken.login,
+                      label: profile.signedIn
+                          ? 'Se déconnecter'
+                          : 'Connexion ou inscription',
+                      onTap: () {
+                        if (profile.signedIn) {
+                          AccountStore.instance.signOut();
+                          _close(context);
+                        } else {
+                          final rootContext = Navigator.of(
+                            context,
+                            rootNavigator: true,
+                          ).context;
+                          _close(context);
+                          showLoginSheet(rootContext);
+                        }
+                      },
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                _ProfileCard(
-                  name: profile.signedIn ? profile.name : 'Invité',
-                  subtitle: profile.signedIn
-                      ? (profile.displayHandle.isEmpty
-                            ? 'Profil, photo et succès'
-                            : profile.displayHandle)
-                      : 'Sans compte · vos données restent sur cet appareil',
-                  onTap: () {
-                    if (profile.signedIn) {
-                      _go(context, '/profile');
-                    } else {
-                      final rootContext = Navigator.of(
-                        context,
-                        rootNavigator: true,
-                      ).context;
-                      _close(context);
-                      showLoginSheet(rootContext);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                _XpCard(color: cs.primary, surface: cs.surfaceContainerHigh),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 12,
-                  crossAxisSpacing: 12,
-                  childAspectRatio: 1.7,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    _AccountActionCard(
-                      icon: Broken.task_square,
-                      label: 'Ma liste',
-                      onTap: () => _go(context, '/Library'),
-                    ),
-                    _AccountActionCard(
-                      icon: Broken.clock,
-                      label: 'Reprendre la lecture',
-                      onTap: () => _go(context, '/history'),
-                    ),
-                    _AccountActionCard(
-                      icon: Broken.presention_chart,
-                      label: l10n.statistics,
-                      onTap: () => _go(context, '/statistics'),
-                    ),
-                    _AccountActionCard(
-                      icon: Broken.messages_2,
-                      label: 'Communauté',
-                      onTap: () => _comingSoon(context, 'Communauté'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Divider(
-                  color: cs.outlineVariant.withValues(alpha: 0.3),
-                  height: 1,
-                ),
-                _AccountRow(
-                  icon: Broken.setting,
-                  label: l10n.account_settings,
-                  onTap: () => _go(context, '/settings'),
-                ),
-                _AccountRow(
-                  icon: Broken.login,
-                  label: profile.signedIn
-                      ? 'Se déconnecter'
-                      : 'Connexion ou inscription',
-                  onTap: () {
-                    if (profile.signedIn) {
-                      AccountStore.instance.signOut();
-                      _close(context);
-                    } else {
-                      final rootContext = Navigator.of(
-                        context,
-                        rootNavigator: true,
-                      ).context;
-                      _close(context);
-                      showLoginSheet(rootContext);
-                    }
-                  },
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -294,9 +323,9 @@ class _RoundSheetButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return TvTapRow(
       onTap: onTap,
+      borderRadius: 22,
       child: Container(
         width: 44,
         height: 44,

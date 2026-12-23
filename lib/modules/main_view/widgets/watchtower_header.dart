@@ -10,6 +10,7 @@ import 'package:watchtower/modules/home/widgets/home_header.dart'
 import 'package:watchtower/modules/main_view/widgets/reotaku_menu_sheet.dart';
 import 'package:watchtower/modules/main_view/widgets/watchtower_brand_mark.dart';
 import 'package:watchtower/modules/updates/notifications_sheet.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 
 /// Shared top bar used by the library and the discovery hub.
 class WatchtowerHeader extends ConsumerWidget {
@@ -18,6 +19,7 @@ class WatchtowerHeader extends ConsumerWidget {
     this.padding = const EdgeInsets.fromLTRB(20, 18, 20, 18),
     this.leading,
     this.onSearch,
+    this.accountOptions,
   });
 
   final EdgeInsetsGeometry padding;
@@ -29,6 +31,11 @@ class WatchtowerHeader extends ConsumerWidget {
   /// search field (Live TV) pass their focus handler here; the app menu stays
   /// reachable from the dock.
   final VoidCallback? onSearch;
+
+  /// Extra rows appended to the shared account box. The Marketplace passes its
+  /// own entries (installed extensions, catalogue preferences) so both pages
+  /// open the same account surface instead of a private copy of it.
+  final Widget? accountOptions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,7 +69,10 @@ class WatchtowerHeader extends ConsumerWidget {
           const SizedBox(width: 6),
           Account3DButton(
             size: 42,
-            onTap: () => showAccountSheet(context),
+            onTap: () => showAccountSheet(
+              context,
+              marketplaceOptions: accountOptions,
+            ),
           ),
         ],
       ),
@@ -73,10 +83,21 @@ class WatchtowerHeader extends ConsumerWidget {
 class _NotificationBell extends StatelessWidget {
   const _NotificationBell();
 
+  /// The bell is drawn before the database is guaranteed to be open (first
+  /// frame, tests, headless hosts), so the stream is optional rather than a
+  /// late field dereference that would take the whole header down.
+  Stream<List<Update>>? _updates() {
+    try {
+      return isar.updates.where().watch(fireImmediately: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<Update>>(
-      stream: isar.updates.where().watch(fireImmediately: true),
+      stream: _updates(),
       builder: (context, snapshot) {
         final count = snapshot.data?.length ?? 0;
         return WatchtowerTopBarIcon(
@@ -108,9 +129,9 @@ class WatchtowerTopBarIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final iconWidget = Icon(icon, size: iconSize, color: cs.primary);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return TvTapRow(
       onTap: onTap,
+      borderRadius: 20,
       child: SizedBox(
         width: 40,
         height: 40,

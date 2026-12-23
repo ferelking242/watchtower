@@ -5,6 +5,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/tv/tv_focus_guard.dart';
+import 'package:watchtower/utils/tv.dart';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 const double _kCaretW = 14.0;
@@ -78,6 +80,7 @@ class _AdaptiveOverlayMenuButtonState
     with SingleTickerProviderStateMixin {
   final _layerLink = LayerLink();
   final _anchorKey = GlobalKey();
+  final _scope = FocusScopeNode(debugLabel: 'overlay-menu');
   OverlayEntry? _entry;
   late final AnimationController _ctrl;
 
@@ -93,6 +96,7 @@ class _AdaptiveOverlayMenuButtonState
   @override
   void dispose() {
     _closeImmediate();
+    _scope.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -115,12 +119,20 @@ class _AdaptiveOverlayMenuButtonState
 
     final anchorSize = renderBox.size;
     final anchorPos = renderBox.localToGlobal(Offset.zero);
+    // A phone panel is ~250 pt wide; read from ten feet that is a stamp. The
+    // panel keeps its design, only its footprint grows.
+    final tv = isTvUi(context);
+    final menuWidth = tv
+        ? (widget.menuWidth * 1.3).clamp(320.0, 460.0).toDouble()
+        : widget.menuWidth;
 
     _entry = OverlayEntry(
       builder: (_) => _OverlayPanel(
         anchorPos: anchorPos,
         anchorSize: anchorSize,
-        menuWidth: widget.menuWidth,
+        menuWidth: menuWidth,
+        tv: tv,
+        focusScope: _scope,
         animation: _ctrl,
         onClose: _close,
         contentBuilder: widget.contentBuilder,
@@ -129,6 +141,15 @@ class _AdaptiveOverlayMenuButtonState
 
     Overlay.of(context).insert(_entry!);
     _ctrl.forward(from: 0.0);
+    // The panel lives in the Navigator overlay, outside the route that owns the
+    // trigger: without this the remote keeps walking the page underneath while
+    // the menu is open.
+    if (tv) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _entry == null) return;
+        TvFocusMover.focusFirstWithin(_scope);
+      });
+    }
   }
 
   void _close() {
@@ -177,6 +198,8 @@ class _OverlayPanel extends StatelessWidget {
     required this.anchorPos,
     required this.anchorSize,
     required this.menuWidth,
+    required this.tv,
+    required this.focusScope,
     required this.animation,
     required this.onClose,
     required this.contentBuilder,
@@ -185,6 +208,10 @@ class _OverlayPanel extends StatelessWidget {
   final Offset anchorPos;
   final Size anchorSize;
   final double menuWidth;
+
+  /// Television layout: the panel owns the focus and the back key closes it.
+  final bool tv;
+  final FocusScopeNode focusScope;
   final AnimationController animation;
   final VoidCallback onClose;
   final Widget Function(VoidCallback close) contentBuilder;
@@ -305,7 +332,15 @@ class _OverlayPanel extends StatelessWidget {
                 ),
                 child: SingleChildScrollView(
                   physics: const ClampingScrollPhysics(),
-                  child: contentBuilder(onClose),
+                  child: tv
+                      ? FocusScope(
+                          node: focusScope,
+                          child: _TvMenuBackHandler(
+                            onClose: onClose,
+                            child: contentBuilder(onClose),
+                          ),
+                        )
+                      : contentBuilder(onClose),
                 ),
               ),
             ),
@@ -656,4 +691,39 @@ class _CaretPainter extends CustomPainter {
       old.color != color ||
       old.edgeColor != edgeColor ||
       old.pointDown != pointDown;
+}
+
+
+/// Closes an overlay panel on the remote's back key.
+///
+/// The panel is not a route, so the global back handler would pop the page
+/// underneath and leave the menu floating over another screen. Escape and the
+/// TV back key close the panel itself.
+class _TvMenuBackHandler extends StatelessWidget {
+  const _TvMenuBackHandler({required this.onClose, required this.child});
+
+  final VoidCallback onClose;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack ||
+            key == LogicalKeyboardKey.browserBack) {
+          onClose();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: child,
+    );
+  }
 }

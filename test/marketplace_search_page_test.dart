@@ -5,15 +5,16 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/browse/marketplace_screen.dart';
 import 'package:watchtower/modules/library/widgets/search_text_form_field.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_brand_mark.dart';
 import 'package:watchtower/modules/live_tv/models/live_provider.dart';
 import 'package:watchtower/modules/live_tv/providers/live_providers.dart';
 import 'package:watchtower/modules/more/settings/browse/providers/browse_state_provider.dart';
 
-/// The Marketplace header's search button.
+/// The Marketplace header.
 ///
-/// It must be the Library's glyph and the Library's transition: the header row
-/// used to be replaced by an unrelated field, which read as a broken icon next
-/// to the one the library draws.
+/// It is the Library's header, unchanged — brand mark, bell, account — with the
+/// search glyph in the slot the Library leaves empty, and the Library's
+/// transition into the search field.
 void main() {
   /// The screen keeps a repeating banner timer, so `pumpAndSettle` never
   /// settles. Bounded pumps reach the frames under test.
@@ -70,7 +71,7 @@ void main() {
 
     await settle(tester);
     expect(find.byType(SeachFormTextField), findsOneWidget);
-    expect(find.text('Watchtower'), findsNothing);
+    expect(find.byType(WatchtowerBrandMark), findsNothing);
   });
 
   testWidgets('closing search brings the header row back', (tester) async {
@@ -87,7 +88,7 @@ void main() {
     await tester.tap(find.byIcon(Broken.arrow_left_2));
     await settle(tester);
 
-    expect(find.text('Watchtower'), findsOneWidget);
+    expect(find.byType(WatchtowerBrandMark), findsOneWidget);
     expect(find.byIcon(Broken.search_normal_1), findsOneWidget);
   });
 }

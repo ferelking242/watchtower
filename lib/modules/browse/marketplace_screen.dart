@@ -41,7 +41,15 @@ import 'package:go_router/go_router.dart';
 import 'package:watchtower/modules/browse/plugins_section.dart';
 import 'package:watchtower/modules/browse/marketplace_search_rank.dart';
 import 'package:watchtower/utils/intelligent_search.dart';
+import 'package:watchtower/modules/main_view/widgets/watchtower_header.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/modules/search/title_suggestion_list.dart';
+import 'package:watchtower/modules/search/title_suggestions.dart';
+import 'package:watchtower/modules/search/tv_search_keyboard.dart';
+import 'package:watchtower/modules/search/tv_search_widgets.dart';
+import 'package:watchtower/tv/tv_focus_ring.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/modules/more/settings/browse/extension_repositories_screen.dart';
 import 'package:watchtower/modules/music/models/metadata/metadata.dart';
@@ -4083,8 +4091,9 @@ class _LangGridPickerSheetState extends State<_LangGridPickerSheet> {
                 final sel = isAll
                     ? widget.selected == null
                     : widget.selected == l;
-                return GestureDetector(
+                return TvTapRow(
                   onTap: () => widget.onPick(isAll ? null : l),
+                  borderRadius: 12,
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 120),
                     decoration: BoxDecoration(
@@ -4461,8 +4470,9 @@ class _SortChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return GestureDetector(
+    return TvTapRow(
       onTap: onTap,
+      borderRadius: 18,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -4517,8 +4527,9 @@ class _FilterToggleTile extends StatelessWidget {
     required this.cs,
   });
   @override
-  Widget build(BuildContext context) => GestureDetector(
+  Widget build(BuildContext context) => TvTapRow(
     onTap: () => onChanged(!value),
+    borderRadius: 12,
     child: AnimatedContainer(
       duration: const Duration(milliseconds: 120),
       padding: const EdgeInsets.all(14),
@@ -5337,6 +5348,12 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   int _tab = 0;
   bool _searching = false;
 
+  /// Television search: the 10-foot keypad supplies the text, and a 720p set
+  /// swaps between the keypad and the pane instead of showing both.
+  bool _tvKeyboardOpen = true;
+  bool _tvAutocorrect = true;
+  static const _tvAutocorrectKey = 'tv_marketplace_autocorrect';
+
   /// What the catalogue learned from the library, the history and the installed
   /// sources. Empty until the first load finishes, and stays empty when nothing
   /// is known, which hides the "recommended" block instead of guessing.
@@ -5363,7 +5380,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// results list starts right under the field.
   bool _searchSubmitted = false;
   bool _searchFocused = false;
-  bool _accountOpen = false;
   final List<String> _recentSearches = [];
 
   /// Result ordering and visibility, mirroring the catalogue tabs' filter menu.
@@ -5403,7 +5419,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     super.initState();
     _tab = _tabForItemType(widget.initialItemType);
     _searchFocus.addListener(_handleSearchFocus);
+    // The television keypad writes into the controller without touching the
+    // phone field, so the page listens to the text itself.
+    _searchController.addListener(_onSearchTextChanged);
     _loadRecentSearches();
+    unawaited(_loadTvAutocorrect());
     if (widget.initialSearch) {
       _searching = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -5422,6 +5442,11 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         oldWidget.installed.length != widget.installed.length) {
       unawaited(_loadTaste());
     }
+  }
+
+  void _onSearchTextChanged() {
+    if (!mounted || !isTvUi(context)) return;
+    setState(() {});
   }
 
   /// Rebuilds the recommendation profile from the installed sources, the
@@ -5459,6 +5484,22 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     } catch (_) {
       // Search history is a convenience; never block the marketplace on it.
     }
+  }
+
+  Future<void> _loadTvAutocorrect() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getBool(_tvAutocorrectKey);
+      if (stored != null && mounted) setState(() => _tvAutocorrect = stored);
+    } catch (_) {}
+  }
+
+  Future<void> _setTvAutocorrect(bool value) async {
+    setState(() => _tvAutocorrect = value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_tvAutocorrectKey, value);
+    } catch (_) {}
   }
 
   Future<void> _persistRecentSearches() async {
@@ -6021,18 +6062,12 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
 
   @override
   Widget build(BuildContext context) {
+    // A television opens search as a page of its own: the 10-foot keypad and
+    // the results cannot share a phone column, so the whole surface switches.
+    if (isTvUi(context) && _searching) return _buildTvSearchPage(context);
     final width = MediaQuery.sizeOf(context).width;
     return Center(
-      child: SizedBox(
-        width: width,
-        child: Column(
-          children: [
-            Expanded(
-              child: _accountOpen ? _buildAccount() : _buildMain(context),
-            ),
-          ],
-        ),
-      ),
+      child: SizedBox(width: width, child: _buildMain(context)),
     );
   }
 
@@ -6119,7 +6154,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             if (_tab == 3)
               const SliverToBoxAdapter(child: _MusicPluginsSection()),
           ] else ...[
-            if (_searchController.text.isEmpty)
+            if (_searchController.text.isEmpty &&
+                !_installedOnly &&
+                !_withUpdatesOnly)
               SliverToBoxAdapter(child: _buildSearchDiscovery())
             else if (_searchResults.isEmpty)
               SliverFillRemaining(
@@ -6202,63 +6239,65 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     );
   }
 
+  /// The Marketplace wears the Library's header, unchanged: same brand mark,
+  /// same bell, same account button. The one difference is the icon in the
+  /// search slot — the Library leaves it empty because its field sits under the
+  /// tabs, while here it opens the search page.
   Widget _buildHeader({Key? key}) {
-    final palette = MarketplacePalette.of(context);
-    return Padding(
+    return WatchtowerHeader(
       key: key,
-      padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
-      child: Row(
-        children: [
-          const _EyeLogo(size: 28),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Watchtower',
-              style: TextStyle(
-                color: palette.text,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
-              ),
-            ),
-          ),
-          // Same icon, same splash and same size as the Library app bar: the
-          // Marketplace used to draw its own glyph, which read as a broken
-          // square next to the real one.
-          _HeaderIcon(
-            icon: Broken.search_normal_1,
-            size: 21,
-            onTap: _openSearch,
-            tooltip: MaterialLocalizations.of(context).searchFieldLabel,
-          ),
-          // Notifications sit one step quieter than search and settings: the
-          // badge already draws attention, and a third full-size circle in the
-          // row pushed the row over the safe width on small phones.
-          _HeaderIcon(
-            icon: Broken.notification,
-            size: 19,
-            compact: true,
-            onTap: () => _showNotifications(context),
-          ),
-          const SizedBox(width: 2),
-          Tooltip(
-            message: context.l10n.marketplace_settings_tooltip,
-            child: GestureDetector(
-              onTap: widget.onOpenSettings,
-              child: CircleAvatar(
-                radius: 17,
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Icon(
-                  Icons.view_in_ar_rounded,
-                  color: Theme.of(context).colorScheme.onPrimaryContainer,
-                  size: 20,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
+      onSearch: _openSearch,
+      accountOptions: Builder(builder: _buildAccountOptions),
     );
+  }
+
+  /// Rows appended to the shared account box: what the Marketplace adds to the
+  /// account without owning a second account screen.
+  Widget _buildAccountOptions(BuildContext sheetContext) {
+    final l10n = context.l10n;
+    void close() => Navigator.of(sheetContext).maybePop();
+    return Column(
+      children: [
+        _AccountOption(
+          icon: Icons.download_done_rounded,
+          label: l10n.marketplace_manage_installed,
+          onTap: () {
+            close();
+            _openInstalledExtensions();
+          },
+        ),
+        const _NtfyToggleTile(),
+        _AccountOption(
+          icon: Broken.setting_2,
+          label: l10n.marketplace_preferences,
+          onTap: () {
+            close();
+            widget.onOpenSettings();
+          },
+        ),
+        _AccountOption(
+          icon: Icons.help_outline_rounded,
+          label: l10n.marketplace_help_feedback,
+          onTap: () {
+            close();
+            _showComingSoon(l10n.help);
+          },
+        ),
+      ],
+    );
+  }
+
+  /// Shows the installed set on its own: the search page with the "installed
+  /// only" filter on and no query.
+  void _openInstalledExtensions() {
+    setState(() {
+      _searching = true;
+      _searchSubmitted = true;
+      _installedOnly = true;
+      _withUpdatesOnly = false;
+      _tab = 0;
+      _searchController.clear();
+    });
   }
 
   /// Opens the full-page search.
@@ -6331,6 +6370,237 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         setState(() {});
       },
     );
+  }
+
+  // ── Television search ─────────────────────────────────────────────────────
+
+  /// Search page of the television build.
+  ///
+  /// Same shape as the Discovery global search: the shared header on top, the
+  /// completion column on the left and the 10-foot keypad on the right. On a
+  /// 720p set the two share one pane and the header switches between them.
+    Widget _buildTvSearchPage(BuildContext context) {
+    final l10n = context.l10n;
+    final palette = MarketplacePalette.of(context);
+    final filtersActive =
+        _sort != MarketplaceSearchSort.relevance ||
+        _installedOnly ||
+        _withUpdatesOnly;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: SharedSearchHeader(
+                controller: _searchController,
+                readOnly: true,
+                autofocus: false,
+                hint: l10n.marketplace_search_hint,
+                foregroundColor: palette.text,
+                outlineColor: palette.border,
+                onBack: _closeSearch,
+                onChanged: _setSearch,
+                onSubmit: _tvSubmit,
+              ),
+            ),
+            if (MediaQuery.sizeOf(context).width < 900)
+              IconButton(
+                tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
+                onPressed: () =>
+                    setState(() => _tvKeyboardOpen = !_tvKeyboardOpen),
+                icon: Icon(
+                  _tvKeyboardOpen ? Broken.search_normal_1 : Broken.keyboard,
+                  size: 22,
+                  color: palette.muted,
+                ),
+              ),
+            TvAutocorrectPill(
+              active: _tvAutocorrect,
+              onChanged: _setTvAutocorrect,
+            ),
+            if (_tvQuery.isNotEmpty)
+              IconButton(
+                tooltip: l10n.marketplace_search_clear,
+                onPressed: () => setState(() {
+                  _searchController.clear();
+                  _searchSubmitted = false;
+                }),
+                icon: Icon(Broken.edit_2, size: 22, color: palette.muted),
+              ),
+            _MarketplaceFilterButton(
+              active: filtersActive,
+              onTap: _showSearchFilterMenu,
+            ),
+            const SizedBox(width: 10),
+          ],
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final sidePanel = constraints.maxWidth >= 900;
+              final pane = _tvQuery.isEmpty && !_filtersNarrow
+                  ? _buildTvSearchSuggestions()
+                  : _buildTvSearchResults();
+              if (sidePanel) {
+                final keyboardWidth =
+                    (constraints.maxWidth * 0.5).clamp(480.0, 620.0).toDouble();
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: pane),
+                    SizedBox(
+                      width: keyboardWidth,
+                      child: TvFocusTextEntry(
+                        child: _buildTvKeyboard(sidePanel: true),
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return _tvKeyboardOpen
+                  ? Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: TvFocusTextEntry(child: _buildTvKeyboard()),
+                      ),
+                    )
+                  : pane;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  String get _tvQuery => _searchController.text.trim();
+
+  bool get _filtersNarrow =>
+      _installedOnly ||
+      _withUpdatesOnly ||
+      _sort != MarketplaceSearchSort.relevance;
+
+  Widget _buildTvKeyboard({bool sidePanel = false}) {
+    return TvSearchKeyboard(
+      controller: _searchController,
+      sidePanel: sidePanel,
+      autocorrect: _tvAutocorrect,
+      completion: _tvCompletion,
+      onSubmit: () => _tvSubmit(_searchController.text),
+    );
+  }
+
+  void _tvSubmit(String value) {
+    _recordSearch(value);
+    setState(() => _searchSubmitted = true);
+  }
+
+  /// Best name completion for what the keypad has typed. Space applies it.
+  String? _tvCompletion(String text) {
+    final typed = text.trim().toLowerCase();
+    if (typed.isEmpty) return null;
+    for (final entry in _tvRankedEntries(typed)) {
+      final name = entry.name.toLowerCase();
+      if (name != typed && name.startsWith(typed)) return entry.name;
+    }
+    return null;
+  }
+
+  Widget _buildTvSearchSuggestions() {
+    return TitleSuggestionList(
+      suggestions: _tvSuggestions(),
+      typed: _searchController.text,
+      onPick: _applySearch,
+      trailingOf: (suggestion) {
+        final entry = _tvEntryNamed(suggestion.title);
+        if (entry == null) return null;
+        return '${_playTypeLabel(context.l10n, entry)} · '
+            '${entry.lang.toUpperCase()}';
+      },
+    );
+  }
+
+  Widget _buildTvSearchResults() {
+    final l10n = context.l10n;
+    final results = _searchResults;
+    if (results.isEmpty) return _buildEmptyCatalog();
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: _buildSectionTitle(
+            l10n.marketplace_search_results,
+            trailing: l10n.marketplace_search_results_count(results.length),
+          ),
+        ),
+        _buildRows(results),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
+      ],
+    );
+  }
+
+  /// Completion column: recent searches while nothing is typed, then the
+  /// catalogue names that match, ranked by the same score the results use.
+  List<TitleSuggestion> _tvSuggestions() {
+    final out = <TitleSuggestion>[];
+    final seen = <String>{};
+    void add(String title, {bool history = false}) {
+      final value = title.trim();
+      final key = value.toLowerCase();
+      if (key.isEmpty || !seen.add(key)) return;
+      out.add(TitleSuggestion(value, fromHistory: history));
+    }
+
+    final typed = _tvQuery;
+    if (typed.isEmpty) {
+      for (final term in _recentSearches.take(5)) {
+        add(term, history: true);
+      }
+      for (final entry in _tvRankedEntries('')) {
+        add(entry.name);
+      }
+      return out;
+    }
+    final lower = typed.toLowerCase();
+    for (final term in _recentSearches) {
+      if (term.toLowerCase().contains(lower)) add(term, history: true);
+    }
+    for (final entry in _tvRankedEntries(typed)) {
+      add(entry.name);
+    }
+    return out.take(8).toList(growable: false);
+  }
+
+  /// Catalogue names matching [typed], best first. An empty query lists the
+  /// current tab alphabetically.
+  List<_ExtEntry> _tvRankedEntries(String typed) {
+    final pool = <_ExtEntry>[
+      for (final entry in widget.entries)
+        if (widget.showNsfw || !entry.isNsfw) entry,
+    ];
+    if (typed.isEmpty) {
+      final sorted = pool..sort((a, b) => a.sortName.compareTo(b.sortName));
+      return sorted.take(6).toList(growable: false);
+    }
+    final scored = <(int, String, _ExtEntry)>[];
+    for (final entry in pool) {
+      final score = titleMatchScore(typed, entry.name);
+      if (score < 520) continue;
+      scored.add((score, entry.name.toLowerCase(), entry));
+    }
+    scored.sort((a, b) {
+      if (a.$1 != b.$1) return b.$1.compareTo(a.$1);
+      return a.$2.compareTo(b.$2);
+    });
+    return [
+      for (final item in scored.take(8)) item.$3,
+    ];
+  }
+
+  _ExtEntry? _tvEntryNamed(String title) {
+    final key = title.trim().toLowerCase();
+    for (final entry in widget.entries) {
+      if (entry.name.trim().toLowerCase() == key) return entry;
+    }
+    return null;
   }
 
   /// Sort and visibility menu for the search results, matching the sort chips
@@ -6509,8 +6779,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
             width: (MediaQuery.sizeOf(context).width - 32)
                 .clamp(280.0, 540.0)
                 .toDouble(),
-            child: GestureDetector(
+            child: TvTapRow(
               onTap: () => _showDetails(entry),
+              borderRadius: 18,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -7345,101 +7616,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     );
   }
 
-  Widget _buildAccount() {
-    final l10n = context.l10n;
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 14, 18, 22),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: () => setState(() => _accountOpen = false),
-                  icon: Icon(
-                    Icons.arrow_back_rounded,
-                    color: MarketplacePalette.of(context).text,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'Compte',
-                    style: TextStyle(
-                      color: MarketplacePalette.of(context).text,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: widget.onRefresh,
-                  icon: Icon(Broken.refresh_2, color: _muted),
-                ),
-              ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Column(
-            children: [
-              CircleAvatar(
-                radius: 42,
-                backgroundColor: _palette.avatar,
-                child: Icon(
-                  Icons.person_rounded,
-                  color: MarketplacePalette.of(context).text,
-                  size: 48,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                l10n.marketplace_account_title,
-                style: TextStyle(
-                  color: MarketplacePalette.of(context).text,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                l10n.marketplace_installed_count(widget.installed.length),
-                style: TextStyle(color: _muted, fontSize: 13),
-              ),
-            ],
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 28, 16, 100),
-            child: Column(
-              children: [
-                _AccountOption(
-                  icon: Icons.download_done_rounded,
-                  label: l10n.marketplace_manage_installed,
-                  onTap: () => setState(() {
-                    _accountOpen = false;
-                    _tab = 1;
-                  }),
-                ),
-                const _NtfyToggleTile(),
-                _AccountOption(
-                  icon: Broken.setting_2,
-                  label: l10n.marketplace_preferences,
-                  onTap: widget.onOpenSettings,
-                ),
-                _AccountOption(
-                  icon: Icons.help_outline_rounded,
-                  label: l10n.marketplace_help_feedback,
-                  onTap: () => _showComingSoon(l10n.help),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildError() {
     final l10n = context.l10n;
     return Center(
@@ -7516,10 +7692,6 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
         ),
       ),
     );
-  }
-
-  void _showNotifications(BuildContext context) {
-    context.push('/notifications');
   }
 
   void _showComingSoon(String label) {
@@ -7716,8 +7888,11 @@ class _MarketplaceTabHeaderDelegate extends SliverPersistentHeaderDelegate {
         separatorBuilder: (_, _) => const SizedBox(width: 26),
         itemBuilder: (_, index) {
           final isSelected = index == selected;
-          return GestureDetector(
+          // TvTapRow is an InkWell with a gold ring on TV, a GestureDetector
+          // everywhere else: a remote has to be able to reach the tab strip.
+          return TvTapRow(
             onTap: () => onSelected(index),
+            borderRadius: 10,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -8391,17 +8566,3 @@ class _ExpandableDescriptionState extends State<_ExpandableDescription> {
   }
 }
 
-class _EyeLogo extends StatelessWidget {
-  final double size;
-  const _EyeLogo({required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    return Image.asset(
-      'assets/app_icons/icon.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-    );
-  }
-}

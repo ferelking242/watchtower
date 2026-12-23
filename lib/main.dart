@@ -90,6 +90,7 @@ import 'package:watchtower/services/update_notification_service.dart';
 import 'package:watchtower/services/device_capabilities.dart';
 import 'package:watchtower/ui/widgets/desktop_shortcuts.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
+import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/ui/widgets/friendly_error_view.dart';
 import 'cli/watchtower_cli.dart'
     if (dart.library.js_interop) 'cli/watchtower_cli_stub.dart';
@@ -1429,6 +1430,9 @@ class _MyAppState extends ConsumerState<MyApp>
         // Apply the UI scale from Advanced Settings / the zoom gesture. This is
         // watched as a provider so the tree rebuilds the moment it changes.
         child = UiScaleScope(child: child);
+        // Ten-foot sizing for the boxes the app opens above a page (dialogs,
+        // bottom sheets, popup menus). No-op outside a television.
+        child = TvTenFootTheme(child: child);
         return child;
       },
       routeInformationParser: router.routeInformationParser,
