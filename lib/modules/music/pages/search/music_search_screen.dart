@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/music/collections/routes.dart';
@@ -249,27 +251,41 @@ class _MusicSearchScreenState extends ConsumerState<MusicSearchScreen> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: TextField(
-                                controller: _ctrl,
-                                focusNode: _focus,
-                                textInputAction: TextInputAction.search,
-                                style: TextStyle(
-                                  color: cs.onSurface,
-                                  fontSize: 15,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: context.l10n.search_to_get_results,
-                                  hintStyle: TextStyle(
-                                    color: cs.onSurfaceVariant
-                                        .withValues(alpha: 0.6),
-                                    fontSize: 15,
-                                  ),
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  contentPadding: EdgeInsets.zero,
-                                ),
-                                onSubmitted: (_) => _focus.unfocus(),
-                              ),
+                              child: isTvUi(context)
+                                  ? TvSearchEntry(
+                                      controller: _ctrl,
+                                      focusNode: _focus,
+                                      decorated: false,
+                                      padding: EdgeInsets.zero,
+                                      height: 46,
+                                      hint:
+                                          context.l10n.search_to_get_results,
+                                      foregroundColor: cs.onSurface,
+                                      accentColor: cs.primary,
+                                      onSubmit: (_) => _focus.unfocus(),
+                                    )
+                                  : TextField(
+                                      controller: _ctrl,
+                                      focusNode: _focus,
+                                      textInputAction: TextInputAction.search,
+                                      style: TextStyle(
+                                        color: cs.onSurface,
+                                        fontSize: 15,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: context
+                                            .l10n.search_to_get_results,
+                                        hintStyle: TextStyle(
+                                          color: cs.onSurfaceVariant
+                                              .withValues(alpha: 0.6),
+                                          fontSize: 15,
+                                        ),
+                                        border: InputBorder.none,
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                      ),
+                                      onSubmitted: (_) => _focus.unfocus(),
+                                    ),
                             ),
                             if (_query.isNotEmpty)
                               GestureDetector(

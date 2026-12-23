@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 
 /// RE:OTAKU-style full-height menu sheet opened from the hamburger.
@@ -194,25 +196,37 @@ class _MenuSheetState extends State<_MenuSheet> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: TextField(
-                          controller: _search,
-                          onChanged: (value) =>
-                              setState(() => _query = value.trim()),
-                          textInputAction: TextInputAction.search,
-                          style: TextStyle(
-                            fontSize: 15,
-                            color: cs.onSurface,
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            border: InputBorder.none,
-                            hintText: 'Séries, réglages, fonctions...',
-                            hintStyle: TextStyle(
-                              fontSize: 15,
-                              color: cs.onSurface.withValues(alpha: 0.4),
-                            ),
-                          ),
-                        ),
+                        child: isTvUi(context)
+                            ? TvSearchEntry(
+                                controller: _search,
+                                decorated: false,
+                                padding: EdgeInsets.zero,
+                                height: 52,
+                                hint: 'Séries, réglages, fonctions...',
+                                foregroundColor: cs.onSurface,
+                                accentColor: cs.primary,
+                                onChanged: (value) =>
+                                    setState(() => _query = value.trim()),
+                              )
+                            : TextField(
+                                controller: _search,
+                                onChanged: (value) =>
+                                    setState(() => _query = value.trim()),
+                                textInputAction: TextInputAction.search,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: cs.onSurface,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  hintText: 'Séries, réglages, fonctions...',
+                                  hintStyle: TextStyle(
+                                    fontSize: 15,
+                                    color: cs.onSurface.withValues(alpha: 0.4),
+                                  ),
+                                ),
+                              ),
                       ),
                       if (_query.isNotEmpty)
                         GestureDetector(

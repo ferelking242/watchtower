@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/more/settings/settings_subpage_route.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
@@ -315,6 +317,16 @@ class _SettingsSubpageScaffoldState extends State<SettingsSubpageScaffold> {
     bool autofocus = false,
   }) {
     final cs = Theme.of(context).colorScheme;
+    if (isTvUi(context)) {
+      return TvSearchEntry(
+        controller: controller,
+        autofocus: autofocus,
+        hint: hint,
+        foregroundColor: cs.onSurface,
+        accentColor: cs.primary,
+        onChanged: onChanged,
+      );
+    }
     return TextField(
       controller: controller,
       autofocus: autofocus,

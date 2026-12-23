@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/modules/live_tv/data/live_countries.dart';
 import 'package:watchtower/modules/live_tv/data/live_favorites_store.dart';
 import 'package:watchtower/modules/live_tv/epg/epg_models.dart';
@@ -524,34 +526,45 @@ class _SearchField extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-      child: TextField(
-        controller: controller,
-        focusNode: focusNode,
-        onChanged: onChanged,
-        textInputAction: TextInputAction.search,
-        style: theme.textTheme.bodyMedium,
-        decoration: InputDecoration(
-          hintText: 'Rechercher une chaîne',
-          prefixIcon: const Icon(Icons.search_rounded, size: 20),
-          suffixIcon: controller.text.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.close_rounded, size: 18),
-                  onPressed: () {
-                    controller.clear();
-                    onChanged('');
-                  },
+      child: isTvUi(context)
+          ? TvSearchEntry(
+              controller: controller,
+              focusNode: focusNode,
+              hint: 'Rechercher une chaîne',
+              height: 46,
+              borderRadius: 24,
+              foregroundColor: theme.colorScheme.onSurface,
+              accentColor: theme.colorScheme.primary,
+              onChanged: onChanged,
+            )
+          : TextField(
+              controller: controller,
+              focusNode: focusNode,
+              onChanged: onChanged,
+              textInputAction: TextInputAction.search,
+              style: theme.textTheme.bodyMedium,
+              decoration: InputDecoration(
+                hintText: 'Rechercher une chaîne',
+                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                suffixIcon: controller.text.isEmpty
+                    ? null
+                    : IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () {
+                          controller.clear();
+                          onChanged('');
+                        },
+                      ),
+                isDense: true,
+                filled: true,
+                fillColor: theme.colorScheme.surfaceContainerHighest,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
                 ),
-          isDense: true,
-          filled: true,
-          fillColor: theme.colorScheme.surfaceContainerHighest,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(24),
-            borderSide: BorderSide.none,
-          ),
-        ),
-      ),
+              ),
+            ),
     );
   }
 }

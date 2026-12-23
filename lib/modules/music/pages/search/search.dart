@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/music/collections/riverpod_compat.dart';
 import 'package:watchtower/modules/music/components/button/back_button.dart';
@@ -181,24 +183,36 @@ class _SearchField extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: TextField(
-              controller: controller,
-              focusNode: focusNode,
-              onSubmitted: onSubmitted,
-              textInputAction: TextInputAction.search,
-              style: TextStyle(fontSize: 15.5, color: foreground),
-              cursorColor: foreground,
-              decoration: InputDecoration(
-                hintText: context.l10n.search_tracks,
-                hintStyle: TextStyle(
-                  fontSize: 15.5,
-                  color: foreground.withValues(alpha: 0.5),
-                ),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
+            child: isTvUi(context)
+                ? TvSearchEntry(
+                    controller: controller,
+                    focusNode: focusNode,
+                    decorated: false,
+                    padding: EdgeInsets.zero,
+                    height: 48,
+                    hint: context.l10n.search_tracks,
+                    foregroundColor: foreground,
+                    accentColor: cs.primary,
+                    onSubmit: onSubmitted,
+                  )
+                : TextField(
+                    controller: controller,
+                    focusNode: focusNode,
+                    onSubmitted: onSubmitted,
+                    textInputAction: TextInputAction.search,
+                    style: TextStyle(fontSize: 15.5, color: foreground),
+                    cursorColor: foreground,
+                    decoration: InputDecoration(
+                      hintText: context.l10n.search_tracks,
+                      hintStyle: TextStyle(
+                        fontSize: 15.5,
+                        color: foreground.withValues(alpha: 0.5),
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
           ),
           if (controller.text.isNotEmpty)
             IconButton(

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/more/data_and_storage/auto_backup_settings_screen.dart';
 import 'package:watchtower/modules/more/settings/advanced/advanced_screen.dart';
@@ -170,23 +172,36 @@ class _DockState extends State<_Dock> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              style: const TextStyle(fontSize: 14),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: french ? 'Chercher un réglage' : 'Find a setting',
-                prefixIcon: const Icon(Broken.search_normal, size: 18),
-                filled: true,
-                fillColor: cs.onSurface.withValues(alpha: 0.06),
-                contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
+            child: isTvUi(context)
+                ? TvSearchEntry(
+                    controller: _search,
+                    hint: french ? 'Chercher un réglage' : 'Find a setting',
+                    height: 42,
+                    borderRadius: 12,
+                    foregroundColor: cs.onSurface,
+                    accentColor: cs.primary,
+                    onChanged: (_) => setState(() {}),
+                  )
+                : TextField(
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                    style: const TextStyle(fontSize: 14),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText:
+                          french ? 'Chercher un réglage' : 'Find a setting',
+                      prefixIcon:
+                          const Icon(Broken.search_normal, size: 18),
+                      filled: true,
+                      fillColor: cs.onSurface.withValues(alpha: 0.06),
+                      contentPadding:
+                          const EdgeInsets.symmetric(vertical: 11),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
           ),
           Expanded(
             child: ListView(

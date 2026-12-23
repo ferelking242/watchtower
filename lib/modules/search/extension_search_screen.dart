@@ -20,6 +20,7 @@ import 'package:watchtower/modules/media/overlay_filter_menu.dart';
 import 'package:watchtower/modules/media/widgets/catalog_bulk_download_sheet.dart';
 import 'package:watchtower/modules/manga/home/widgets/manga_home_card_adapter.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/modules/search/extension_search_preview.dart';
 import 'package:watchtower/modules/watch/home/extension_home_empty_state.dart';
 import 'package:watchtower/services/get_custom_list.dart';
@@ -812,6 +813,7 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
       controller: _controller,
       onClearQuery: _clearAll,
       onExit: widget.onClose,
+      exitImmediately: isTvUi(context),
     );
   }
 

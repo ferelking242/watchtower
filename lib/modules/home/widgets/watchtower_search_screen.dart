@@ -9,6 +9,8 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AniList search provider (auto-dispose, family-keyed by query string)
@@ -149,6 +151,7 @@ class _WatchtowerSearchScreenState
   }
 
   PreferredSizeWidget _buildAppBar(ColorScheme cs) {
+    final isTv = isTvUi(context);
     return AppBar(
       backgroundColor: cs.surface,
       surfaceTintColor: Colors.transparent,
@@ -157,26 +160,46 @@ class _WatchtowerSearchScreenState
         icon: const Icon(Broken.arrow_left_2, size: 20),
         onPressed: () => Navigator.of(context).pop(),
       ),
-      title: TextField(
-        controller: _ctrl,
-        focusNode: _focus,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        onSubmitted: _submit,
-        onChanged: (v) {
-          if (v.isEmpty && _query.isNotEmpty) setState(() => _query = '');
-        },
-        decoration: InputDecoration(
-          hintText: context.l10n.home_search_hint_all,
-          border: InputBorder.none,
-          isDense: true,
-          hintStyle: TextStyle(
-            color: cs.onSurface.withValues(alpha: 0.40),
-            fontSize: 16,
-          ),
-        ),
-        style: TextStyle(color: cs.onSurface, fontSize: 16),
-      ),
+      title: isTv
+          ? TvSearchEntry(
+              controller: _ctrl,
+              focusNode: _focus,
+              autofocus: false,
+              decorated: false,
+              padding: EdgeInsets.zero,
+              height: 46,
+              hint: context.l10n.home_search_hint_all,
+              foregroundColor: cs.onSurface,
+              accentColor: cs.primary,
+              onChanged: (v) {
+                if (v.isEmpty && _query.isNotEmpty) {
+                  setState(() => _query = '');
+                }
+              },
+              onSubmit: _submit,
+            )
+          : TextField(
+              controller: _ctrl,
+              focusNode: _focus,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _submit,
+              onChanged: (v) {
+                if (v.isEmpty && _query.isNotEmpty) {
+                  setState(() => _query = '');
+                }
+              },
+              decoration: InputDecoration(
+                hintText: context.l10n.home_search_hint_all,
+                border: InputBorder.none,
+                isDense: true,
+                hintStyle: TextStyle(
+                  color: cs.onSurface.withValues(alpha: 0.40),
+                  fontSize: 16,
+                ),
+              ),
+              style: TextStyle(color: cs.onSurface, fontSize: 16),
+            ),
       actions: [
         if (_query.isNotEmpty)
           IconButton(

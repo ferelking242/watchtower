@@ -8,6 +8,7 @@ import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
 import 'package:watchtower/modules/home/widgets/tmdb_cards.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 /// Context that customises the search page per hub:
@@ -208,6 +209,7 @@ class _TmdbSearchScreenState extends State<TmdbSearchScreen>
       controller: _controller,
       onClearQuery: _clearAll,
       onExit: () => context.pop(),
+      exitImmediately: isTvUi(context),
     );
   }
 

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/eval/model/filter.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
@@ -266,22 +268,31 @@ class _SeachFormTextFieldWidgetState extends State<SeachFormTextFieldWidget> {
     }
     return Padding(
       padding: const EdgeInsets.all(8.0),
-      child: TextField(
-        controller: _controller,
-        onChanged: widget.onChanged,
-        decoration: InputDecoration(
-          isDense: true,
-          filled: false,
-          enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: context.secondaryColor),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: context.primaryColor),
-          ),
-          border: const OutlineInputBorder(borderSide: BorderSide()),
-          labelText: widget.labelText,
-        ),
-      ),
+      child: isTvUi(context)
+          ? TvSearchEntry(
+              controller: _controller,
+              hint: widget.labelText,
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              accentColor: context.primaryColor,
+              outlineColor: context.secondaryColor,
+              onChanged: widget.onChanged,
+            )
+          : TextField(
+              controller: _controller,
+              onChanged: widget.onChanged,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: false,
+                enabledBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: context.secondaryColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderSide: BorderSide(color: context.primaryColor),
+                ),
+                border: const OutlineInputBorder(borderSide: BorderSide()),
+                labelText: widget.labelText,
+              ),
+            ),
     );
   }
 }
@@ -305,6 +316,13 @@ class _SelectFilterPickerSheet extends StatefulWidget {
 
 class _SelectFilterPickerSheetState extends State<_SelectFilterPickerSheet> {
   String _query = '';
+  final _pickerController = TextEditingController();
+
+  @override
+  void dispose() {
+    _pickerController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -354,18 +372,26 @@ class _SelectFilterPickerSheetState extends State<_SelectFilterPickerSheet> {
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: TextField(
-                  autofocus: false,
-                  decoration: InputDecoration(
-                    hintText: context.l10n.common_search_hint,
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  onChanged: (v) => setState(() => _query = v),
-                ),
+                child: isTvUi(context)
+                    ? TvSearchEntry(
+                        controller: _pickerController,
+                        hint: context.l10n.common_search_hint,
+                        foregroundColor: cs.onSurface,
+                        accentColor: cs.primary,
+                        onChanged: (v) => setState(() => _query = v),
+                      )
+                    : TextField(
+                        autofocus: false,
+                        decoration: InputDecoration(
+                          hintText: context.l10n.common_search_hint,
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
               ),
               const SizedBox(height: 6),
               Expanded(

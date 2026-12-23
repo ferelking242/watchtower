@@ -62,8 +62,17 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   /// On a narrow TV (720p reports ~640dp) the keyboard and a results grid
   /// cannot share the height. The keyboard takes the body while typing, then
-  /// hands it back to the results after Search.
-  bool _tvKeyboardOpen = true;
+  /// hands it back to the results after Search. Starts closed: the ten-foot
+  /// cursor must be able to reach the results before the viewer presses OK.
+  bool _tvKeyboardOpen = false;
+
+  /// Bumped when the field is activated so an already-visible keypad remounts
+  /// and sends the focus back to its first key.
+  int _tvKeyboardEpoch = 0;
+
+  /// Focus target for the TV search field, so closing the keypad can put the
+  /// gold cursor back where the user left it.
+  final FocusNode _tvSearchFocus = FocusNode(debugLabel: 'global-search-tv');
 
   // ── Filter state ──────────────────────────────────────────────────────────
   String? _selectedLang;
@@ -285,6 +294,41 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   bool get _isTv => isTvUi(context);
 
+  void _openTvKeyboard() {
+    if (!mounted) return;
+    setState(() {
+      _tvKeyboardOpen = true;
+      _tvKeyboardEpoch++;
+    });
+  }
+
+  void _closeTvKeyboard() {
+    if (!mounted) return;
+    setState(() => _tvKeyboardOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _tvSearchFocus.requestFocus();
+    });
+  }
+
+  void _exitSearch() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/WatchtowerHome');
+    }
+  }
+
+  /// Back on TV: the first press leaves the keypad, the second leaves the
+  /// screen. The query can be cleared with the pencil/clear button, so Back is
+  /// never a dead end.
+  void _handleTvBack() {
+    if (_tvKeyboardOpen) {
+      _closeTvKeyboard();
+      return;
+    }
+    _exitSearch();
+  }
+
   void _clearFilters() {
     setState(() {
       _selectedLang = null;
@@ -308,6 +352,9 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final submitted = value.trim();
     if (_isTv) {
       setState(() => _tvKeyboardOpen = false);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _tvSearchFocus.requestFocus();
+      });
     }
     if (submitted == _query) return;
     AppLogger.log(
@@ -417,48 +464,55 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             isDark: isDark,
           );
 
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        toolbarHeight: 64,
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            Expanded(
-              child: SharedSearchHeader(
-                controller: _textEditingController,
-                autofocus: !_isTv,
-                readOnly: _isTv,
-                hint: l10n.browse_global_search_hint,
-                onBack: () {
-                  if (context.canPop()) {
-                    context.pop();
-                  } else {
-                    context.go('/WatchtowerHome');
-                  }
-                },
-                onMic: _startVoiceSearch,
-                onSubmit: _submitQuery,
-                onChanged: (value) {
-                  // Clearing the field returns to the idle sources list, like
-                  // the previous inline field did via its clear suffix.
-                  if (value.trim().isEmpty && _query.isNotEmpty) {
-                    setState(() => _query = "");
-                  }
-                },
-              ),
-            ),
-            if (_isTv && MediaQuery.sizeOf(context).width < 900)
-              IconButton(
-                tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
-                onPressed: () =>
-                    setState(() => _tvKeyboardOpen = !_tvKeyboardOpen),
-                icon: Icon(
-                  _tvKeyboardOpen ? Broken.search_normal_1 : Broken.keyboard,
-                  size: 20,
-                  color: cs.onSurface.withValues(alpha: 0.75),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_isTv) {
+          _handleTvBack();
+        } else {
+          _exitSearch();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          toolbarHeight: 64,
+          titleSpacing: 0,
+          title: Row(
+            children: [
+              Expanded(
+                child: SharedSearchHeader(
+                  controller: _textEditingController,
+                  focusNode: _tvSearchFocus,
+                  autofocus: !_isTv,
+                  readOnly: _isTv,
+                  hint: l10n.browse_global_search_hint,
+                  onBack: _exitSearch,
+                  onTvActivate: _isTv ? _openTvKeyboard : null,
+                  onMic: _startVoiceSearch,
+                  onSubmit: _submitQuery,
+                  onChanged: (value) {
+                    // Clearing the field returns to the idle sources list, like
+                    // the previous inline field did via its clear suffix.
+                    if (value.trim().isEmpty && _query.isNotEmpty) {
+                      setState(() => _query = "");
+                    }
+                  },
                 ),
               ),
+              if (_isTv)
+                IconButton(
+                  tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
+                  onPressed: _tvKeyboardOpen
+                      ? _closeTvKeyboard
+                      : _openTvKeyboard,
+                  icon: Icon(
+                    _tvKeyboardOpen ? Broken.search_normal_1 : Broken.keyboard,
+                    size: 20,
+                    color: cs.onSurface.withValues(alpha: 0.75),
+                  ),
+                ),
             if (_isTv)
               TvAutocorrectPill(
                 active: _autocorrect,
@@ -588,6 +642,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                 // once a query runs it shows the extension shelves full width.
                 final idle = _query.isEmpty ? _buildTvSuggestions() : content;
                 if (sidePanel) {
+                  if (!_tvKeyboardOpen) return idle;
                   final keyboardWidth =
                       (constraints.maxWidth * 0.52).clamp(500.0, 620.0)
                           .toDouble();
@@ -617,17 +672,20 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
               },
             )
           : content,
+      ),
     );
   }
 
   /// Keyboard of the television search page, wired to the suggestion engine.
   Widget _buildTvKeyboard({bool sidePanel = false}) {
     return TvSearchKeyboard(
+      key: ValueKey(_tvKeyboardEpoch),
       controller: _textEditingController,
       sidePanel: sidePanel,
       autocorrect: _autocorrect,
       completion: TitleSuggestions.completion,
       onSubmit: () => _submitQuery(_textEditingController.text),
+      onClose: _closeTvKeyboard,
     );
   }
 
@@ -805,6 +863,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   void dispose() {
     _textEditingController.removeListener(_syncQueryWithField);
     _textEditingController.dispose();
+    _tvSearchFocus.dispose();
     super.dispose();
   }
 }

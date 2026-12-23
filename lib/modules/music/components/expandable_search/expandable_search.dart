@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/modules/music/collections/music_icons.dart';
 import 'package:watchtower/modules/music/extensions/context.dart';
 
@@ -36,11 +38,21 @@ class ExpandableSearchField extends StatelessWidget {
                   searchFocus.unfocus();
                 }
               },
-              child: TextField(
-                focusNode: searchFocus,
-                controller: searchController,
-                decoration: InputDecoration(hintText: context.l10n.search_tracks),
-              ),
+              child: isTvUi(context)
+                  ? TvSearchEntry(
+                      controller: searchController,
+                      focusNode: searchFocus,
+                      hint: context.l10n.search_tracks,
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                      accentColor: Theme.of(context).colorScheme.primary,
+                    )
+                  : TextField(
+                      focusNode: searchFocus,
+                      controller: searchController,
+                      decoration: InputDecoration(
+                        hintText: context.l10n.search_tracks,
+                      ),
+                    ),
             ),
           ),
         ),

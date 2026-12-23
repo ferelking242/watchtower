@@ -10,6 +10,8 @@ import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/search/title_suggestion_list.dart';
 import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Shared search chrome used by every search surface (TMDB hub search,
 /// extension search, manga search).
@@ -61,6 +63,10 @@ class SharedSearchHeader extends StatefulWidget {
   /// types. Off for the read-only TV field, which has its own suggestion pane.
   final bool suggestions;
 
+  /// TV only: run this instead of opening the built-in keyboard dialog. Global
+  /// search points it at the keypad docked beside the results.
+  final VoidCallback? onTvActivate;
+
   const SharedSearchHeader({
     required this.controller,
     required this.onBack,
@@ -75,6 +81,7 @@ class SharedSearchHeader extends StatefulWidget {
     this.foregroundColor,
     this.outlineColor,
     this.suggestions = true,
+    this.onTvActivate,
     super.key,
   });
 
@@ -124,6 +131,9 @@ class _SharedSearchHeaderState extends State<SharedSearchHeader> {
 
   void _refresh() {
     if (!mounted || !widget.showsSuggestions) return;
+    // TV search has its own suggestion pane. The overlay dropdown would sit on
+    // top of the keyboard dialog and, worse, keep a focusable list alive.
+    if (isTvUi(context)) return;
     final text = _controller.text.trim();
     if (text.isEmpty) {
       _suppress = false;
@@ -171,6 +181,7 @@ class _SharedSearchHeaderState extends State<SharedSearchHeader> {
   @override
   Widget build(BuildContext context) {
     final widget = this.widget;
+    final isTv = isTvUi(context);
     final accent = Theme.of(context).colorScheme.primary;
     final foreground = widget.foregroundColor ?? Colors.white;
     final outline = widget.outlineColor ?? Colors.white.withValues(alpha: .18);
@@ -219,77 +230,103 @@ class _SharedSearchHeaderState extends State<SharedSearchHeader> {
                   ),
                   child: CompositedTransformTarget(
                     link: _link,
-                    child: SizedBox(
-              height: 46,
-              child: TextField(
-                controller: widget.controller,
-                focusNode: widget.focusNode,
-                autofocus: widget.autofocus,
-                readOnly: widget.readOnly,
-                textInputAction: TextInputAction.search,
-                onSubmitted: _submit,
-                onChanged: (value) {
-                  _suppress = false;
-                  widget.onChanged(value);
-                  _refresh();
-                },
-                style: TextStyle(color: foreground, fontSize: 14.5),
-                cursorColor: accent,
-                decoration: InputDecoration(
-                  hintText: widget.hint ?? context.l10n.discover_search,
-                  hintStyle: TextStyle(
-                    color: foreground.withValues(alpha: 0.55),
-                    fontSize: 13.5,
-                  ),
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.only(left: 4, right: 2),
-                    child: Icon(
-                      Broken.search_normal,
-                      size: 18,
-                      color: foreground.withValues(alpha: 0.65),
-                    ),
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 24,
-                  ),
-                  suffixIcon: widget.onMic == null
-                      ? null
-                      : IconButton(
-                          tooltip: MaterialLocalizations.of(
-                            context,
-                          ).searchFieldLabel,
-                          splashRadius: 20,
-                          iconSize: 19,
-                          visualDensity: VisualDensity.compact,
-                          onPressed: widget.onMic,
-                          icon: Icon(
-                            Broken.microphone,
-                            color: foreground.withValues(alpha: 0.7),
+                    child: isTv
+                        ? TvSearchEntry(
+                            controller: widget.controller,
+                            focusNode: widget.focusNode,
+                            autofocus: widget.autofocus,
+                            hint: widget.hint ?? context.l10n.discover_search,
+                            foregroundColor: foreground,
+                            outlineColor: outline,
+                            accentColor: accent,
+                            onChanged: widget.onChanged,
+                            onSubmit: widget.onSubmit,
+                            onActivate: widget.onTvActivate,
+                            autocorrect: true,
+                            completion: TitleSuggestions.completion,
+                          )
+                        : SizedBox(
+                            height: 46,
+                            child: TextField(
+                              controller: widget.controller,
+                              focusNode: widget.focusNode,
+                              autofocus: widget.autofocus,
+                              readOnly: widget.readOnly,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: _submit,
+                              onChanged: (value) {
+                                _suppress = false;
+                                widget.onChanged(value);
+                                _refresh();
+                              },
+                              style: TextStyle(color: foreground, fontSize: 14.5),
+                              cursorColor: accent,
+                              decoration: InputDecoration(
+                                hintText:
+                                    widget.hint ?? context.l10n.discover_search,
+                                hintStyle: TextStyle(
+                                  color: foreground.withValues(alpha: 0.55),
+                                  fontSize: 13.5,
+                                ),
+                                prefixIcon: Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 4,
+                                    right: 2,
+                                  ),
+                                  child: Icon(
+                                    Broken.search_normal,
+                                    size: 18,
+                                    color: foreground.withValues(alpha: 0.65),
+                                  ),
+                                ),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 24,
+                                ),
+                                suffixIcon: widget.onMic == null
+                                    ? null
+                                    : IconButton(
+                                        tooltip: MaterialLocalizations.of(
+                                          context,
+                                        ).searchFieldLabel,
+                                        splashRadius: 20,
+                                        iconSize: 19,
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: widget.onMic,
+                                        icon: Icon(
+                                          Broken.microphone,
+                                          color: foreground.withValues(
+                                            alpha: 0.7,
+                                          ),
+                                        ),
+                                      ),
+                                suffixIconConstraints: const BoxConstraints(
+                                  minWidth: 40,
+                                  minHeight: 24,
+                                ),
+                                isDense: true,
+                                filled: false,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: outline),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(color: outline),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(
+                                    color: accent,
+                                    width: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                  suffixIconConstraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 24,
-                  ),
-                  isDense: true,
-                  filled: false,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: outline),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: outline),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: accent, width: 1.4),
-                  ),
-                ),
-              ),
-                    ),
                   ),
                 );
               },
@@ -310,14 +347,19 @@ class _SharedSearchHeaderState extends State<SharedSearchHeader> {
 /// First press clears the field when it holds text; once the field is empty a
 /// further press leaves the page. [onExit] must pop the route.
 ///
+/// Set [exitImmediately] on television: there is no soft keyboard to dismiss,
+/// the clear action is already a focusable button, and Back must always leave
+/// the screen instead of feeling stuck behind a full query.
+///
 /// Returns `true` when the event was consumed (the field was cleared) so the
 /// caller can report "handled" to a `PopScope`.
 bool handleSearchBack({
   required TextEditingController controller,
   required VoidCallback onClearQuery,
   required VoidCallback onExit,
+  bool exitImmediately = false,
 }) {
-  if (controller.text.isNotEmpty) {
+  if (!exitImmediately && controller.text.isNotEmpty) {
     onClearQuery();
     return true;
   }

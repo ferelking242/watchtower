@@ -10,6 +10,8 @@ import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:isar_community/isar.dart';
 import 'package:lottie/lottie.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/eval/model/filter.dart';
@@ -2328,30 +2330,49 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                    child: TextField(
-                      controller: _searchCtrl,
-                      focusNode: _searchFocus,
-                      onChanged: _onSearchChanged,
-                      onSubmitted: (value) {
-                        _debounce?.cancel();
-                        setState(() => _query = value.trim());
-                        _loadPage(reset: true);
-                      },
-                      textInputAction: TextInputAction.search,
-                      decoration: InputDecoration(
-                        hintText: context.l10n.discover_search_in(
-                          widget.source.name ?? '',
-                        ),
-                        prefixIcon: const Icon(Broken.search_normal_1, size: 18),
-                        isDense: true,
-                        filled: true,
-                        fillColor: isDark ? const Color(0xFF2C2C2E) : cs.surfaceContainerHigh,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
+                    child: isTvUi(context)
+                        ? TvSearchEntry(
+                            controller: _searchCtrl,
+                            focusNode: _searchFocus,
+                            hint: context.l10n.discover_search_in(
+                              widget.source.name ?? '',
+                            ),
+                            foregroundColor: cs.onSurface,
+                            accentColor: cs.primary,
+                            onChanged: _onSearchChanged,
+                            onSubmit: (value) {
+                              _debounce?.cancel();
+                              setState(() => _query = value.trim());
+                              _loadPage(reset: true);
+                            },
+                          )
+                        : TextField(
+                            controller: _searchCtrl,
+                            focusNode: _searchFocus,
+                            onChanged: _onSearchChanged,
+                            onSubmitted: (value) {
+                              _debounce?.cancel();
+                              setState(() => _query = value.trim());
+                              _loadPage(reset: true);
+                            },
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              hintText: context.l10n.discover_search_in(
+                                widget.source.name ?? '',
+                              ),
+                              prefixIcon:
+                                  const Icon(Broken.search_normal_1, size: 18),
+                              isDense: true,
+                              filled: true,
+                              fillColor: isDark
+                                  ? const Color(0xFF2C2C2E)
+                                  : cs.surfaceContainerHigh,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
                   ),
                   Expanded(
                     child: Padding(
@@ -2451,45 +2472,79 @@ class _CustomCatalogueViewState extends ConsumerState<_CustomCatalogueView> {
           child: Row(
             children: [
               Expanded(
-                child: TextField(
-                  controller: _searchCtrl,
-                  focusNode: _searchFocus,
-                  onChanged: _onSearchChanged,
-                  onSubmitted: (v) {
-                    _debounce?.cancel();
-                    setState(() => _query = v.trim());
-                    _loadPage(reset: true);
-                  },
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                  decoration: InputDecoration(
-                    hintText: context.l10n.discover_search_in(
-                      widget.source.name ?? '',
-                    ),
-                    hintStyle: TextStyle(
-                      fontSize: 13,
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                    ),
-                    prefixIcon: Icon(Broken.search_normal_1, size: 18, color: cs.onSurfaceVariant),
-                    suffixIcon: _query.isNotEmpty
-                        ? GestureDetector(
-                            onTap: _clearSearch,
-                            child: Icon(Broken.close_circle, size: 16, color: cs.onSurfaceVariant),
-                          )
-                        : null,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    isDense: true,
-                    filled: true,
-                    fillColor: isDark ? const Color(0xFF2C2C2E) : cs.surfaceContainerHigh,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: cs.primary.withValues(alpha: 0.4)),
-                    ),
-                  ),
-                ),
+                child: isTvUi(context)
+                    ? TvSearchEntry(
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        hint: context.l10n.discover_search_in(
+                          widget.source.name ?? '',
+                        ),
+                        foregroundColor: cs.onSurface,
+                        accentColor: cs.primary,
+                        onChanged: _onSearchChanged,
+                        onSubmit: (v) {
+                          _debounce?.cancel();
+                          setState(() => _query = v.trim());
+                          _loadPage(reset: true);
+                        },
+                      )
+                    : TextField(
+                        controller: _searchCtrl,
+                        focusNode: _searchFocus,
+                        onChanged: _onSearchChanged,
+                        onSubmitted: (v) {
+                          _debounce?.cancel();
+                          setState(() => _query = v.trim());
+                          _loadPage(reset: true);
+                        },
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: context.l10n.discover_search_in(
+                            widget.source.name ?? '',
+                          ),
+                          hintStyle: TextStyle(
+                            fontSize: 13,
+                            color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                          ),
+                          prefixIcon: Icon(
+                            Broken.search_normal_1,
+                            size: 18,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          suffixIcon: _query.isNotEmpty
+                              ? GestureDetector(
+                                  onTap: _clearSearch,
+                                  child: Icon(
+                                    Broken.close_circle,
+                                    size: 16,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          isDense: true,
+                          filled: true,
+                          fillColor: isDark
+                              ? const Color(0xFF2C2C2E)
+                              : cs.surfaceContainerHigh,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: cs.primary.withValues(alpha: 0.4),
+                            ),
+                          ),
+                        ),
+                      ),
               ),
               const SizedBox(width: 8),
               // Filter icon button (reuse existing widget from the file)
@@ -2820,6 +2875,18 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isTvUi(context)) {
+      return TvSearchEntry(
+        controller: controller,
+        focusNode: focusNode,
+        hint: context.l10n.discover_search,
+        height: 42,
+        borderRadius: 13,
+        foregroundColor: cs.onSurface,
+        accentColor: cs.primary,
+        onChanged: onChanged,
+      );
+    }
     final fillColor = isDark ? const Color(0xFF29292D) : cs.surfaceContainerHigh;
     return Container(
       height: 42,

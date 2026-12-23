@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Redesigned animated search field used inside [LibraryAppBar].
 ///
@@ -90,6 +92,7 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final focused = _focus.hasFocus;
+    final isTv = isTvUi(context);
 
     // The field must not assume its parent is a `Flex`: call sites put it in
     // `AppBar.actions` (a min-size Row), inside `AppBar.title`, and inside
@@ -150,37 +153,54 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
 
                     // ── Text field ──────────────────────────────────────────
                     Expanded(
-                      child: TextFormField(
-                        focusNode: _focus,
-                        autofocus: widget.autofocus,
-                        controller: widget.controller,
-                        keyboardType: TextInputType.text,
-                        style: TextStyle(
-                          color: cs.onSurface,
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w400,
-                        ),
-                        onChanged: (v) {
-                          widget.onChanged?.call(v);
-                          setState(() {});
-                        },
-                        onFieldSubmitted: widget.onFieldSubmitted,
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: widget.hint ?? l10n.search,
-                          hintStyle: TextStyle(
-                            color: cs.onSurface.withValues(alpha: 0.38),
-                            fontSize: 14.5,
-                          ),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 10,
-                          ),
-                        ),
-                      ),
+                      child: isTv
+                          ? TvSearchEntry(
+                              controller: widget.controller,
+                              focusNode: _focus,
+                              // The surrounding bar already draws the fill and
+                              // outline; the entry only supplies the ten-foot
+                              // focus target and the keyboard dialog.
+                              decorated: false,
+                              padding: EdgeInsets.zero,
+                              height: 44,
+                              autofocus: widget.autofocus,
+                              hint: widget.hint ?? l10n.search,
+                              foregroundColor: cs.onSurface,
+                              accentColor: cs.primary,
+                              onChanged: widget.onChanged,
+                              onSubmit: widget.onFieldSubmitted,
+                            )
+                          : TextFormField(
+                              focusNode: _focus,
+                              autofocus: widget.autofocus,
+                              controller: widget.controller,
+                              keyboardType: TextInputType.text,
+                              style: TextStyle(
+                                color: cs.onSurface,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w400,
+                              ),
+                              onChanged: (v) {
+                                widget.onChanged?.call(v);
+                                setState(() {});
+                              },
+                              onFieldSubmitted: widget.onFieldSubmitted,
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: widget.hint ?? l10n.search,
+                                hintStyle: TextStyle(
+                                  color: cs.onSurface.withValues(alpha: 0.38),
+                                  fontSize: 14.5,
+                                ),
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 10,
+                                ),
+                              ),
+                            ),
                     ),
 
                     // ── Clear button ────────────────────────────────────────

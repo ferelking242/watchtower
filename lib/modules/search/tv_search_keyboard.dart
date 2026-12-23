@@ -61,6 +61,11 @@ class TvSearchKeyboard extends StatefulWidget {
   final VoidCallback onSubmit;
   final bool autofocus;
 
+  /// Closes the keyboard without submitting (Back / "Fermer"). Null on
+  /// surfaces where the keyboard is always visible and the app bar owns the
+  /// toggle.
+  final VoidCallback? onClose;
+
   /// Draws the keyboard as the right-hand panel of a two-pane TV search
   /// screen instead of a full-width strip under the results.
   final bool sidePanel;
@@ -80,6 +85,7 @@ class TvSearchKeyboard extends StatefulWidget {
     this.sidePanel = false,
     this.autocorrect = false,
     this.completion,
+    this.onClose,
   });
 
   @override
@@ -409,33 +415,46 @@ class _TvSearchKeyboardState extends State<TvSearchKeyboard> {
     ColorScheme cs,
     MaterialLocalizations localizations,
   ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _bottomKey(
-          cs,
-          width: 168,
-          icon: Icons.space_bar,
-          label: _shortLabel(localizations.keyboardKeySpace, 'ESPACE'),
-          onTap: _insertSpace,
-        ),
-        const SizedBox(width: 6),
-        _bottomKey(
-          cs,
-          width: 140,
-          icon: Icons.clear_all,
-          label: _shortLabel(localizations.clearButtonTooltip, 'EFFACER'),
-          onTap: _clear,
-        ),
-        const SizedBox(width: 6),
-        _bottomKey(
-          cs,
-          width: 168,
-          icon: Icons.search,
-          label: _shortLabel(localizations.searchFieldLabel, 'RECHERCHER'),
-          onTap: _submit,
-        ),
-      ],
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _bottomKey(
+            cs,
+            width: 168,
+            icon: Icons.space_bar,
+            label: _shortLabel(localizations.keyboardKeySpace, 'ESPACE'),
+            onTap: _insertSpace,
+          ),
+          const SizedBox(width: 6),
+          _bottomKey(
+            cs,
+            width: 140,
+            icon: Icons.clear_all,
+            label: _shortLabel(localizations.clearButtonTooltip, 'EFFACER'),
+            onTap: _clear,
+          ),
+          const SizedBox(width: 6),
+          _bottomKey(
+            cs,
+            width: 168,
+            icon: Icons.search,
+            label: _shortLabel(localizations.searchFieldLabel, 'RECHERCHER'),
+            onTap: _submit,
+          ),
+          if (widget.onClose != null) ...[
+            const SizedBox(width: 6),
+            _bottomKey(
+              cs,
+              width: 128,
+              icon: Icons.close_rounded,
+              label: _shortLabel(localizations.closeButtonTooltip, 'FERMER'),
+              onTap: widget.onClose!,
+            ),
+          ],
+        ],
+      ),
     );
   }
 
