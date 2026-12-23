@@ -18,6 +18,7 @@ import 'package:watchtower/modules/browse/widgets/browse_source_filter_menu.dart
 import 'package:watchtower/modules/manga/detail/widgets/migrate_screen.dart';
 import 'package:watchtower/modules/manga/home/manga_home_screen.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/modules/search/title_suggestion_list.dart';
 import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
 import 'package:watchtower/tv/tv_focus_ring.dart';
@@ -633,7 +634,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   /// title completions for what is being typed. Nothing sits in a filled
   /// panel, so the list follows the user's theme.
   Widget _buildTvSuggestions() {
-    return _TvSuggestionList(
+    return TitleSuggestionList(
       suggestions: _suggestions,
       typed: _textEditingController.text,
       onPick: _applySuggestion,
@@ -2119,173 +2120,6 @@ class _DownloadOptionsSheetState extends ConsumerState<_DownloadOptionsSheet> {
   }
 }
 
-/// Suggestion column of the television search page.
-///
-/// YouTube-style: while typing it lists title completions with the typed
-/// prefix in full white and the rest dimmed; with an empty field it lists the
-/// recent searches, then a few titles from the library. Only works are ever
-/// suggested (see [TitleSuggestions]).
-class _TvSuggestionList extends StatelessWidget {
-  const _TvSuggestionList({
-    required this.suggestions,
-    required this.typed,
-    required this.onPick,
-  });
-
-  final List<TitleSuggestion> suggestions;
-  final String typed;
-  final ValueChanged<String> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final l10n = context.l10n;
-    final prefix = typed.trim();
-    final heading = prefix.isEmpty
-        ? l10n.history.toUpperCase()
-        : l10n.marketplace_search_suggestions.toUpperCase();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-          child: Text(
-            heading,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.4,
-              color: cs.onSurface.withValues(alpha: .45),
-            ),
-          ),
-        ),
-        Expanded(
-          child: suggestions.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: Text(
-                    l10n.media_suggestions_here,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: cs.onSurface.withValues(alpha: .5),
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                  itemCount: suggestions.length,
-                  itemBuilder: (context, index) => _TvSuggestionRow(
-                    suggestion: suggestions[index],
-                    prefix: prefix,
-                    onTap: () => onPick(suggestions[index].title),
-                  ),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _TvSuggestionRow extends StatefulWidget {
-  const _TvSuggestionRow({
-    required this.suggestion,
-    required this.prefix,
-    required this.onTap,
-  });
-
-  final TitleSuggestion suggestion;
-  final String prefix;
-  final VoidCallback onTap;
-
-  @override
-  State<_TvSuggestionRow> createState() => _TvSuggestionRowState();
-}
-
-class _TvSuggestionRowState extends State<_TvSuggestionRow> {
-  bool _focused = false;
-
-  /// Splits the title so the typed prefix reads as the strong half.
-  TextSpan _label(ColorScheme cs) {
-    final title = widget.suggestion.title;
-    final prefix = widget.prefix;
-    final strong = TextStyle(
-      color: cs.onSurface,
-      fontSize: 15,
-      fontWeight: FontWeight.w700,
-    );
-    final dim = TextStyle(
-      color: cs.onSurface.withValues(alpha: .62),
-      fontSize: 15,
-      fontWeight: FontWeight.w500,
-    );
-    if (prefix.isEmpty ||
-        !title.toLowerCase().startsWith(prefix.toLowerCase())) {
-      return TextSpan(text: title, style: strong);
-    }
-    return TextSpan(
-      children: [
-        TextSpan(text: title.substring(0, prefix.length), style: strong),
-        TextSpan(text: title.substring(prefix.length), style: dim),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Semantics(
-        button: true,
-        label: widget.suggestion.title,
-        child: InkWell(
-          onTap: widget.onTap,
-          focusColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          onFocusChange: (focused) {
-            if (mounted && focused != _focused) {
-              setState(() => _focused = focused);
-            }
-          },
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: _focused
-                  ? kTvFocusGold.withValues(alpha: .18)
-                  : Colors.transparent,
-              border: Border.all(
-                color: _focused ? kTvFocusGold : Colors.transparent,
-                width: _focused ? 2 : 0,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  widget.suggestion.fromHistory ? Broken.clock : Broken.search_normal_1,
-                  size: 17,
-                  color: cs.onSurface.withValues(alpha: .5),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text.rich(_label(cs), maxLines: 1)),
-                if (_focused)
-                  Icon(
-                    Broken.arrow_right_2,
-                    size: 16,
-                    color: kTvFocusGold,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Minimal "Correction auto" switch of the television search bar.
 class _TvAutocorrectPill extends StatefulWidget {
   const _TvAutocorrectPill({required this.active, required this.onChanged});
 

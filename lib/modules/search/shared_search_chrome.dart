@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,6 +7,8 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
+import 'package:watchtower/modules/search/title_suggestion_list.dart';
+import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
 /// Shared search chrome used by every search surface (TMDB hub search,
@@ -22,7 +26,7 @@ import 'package:watchtower/providers/l10n_providers.dart';
 // Header
 // ─────────────────────────────────────────────────────────────────────────────
 
-class SharedSearchHeader extends StatelessWidget {
+class SharedSearchHeader extends StatefulWidget {
   final TextEditingController controller;
   final FocusNode? focusNode;
   final String? hint;
@@ -53,6 +57,10 @@ class SharedSearchHeader extends StatelessWidget {
   /// [foregroundColor].
   final Color? outlineColor;
 
+  /// Offers title completions in a dropdown under the field while the user
+  /// types. Off for the read-only TV field, which has its own suggestion pane.
+  final bool suggestions;
+
   const SharedSearchHeader({
     required this.controller,
     required this.onBack,
@@ -66,40 +74,169 @@ class SharedSearchHeader extends StatelessWidget {
     this.leading,
     this.foregroundColor,
     this.outlineColor,
+    this.suggestions = true,
     super.key,
   });
 
+  /// True when this field shows the completion dropdown.
+  bool get showsSuggestions => suggestions && !readOnly;
+
+  @override
+  State<SharedSearchHeader> createState() => _SharedSearchHeaderState();
+}
+
+class _SharedSearchHeaderState extends State<SharedSearchHeader> {
+  final _link = LayerLink();
+  final _portal = OverlayPortalController();
+  List<TitleSuggestion> _items = const [];
+  bool _suppress = false;
+  double _width = 320;
+
+  TextEditingController get _controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_refresh);
+    if (widget.showsSuggestions) {
+      unawaited(
+        TitleSuggestions.ensureLoaded().then((_) {
+          if (mounted) _refresh();
+        }),
+      );
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SharedSearchHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_refresh);
+      widget.controller.addListener(_refresh);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (!mounted || !widget.showsSuggestions) return;
+    final text = _controller.text.trim();
+    if (text.isEmpty) {
+      _suppress = false;
+      _setItems(const []);
+      return;
+    }
+    if (_suppress) return;
+    _setItems(
+      TitleSuggestions.forQuery(text, limit: 6)
+          .where((entry) => !entry.fromHistory)
+          .toList(growable: false),
+    );
+  }
+
+  void _setItems(List<TitleSuggestion> items) {
+    setState(() => _items = items);
+    // Showing or hiding an overlay entry outside a frame is not allowed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_items.isEmpty) {
+        if (_portal.isShowing) _portal.hide();
+      } else if (!_portal.isShowing) {
+        _portal.show();
+      }
+    });
+  }
+
+  void _pick(String title) {
+    _controller.value = TextEditingValue(
+      text: title,
+      selection: TextSelection.collapsed(offset: title.length),
+    );
+    _submit(title);
+  }
+
+  void _submit(String value) {
+    _suppress = true;
+    setState(() => _items = const []);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _portal.isShowing) _portal.hide();
+    });
+    widget.onSubmit(value);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final widget = this.widget;
     final accent = Theme.of(context).colorScheme.primary;
-    final foreground = foregroundColor ?? Colors.white;
-    final outline = outlineColor ?? Colors.white.withValues(alpha: .18);
+    final foreground = widget.foregroundColor ?? Colors.white;
+    final outline = widget.outlineColor ?? Colors.white.withValues(alpha: .18);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 12, 10),
       child: Row(
         children: [
-          leading ??
+          widget.leading ??
               IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                onPressed: onBack,
+                onPressed: widget.onBack,
                 icon: const Icon(Broken.arrow_left_2, size: 22),
               ),
           Expanded(
-            child: SizedBox(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                _width = constraints.maxWidth;
+                return OverlayPortal(
+                  controller: _portal,
+                  overlayChildBuilder: (context) => CompositedTransformFollower(
+                    link: _link,
+                    showWhenUnlinked: false,
+                    targetAnchor: Alignment.bottomLeft,
+                    followerAnchor: Alignment.topLeft,
+                    offset: const Offset(0, 6),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: SizedBox(
+                        width: _width,
+                        child: Material(
+                          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                          elevation: 8,
+                          borderRadius: BorderRadius.circular(14),
+                          clipBehavior: Clip.antiAlias,
+                          child: TitleSuggestionList(
+                            suggestions: _items,
+                            typed: _controller.text,
+                            onPick: _pick,
+                            dense: true,
+                            maxHeight: 300,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: CompositedTransformTarget(
+                    link: _link,
+                    child: SizedBox(
               height: 46,
               child: TextField(
-                controller: controller,
-                focusNode: focusNode,
-                autofocus: autofocus,
-                readOnly: readOnly,
+                controller: widget.controller,
+                focusNode: widget.focusNode,
+                autofocus: widget.autofocus,
+                readOnly: widget.readOnly,
                 textInputAction: TextInputAction.search,
-                onSubmitted: onSubmit,
-                onChanged: onChanged,
+                onSubmitted: _submit,
+                onChanged: (value) {
+                  _suppress = false;
+                  widget.onChanged(value);
+                  _refresh();
+                },
                 style: TextStyle(color: foreground, fontSize: 14.5),
                 cursorColor: accent,
                 decoration: InputDecoration(
-                  hintText: hint ?? context.l10n.discover_search,
+                  hintText: widget.hint ?? context.l10n.discover_search,
                   hintStyle: TextStyle(
                     color: foreground.withValues(alpha: 0.55),
                     fontSize: 13.5,
@@ -116,7 +253,7 @@ class SharedSearchHeader extends StatelessWidget {
                     minWidth: 34,
                     minHeight: 24,
                   ),
-                  suffixIcon: onMic == null
+                  suffixIcon: widget.onMic == null
                       ? null
                       : IconButton(
                           tooltip: MaterialLocalizations.of(
@@ -125,7 +262,7 @@ class SharedSearchHeader extends StatelessWidget {
                           splashRadius: 20,
                           iconSize: 19,
                           visualDensity: VisualDensity.compact,
-                          onPressed: onMic,
+                          onPressed: widget.onMic,
                           icon: Icon(
                             Broken.microphone,
                             color: foreground.withValues(alpha: 0.7),
@@ -152,6 +289,10 @@ class SharedSearchHeader extends StatelessWidget {
                   ),
                 ),
               ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],

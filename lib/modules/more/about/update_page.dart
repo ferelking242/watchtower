@@ -903,6 +903,14 @@ String cleanReleaseNotes(String raw) {
     RegExp(r'^#\s*Watchtower\s+[\d.]+\s*\n+', caseSensitive: false),
     '',
   );
+  // The release template always prints the six sections so GitHub reads the
+  // same way every time; a section that has nothing to say is marked with a
+  // single dash. The app drops those empty sections instead of showing a
+  // column of dashes.
+  text = text.replaceAll(
+    RegExp(r'^###\s[^\n]*\n—[ \t]*\n?', multiLine: true),
+    '',
+  );
   return text.trim();
 }
 

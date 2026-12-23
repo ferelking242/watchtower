@@ -79,4 +79,36 @@ SHA: 27d2e9df729256f2cf91baf827aef5bce46cf9ce
     expect(cleaned, isNot(contains('watchtower-tv-arm64.apk')));
     expect(cleaned, isNot(contains('Nouveautés')));
   });
+
+  test('keeps the emoji sections of the release template', () {
+    const body = '''
+## Watchtower Android TV — 23/12/2026 05:01 UTC
+
+<!-- changelog:start -->
+### ✨ Nouveautés
+- **tv** · Search page with title suggestions
+
+### ⚙️ Changements
+—
+
+### 🧩 Corrections
+- **tv** · Show the 10-foot layout on every build
+
+### 📦 Et dans le build précédent — 4e02150 · 23/12/2026
+- ✨ **tv** · Readable 10-foot UI
+<!-- changelog:end -->
+
+SHA: abcdef123456
+''';
+    final notes = cleanReleaseNotes(body);
+    expect(notes, contains('✨ Nouveautés'));
+    expect(notes, contains('🧩 Corrections'));
+    expect(notes, contains('Search page with title suggestions'));
+    expect(notes, contains('Et dans le build précédent'));
+    // Empty sections are placeholders only on GitHub.
+    expect(notes, isNot(contains('⚙️ Changements')));
+    // The only em dash left is the one inside the history heading.
+    expect(notes.split('\n').where((line) => line.trim() == '—'), isEmpty);
+    expect(notes, isNot(contains('SHA:')));
+  });
 }
