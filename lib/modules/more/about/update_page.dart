@@ -867,11 +867,19 @@ class _UpdatePageState extends State<UpdatePage>
 /// update screen only shows the changelog itself.
 @visibleForTesting
 String cleanReleaseNotes(String raw) {
-  final lines = raw.split('\n');
+  // A release body carries both the changelog and the install instructions.
+  // When it is marked up, only the changelog is shown in the app: nobody needs
+  // an `adb install` line or an ABI table inside the update dialog.
+  final marked = RegExp(
+    r'<!--\s*changelog:start\s*-->([\s\S]*?)<!--\s*changelog:end\s*-->',
+  ).firstMatch(raw);
+  final source = marked?.group(1) ?? raw;
+  final lines = source.split('\n');
   final kept = <String>[];
   for (final line in lines) {
     final trimmed = line.trim().toLowerCase();
-    if (trimmed.startsWith('apk android') ||
+    if (trimmed.startsWith('sha:') ||
+        trimmed.startsWith('apk android') ||
         trimmed.startsWith('sha-256') ||
         trimmed.startsWith('sha256') ||
         trimmed.startsWith('taille :') ||

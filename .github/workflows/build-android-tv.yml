@@ -205,6 +205,7 @@ jobs:
             echo
             echo "APK signé, compilé depuis \`main\` (commit \`${GITHUB_SHA:0:7}\`)."
             echo
+            echo "<!-- changelog:start -->"
             echo "### Nouveautés"
             CHANGELOG=""
             if [ -n "$PREV_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
@@ -218,6 +219,7 @@ jobs:
               CHANGELOG="- Recompilation à l'identique : aucun changement de code depuis le build précédent."
             fi
             echo "$CHANGELOG"
+            echo "<!-- changelog:end -->"
             echo
             echo "### Téléchargements"
             echo

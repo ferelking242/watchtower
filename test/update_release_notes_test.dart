@@ -49,4 +49,34 @@ Build automatique depuis `main` — commit `902d1d7` — 2026-11-24.
   test('returns an empty string for empty notes', () {
     expect(cleanReleaseNotes('  \n '), isEmpty);
   });
+
+  test('a marked-up TV release shows only its changelog', () {
+    const raw = '''
+## Watchtower Android TV — 23/12/2026 03:59 UTC
+
+APK signé, compilé depuis `main` (commit `27d2e9d`).
+
+<!-- changelog:start -->
+### Nouveautés
+- fix(tv): installable update for every TV
+- feat(settings): two-pane hub on television and desktop
+<!-- changelog:end -->
+
+### Téléchargements
+
+| Appareil | Fichier | Taille | SHA-256 |
+| TV 64-bit | `watchtower-tv-arm64.apk` | 77 Mo | `abc` |
+
+1. Télécharge l'APK ci-dessus.
+
+SHA: 27d2e9df729256f2cf91baf827aef5bce46cf9ce
+''';
+    final cleaned = cleanReleaseNotes(raw);
+    expect(cleaned, contains('- fix(tv): installable update for every TV'));
+    expect(cleaned, contains('two-pane hub'));
+    expect(cleaned, isNot(contains('adb install')));
+    expect(cleaned, isNot(contains('SHA:')));
+    expect(cleaned, isNot(contains('watchtower-tv-arm64.apk')));
+    expect(cleaned, isNot(contains('Nouveautés')));
+  });
 }
