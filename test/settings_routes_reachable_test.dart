@@ -87,4 +87,24 @@ void main() {
           'donc l\'utilisateur revient à l\'accueil au lieu d\'ouvrir la page',
     );
   });
+
+  test('the remote page is easy to find in the settings list', () {
+    final list = File(
+      'lib/modules/more/settings/settings_screen.dart',
+    ).readAsStringSync();
+    final tile = list.indexOf("route: '/remoteControls'");
+    expect(tile, greaterThan(0), reason: 'the tile vanished from the hub');
+    // Discoverability is the point: a tile buried under fifteen others reads as
+    // missing. Keep it above the libraries, in the first screenful.
+    expect(
+      tile,
+      lessThan(list.indexOf("route: '/librarySettings'")),
+      reason: 'the tile slid back down the list',
+    );
+
+    final index = File(
+      'lib/modules/more/settings/widgets/settings_search_index.dart',
+    ).readAsStringSync();
+    expect(index, contains("route: '/remoteControls'"));
+  });
 }
