@@ -517,8 +517,9 @@ class MangaTop3Card extends StatelessWidget {
       onTap: () => onTap(rank - 1),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final maxWidth = AppUI.isTv(context) ? 220.0 : 132.0;
           final width = constraints.maxWidth.isFinite
-              ? constraints.maxWidth
+              ? constraints.maxWidth.clamp(132.0, maxWidth)
               : 132.0;
           return SizedBox(
             width: width,

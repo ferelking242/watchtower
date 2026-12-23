@@ -561,6 +561,7 @@ class GalleryComponentRenderer {
     'manga-update-row' || 'manga-reader-floating-card' => 330,
     'manga-featured' => 168,
     'manga-genre' => 118,
+    'manga-top3' => 132,
     'manga-vote' => 320,
     'manga-latest-update' => 300,
     'manga-page-progress' => 280,
