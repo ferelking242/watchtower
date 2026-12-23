@@ -10,6 +10,7 @@ import 'package:watchtower/modules/more/settings/reader/providers/reader_state_p
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/utils/utils.dart';
 
 /// The app bar for the manga reader.
@@ -24,6 +25,9 @@ import 'package:watchtower/utils/utils.dart';
 /// This widget is designed to be used directly in reader_view.dart
 /// as a drop-in replacement for the _appBar() method.
 class ReaderAppBar extends ConsumerWidget {
+  /// Height of the TV app bar for a given chrome scale.
+  static double tvHeight(double scale) => 46 * scale;
+
   /// The chapter being read
   final Chapter chapter;
 
@@ -78,17 +82,20 @@ class ReaderAppBar extends ConsumerWidget {
     final isDesktop =
         !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
     final isLocalArchive = chapter.manga.value?.isLocalArchive ?? false;
+    final isTv = isTvUi(context);
 
     // Scale the bar with the reader's text scaler (TV chrome / accessibility)
     // so the title and actions never clip when the text grows.
     final chromeScale = MediaQuery.textScalerOf(context).scale(1.0);
     double height = isVisible
-        ? ((!kIsWeb && Platform.isIOS)
-              ? 120.0
-              : !fullScreenReader && !isDesktop
-              ? 55.0
-              : 80.0) *
-              chromeScale
+        ? (isTv
+              ? tvHeight(chromeScale)
+              : ((!kIsWeb && Platform.isIOS)
+                        ? 120.0
+                        : !fullScreenReader && !isDesktop
+                        ? 55.0
+                        : 80.0) *
+                    chromeScale)
         : 0.0;
 
     return Positioned(
@@ -104,68 +111,138 @@ class ReaderAppBar extends ConsumerWidget {
             centerTitle: false,
             automaticallyImplyLeading: false,
             titleSpacing: 0,
+            toolbarHeight: isTv ? height : null,
+            elevation: 0,
+            scrolledUnderElevation: 0,
             leading: IconButton(
               onPressed: onBackPressed,
-              icon: const Icon(Broken.arrow_left_2),
+              iconSize: isTv ? 20 : null,
+              icon: Icon(
+                isTv ? Icons.arrow_back_rounded : Broken.arrow_left_2,
+              ),
             ),
-            title: _buildTitle(context),
-            actions: _buildActions(context, isLocalArchive),
-            backgroundColor: backgroundColor(context),
+            title: _buildTitle(context, isTv: isTv),
+            actions: _buildActions(
+              context,
+              isLocalArchive,
+              isTv: isTv,
+            ),
+            backgroundColor: isTv
+                ? Colors.black.withValues(alpha: 0.55)
+                : backgroundColor(context),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildTitle(BuildContext context) {
-    return ListTile(
-      dense: true,
-      title: SizedBox(
-        width: context.width(0.8),
-        child: Text(
-          '$mangaName ',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-          overflow: TextOverflow.ellipsis,
+  Widget _buildTitle(BuildContext context, {required bool isTv}) {
+    if (!isTv) {
+      return ListTile(
+        dense: true,
+        title: SizedBox(
+          width: context.width(0.8),
+          child: Text(
+            '$mangaName ',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-      ),
-      subtitle: SizedBox(
-        width: context.width(0.8),
-        child: Text(
-          chapterTitle,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
-          overflow: TextOverflow.ellipsis,
+        subtitle: SizedBox(
+          width: context.width(0.8),
+          child: Text(
+            chapterTitle,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            mangaName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              height: 1.15,
+            ),
+          ),
+          Text(
+            chapterTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w400,
+              height: 1.15,
+              color: Colors.white.withValues(alpha: 0.62),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  List<Widget> _buildActions(BuildContext context, bool isLocalArchive) {
+  List<Widget> _buildActions(
+    BuildContext context,
+    bool isLocalArchive, {
+    required bool isTv,
+  }) {
     return [
-      btnToShowChapterListDialog(context, context.l10n.chapters, chapter),
+      btnToShowChapterListDialog(
+        context,
+        context.l10n.chapters,
+        chapter,
+        icon: isTv ? Icons.format_list_bulleted_rounded : null,
+        iconSize: isTv ? 20 : null,
+      ),
 
       // Bookmark button
       IconButton(
         onPressed: onBookmarkPressed,
-        icon: Icon(isBookmarked ? Broken.bookmark : Broken.bookmark_2),
+        iconSize: isTv ? 20 : null,
+        icon: Icon(
+          isTv
+              ? (isBookmarked
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_border_rounded)
+              : (isBookmarked ? Broken.bookmark : Broken.bookmark_2),
+        ),
       ),
 
       // Web view button (only for non-local sources)
       if (!isLocalArchive && onWebViewPressed != null)
         IconButton(
           onPressed: onWebViewPressed,
-          icon: const Icon(Broken.global),
+          iconSize: isTv ? 20 : null,
+          icon: Icon(
+            isTv ? Icons.public_rounded : Broken.global,
+          ),
         ),
 
       // Padlock: locks every tap zone so a stray touch cannot turn the page.
       IconButton(
         onPressed: onLockPressed,
+        iconSize: isTv ? 20 : null,
         tooltip: isLocked
             ? context.l10n.reader_unlock_screen
             : context.l10n.reader_lock_screen,
-        icon: Icon(isLocked ? Broken.lock : Broken.lock_circle),
+        icon: Icon(
+          isTv
+              ? (isLocked ? Icons.lock_open_rounded : Icons.lock_rounded)
+              : (isLocked ? Broken.lock : Broken.lock_circle),
+        ),
       ),
     ];
   }
+
 }
 
 /// Builds the web view navigation data.

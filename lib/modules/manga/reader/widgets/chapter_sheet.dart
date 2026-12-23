@@ -31,6 +31,7 @@ Widget btnToShowChapterListDialog(
   void Function(bool)? onChanged,
   Color? iconColor,
   double? iconSize,
+  IconData? icon,
 }) {
   return IconButton(
     iconSize: iconSize ?? 24,
@@ -44,7 +45,7 @@ Widget btnToShowChapterListDialog(
       );
       onChanged?.call(true);
     },
-    icon: Icon(Broken.layer, color: iconColor),
+    icon: Icon(icon ?? Broken.layer, color: iconColor),
   );
 }
 

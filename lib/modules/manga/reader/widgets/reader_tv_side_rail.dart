@@ -1,193 +1,168 @@
 import 'package:flutter/material.dart';
-import 'package:watchtower/core/icon_fonts/broken_icons.dart';
-import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 
-/// Vertical action rail used by the manga reader on Android TV.
+/// Slim floating action rail used by the manga reader on Android TV.
 ///
-/// A television leaves large empty gutters on both sides of a portrait manga
-/// page. The rail lives in one of those gutters instead of the phone bottom
-/// bar, so every control stays reachable with a D-pad and nothing covers the
-/// artwork. It is only mounted when [visible] is true; the reader reserves the
-/// matching width so the page is never drawn under it.
+/// It sits in the left gutter instead of the phone bottom bar. The card only
+/// covers the controls: the page keeps the rest of the width, and the page
+/// number is shown by the regular Android page indicator once the chrome
+/// auto-hides.
 class ReaderTvActionRail extends StatelessWidget {
-  /// Width of the rail for a given chrome [scale].
-  static double widthFor(double scale) => 104 * scale;
+  /// Width reserved for the rail card.
+  static double widthFor(double scale) => 74 * scale;
 
-  /// Size of one square button for a given chrome [scale].
-  static double buttonSizeFor(double scale) => 64 * scale;
+  static double buttonSizeFor(double scale) => 46 * scale;
 
   final bool visible;
   final double scale;
 
-  /// Focus target used when the reader shows its UI. The settings button is
-  /// first so one D-pad press reaches the panel the user asked for.
+  /// Focus target used when the reader shows its UI. Settings is first so one
+  /// D-pad press reaches the panel.
   final FocusNode? settingsFocusNode;
 
-  final ReaderMode? readerMode;
-  final bool doublePage;
-  final bool cropBorders;
-  final bool locked;
-  final bool canZoom;
-  final double zoom;
+  final String pageLabel;
+  final int totalPages;
+  final String modeLabel;
   final bool hasPreviousChapter;
   final bool hasNextChapter;
 
   final VoidCallback onPreviousChapter;
   final VoidCallback onNextChapter;
-  final VoidCallback onReaderModePressed;
-  final VoidCallback onDoublePagePressed;
-  final VoidCallback onCropPressed;
-  final VoidCallback onZoomIn;
-  final VoidCallback onZoomOut;
-  final VoidCallback onZoomReset;
+  final VoidCallback onModePressed;
   final VoidCallback onSettingsPressed;
-  final VoidCallback onLockPressed;
+  final VoidCallback onHide;
+  final VoidCallback? onInteraction;
 
   const ReaderTvActionRail({
     super.key,
     required this.visible,
     required this.scale,
     this.settingsFocusNode,
-    required this.readerMode,
-    required this.doublePage,
-    required this.cropBorders,
-    required this.locked,
-    required this.canZoom,
-    required this.zoom,
+    required this.pageLabel,
+    required this.totalPages,
+    required this.modeLabel,
     required this.hasPreviousChapter,
     required this.hasNextChapter,
     required this.onPreviousChapter,
     required this.onNextChapter,
-    required this.onReaderModePressed,
-    required this.onDoublePagePressed,
-    required this.onCropPressed,
-    required this.onZoomIn,
-    required this.onZoomOut,
-    required this.onZoomReset,
+    required this.onModePressed,
     required this.onSettingsPressed,
-    required this.onLockPressed,
+    required this.onHide,
+    this.onInteraction,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = l10nLocalizations(context)!;
     final size = buttonSizeFor(scale);
-    final gap = 10 * scale;
+    final gap = 4 * scale;
 
     return AnimatedOpacity(
       opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 180),
+      duration: const Duration(milliseconds: 160),
       child: ExcludeFocus(
         excluding: !visible,
         child: IgnorePointer(
           ignoring: !visible,
-          child: Container(
-            width: widthFor(scale),
-            color: Colors.black.withValues(alpha: 0.62),
-            child: SafeArea(
-              top: false,
-              right: false,
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(vertical: 12 * scale, horizontal: 8 * scale),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _TvRailButton(
-                      icon: Broken.setting_4,
-                      label: l10n.settings,
-                      size: size,
-                      scale: scale,
-                      focusNode: settingsFocusNode,
-                      onPressed: onSettingsPressed,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Container(
+              width: widthFor(scale),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.58),
+                borderRadius: BorderRadius.circular(18 * scale),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.10),
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black45,
+                    blurRadius: 18,
+                    offset: Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                top: false,
+                right: false,
+                child: NotificationListener<ScrollNotification>(
+                  // Keep the rail's focus scrolling from reaching the reader:
+                  // the outer listener would treat it as a page scroll and
+                  // hide the chrome while the user is still choosing a button.
+                  onNotification: (_) => true,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 7 * scale,
+                      vertical: 9 * scale,
                     ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: Broken.setting_2,
-                      label: l10n.reading_mode,
-                      size: size,
-                      scale: scale,
-                      onPressed: onReaderModePressed,
-                    ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: doublePage ? Broken.book_1 : Broken.book,
-                      label: l10n.double_page,
-                      size: size,
-                      scale: scale,
-                      selected: doublePage,
-                      onPressed: onDoublePagePressed,
-                    ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: Broken.crop,
-                      label: l10n.crop_borders,
-                      size: size,
-                      scale: scale,
-                      selected: cropBorders,
-                      onPressed: onCropPressed,
-                    ),
-                    if (canZoom) ...[
-                      SizedBox(height: gap),
-                      _TvRailButton(
-                        icon: Broken.add,
-                        label: l10n.zoom_in,
-                        size: size,
+                    child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _RailHeader(
+                        pageLabel: pageLabel,
+                        totalPages: totalPages,
+                        modeLabel: modeLabel,
                         scale: scale,
-                        onPressed: onZoomIn,
                       ),
                       SizedBox(height: gap),
                       _TvRailButton(
-                        icon: Broken.minus,
-                        label: l10n.zoom_out,
+                        icon: Icons.settings_rounded,
+                        label: l10n.settings,
                         size: size,
                         scale: scale,
-                        onPressed: onZoomOut,
+                        focusNode: settingsFocusNode,
+                        onPressed: onSettingsPressed,
+                        onInteraction: onInteraction,
                       ),
                       SizedBox(height: gap),
                       _TvRailButton(
-                        icon: Broken.refresh_2,
-                        label: l10n.zoom_reset,
+                        icon: Icons.auto_stories_rounded,
+                        label: modeLabel,
                         size: size,
                         scale: scale,
-                        selected: zoom > 1.01,
-                        onPressed: onZoomReset,
+                        onPressed: onModePressed,
+                        onInteraction: onInteraction,
+                      ),
+                      SizedBox(height: gap),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                      SizedBox(height: gap),
+                      _TvRailButton(
+                        icon: Icons.skip_previous_rounded,
+                        label: l10n.media_previous_chapter,
+                        size: size,
+                        scale: scale,
+                        onPressed: hasPreviousChapter
+                            ? onPreviousChapter
+                            : null,
+                        onInteraction: onInteraction,
+                      ),
+                      SizedBox(height: gap),
+                      _TvRailButton(
+                        icon: Icons.skip_next_rounded,
+                        label: l10n.next_chapter,
+                        size: size,
+                        scale: scale,
+                        onPressed: hasNextChapter ? onNextChapter : null,
+                        onInteraction: onInteraction,
+                      ),
+                      SizedBox(height: gap),
+                      _TvRailButton(
+                        icon: Icons.keyboard_arrow_down_rounded,
+                        label: MaterialLocalizations.of(
+                          context,
+                        ).closeButtonTooltip,
+                        size: size,
+                        scale: scale,
+                        onPressed: onHide,
+                        onInteraction: onInteraction,
                       ),
                     ],
-                    SizedBox(height: gap * 1.5),
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: Colors.white.withValues(alpha: 0.18),
-                    ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: Broken.previous,
-                      label: l10n.media_previous_chapter,
-                      size: size,
-                      scale: scale,
-                      onPressed: hasPreviousChapter ? onPreviousChapter : null,
-                    ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: Broken.next,
-                      label: l10n.next_chapter,
-                      size: size,
-                      scale: scale,
-                      onPressed: hasNextChapter ? onNextChapter : null,
-                    ),
-                    SizedBox(height: gap),
-                    _TvRailButton(
-                      icon: locked ? Broken.lock : Broken.lock_circle,
-                      label: locked
-                          ? l10n.reader_unlock_screen
-                          : l10n.reader_lock_screen,
-                      size: size,
-                      scale: scale,
-                      selected: locked,
-                      onPressed: onLockPressed,
-                    ),
-                  ],
+                  ),
+                  ),
                 ),
               ),
             ),
@@ -198,101 +173,59 @@ class ReaderTvActionRail extends StatelessWidget {
   }
 }
 
-/// Right-hand rail: current page, chapter progress and the reading mode name.
-///
-/// Kept non-interactive on purpose. Page turns stay on the D-pad arrows (and
-/// the chapter buttons on the action rail), so the page never loses its
-/// full-width tap zones to a slider that is awkward to drive with a remote.
-class ReaderTvPageRail extends StatelessWidget {
-  static double widthFor(double scale) => 104 * scale;
-
-  final bool visible;
-  final double scale;
-  final String pageLabel;
-  final int totalPages;
-  final double progress;
-  final String modeLabel;
-
-  const ReaderTvPageRail({
-    super.key,
-    required this.visible,
-    required this.scale,
+class _RailHeader extends StatelessWidget {
+  const _RailHeader({
     required this.pageLabel,
     required this.totalPages,
-    required this.progress,
     required this.modeLabel,
+    required this.scale,
   });
+
+  final String pageLabel;
+  final int totalPages;
+  final String modeLabel;
+  final double scale;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 180),
-      child: IgnorePointer(
-        ignoring: true,
-        child: Container(
-          width: widthFor(scale),
-          color: Colors.black.withValues(alpha: 0.62),
-          child: SafeArea(
-            top: false,
-            left: false,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                vertical: 20 * scale,
-                horizontal: 12 * scale,
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                pageLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.titleMedium?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 18,
+                  height: 1.0,
+                ),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    pageLabel,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  SizedBox(height: 4 * scale),
-                  Text(
-                    '/ $totalPages',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 15,
-                    ),
-                  ),
-                  SizedBox(height: 20 * scale),
-                  Expanded(
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: progress.clamp(0.0, 1.0),
-                          minHeight: 8 * scale,
-                          backgroundColor: Colors.white24,
-                        ),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 20 * scale),
-                  Text(
-                    modeLabel,
-                    textAlign: TextAlign.center,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 12,
-                      height: 1.25,
-                    ),
-                  ),
-                ],
+              Text(
+                '/ $totalPages',
+                style: textTheme.labelSmall?.copyWith(
+                  color: Colors.white54,
+                  fontSize: 9,
+                ),
               ),
-            ),
+              Text(
+                modeLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelSmall?.copyWith(
+                  color: Colors.white70,
+                  fontSize: 9,
+                ),
+              ),
+            ],
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -304,7 +237,7 @@ class _TvRailButton extends StatefulWidget {
   final double scale;
   final FocusNode? focusNode;
   final VoidCallback? onPressed;
-  final bool selected;
+  final VoidCallback? onInteraction;
 
   const _TvRailButton({
     required this.icon,
@@ -313,7 +246,7 @@ class _TvRailButton extends StatefulWidget {
     required this.scale,
     this.focusNode,
     this.onPressed,
-    this.selected = false,
+    this.onInteraction,
   });
 
   @override
@@ -329,9 +262,7 @@ class _TvRailButtonState extends State<_TvRailButton> {
     final enabled = widget.onPressed != null;
     final background = _focused
         ? colors.primary
-        : widget.selected
-        ? colors.primary.withValues(alpha: 0.30)
-        : Colors.white.withValues(alpha: 0.10);
+        : Colors.white.withValues(alpha: 0.07);
     final foreground = _focused
         ? colors.onPrimary
         : enabled
@@ -342,6 +273,7 @@ class _TvRailButtonState extends State<_TvRailButton> {
       focusNode: widget.focusNode,
       onFocusChange: (value) {
         if (value) {
+          widget.onInteraction?.call();
           Scrollable.ensureVisible(
             context,
             alignment: 0.5,
@@ -355,6 +287,7 @@ class _TvRailButtonState extends State<_TvRailButton> {
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
+            widget.onInteraction?.call();
             widget.onPressed?.call();
             return null;
           },
@@ -363,14 +296,13 @@ class _TvRailButtonState extends State<_TvRailButton> {
       child: Semantics(
         button: true,
         enabled: enabled,
-        selected: widget.selected,
         label: widget.label,
         child: Material(
           color: background,
-          borderRadius: BorderRadius.circular(14 * widget.scale),
+          borderRadius: BorderRadius.circular(12 * widget.scale),
           child: InkWell(
             canRequestFocus: false,
-            borderRadius: BorderRadius.circular(14 * widget.scale),
+            borderRadius: BorderRadius.circular(12 * widget.scale),
             onTap: widget.onPressed,
             child: SizedBox(
               width: widget.size,
@@ -380,12 +312,14 @@ class _TvRailButtonState extends State<_TvRailButton> {
                 children: [
                   Icon(
                     widget.icon,
-                    size: widget.size * 0.40,
+                    size: widget.size * 0.44,
                     color: foreground,
                   ),
-                  SizedBox(height: 3 * widget.scale),
+                  SizedBox(height: 2 * widget.scale),
                   Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4 * widget.scale),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 3 * widget.scale,
+                    ),
                     child: Text(
                       widget.label,
                       textAlign: TextAlign.center,
@@ -393,7 +327,7 @@ class _TvRailButtonState extends State<_TvRailButton> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: foreground,
-                        fontSize: 10,
+                        fontSize: 9.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
