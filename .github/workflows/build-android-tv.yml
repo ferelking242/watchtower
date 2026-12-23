@@ -196,30 +196,22 @@ jobs:
         run: |
           set -euo pipefail
           # The commit of the previous build bounds the changelog: it is the
-          # `SHA:` line the in-app updater also reads.
-          PREV_SHA=$(gh release view android-tv-latest --json body \
-            --jq '.body' 2>/dev/null | sed -n 's/^SHA: //p' | head -1 || true)
+          # `SHA:` line the in-app updater also reads. The previous body is kept
+          # whole: its notes become the "Et dans le build précédent" block.
+          PREV_BODY=$(mktemp)
+          gh release view android-tv-latest --json body --jq '.body' \
+            > "$PREV_BODY" 2>/dev/null || true
+          PREV_SHA=$(sed -n 's/^SHA: //p' "$PREV_BODY" | head -1 || true)
+          CHANGELOG=$(python3 .github/scripts/release_notes.py \
+            --from "${PREV_SHA:-}" --to "$GITHUB_SHA" \
+            --previous-body "$PREV_BODY")
           NOTES=$(mktemp)
           {
             echo "## Watchtower Android TV — $(date -u '+%d/%m/%Y %H:%M UTC')"
             echo
             echo "APK signé, compilé depuis \`main\` (commit \`${GITHUB_SHA:0:7}\`)."
             echo
-            echo "<!-- changelog:start -->"
-            echo "### Nouveautés"
-            CHANGELOG=""
-            if [ -n "$PREV_SHA" ] && git cat-file -e "${PREV_SHA}^{commit}" 2>/dev/null; then
-              CHANGELOG=$(git log --no-decorate --pretty='- %s' \
-                "${PREV_SHA}..${GITHUB_SHA}" | head -30 || true)
-            else
-              CHANGELOG=$(git log --no-decorate --pretty='- %s' -12 \
-                "${GITHUB_SHA}" || true)
-            fi
-            if [ -z "$CHANGELOG" ]; then
-              CHANGELOG="- Recompilation à l'identique : aucun changement de code depuis le build précédent."
-            fi
             echo "$CHANGELOG"
-            echo "<!-- changelog:end -->"
             echo
             echo "### Téléchargements"
             echo
