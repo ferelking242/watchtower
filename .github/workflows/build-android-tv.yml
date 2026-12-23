@@ -1,7 +1,7 @@
 name: Build Android TV APK
 
 on:
-  # Manual only: one Gradle build per architecture, fast enough to rerun on demand.
+  # Manual only: a single Gradle build, fast enough to rerun on demand.
   workflow_dispatch:
 
 permissions:
@@ -20,15 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Recent Google TV devices, the Shield and most boxes are 64-bit and
-          # refuse a 32-bit APK; the older smart TVs and cheap boxes only have a
-          # 32-bit userspace and refuse a 64-bit one. Both are published, and
-          # the in-app updater downloads the one matching its own ABI.
-          - abi: arm64-v8a
-            tag: arm64
-            flutter_target: android-arm64
-            go_target: android/arm64
-            rust_target: aarch64-linux-android
+          # The televisions this feed serves run a 32-bit userspace, so only the
+          # armv7 APK is built and published: one leg, one artifact, half the
+          # Gradle time.
           - abi: armeabi-v7a
             tag: armv7a
             flutter_target: android-arm
@@ -223,22 +217,20 @@ jobs:
               mib=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
               sha=$(cut -d' ' -f1 "dist/$name.sha256")
               case "$name" in
-                *arm64*) device="TV 64-bit — Google TV, Shield, box récentes" ;;
-                *armv7a*) device="TV 32-bit — smart TV et box anciennes" ;;
+                *armv7a*) device="TV 32-bit — toutes les TV de ce canal" ;;
                 *) device="Toute TV" ;;
               esac
               echo "| $device | \`$name\` | ${mib} Mo | \`$sha\` |"
             done
             echo
-            echo "\`arm64\` est le bon choix par défaut. Si l'installateur répond"
-            echo "« incompatible avec cet appareil », prends \`armv7a\` : c'est une TV"
-            echo "dont l'espace utilisateur est en 32 bits."
+            echo "Ce build est en 32 bits (\`armv7a\`) : c'est l'architecture de"
+            echo "toutes les TV de ce canal, anciennes comme récentes."
             echo
             echo "### Installation"
             echo
             echo "1. Télécharge l'APK ci-dessus (les assets se téléchargent en \`.apk\`,"
             echo "   pas en \`.zip\` comme les artifacts Actions)."
-            echo "2. \`adb install -r watchtower-tv-arm64.apk\`, ou clé USB, ou l'app"
+            echo "2. \`adb install -r watchtower-tv-armv7a.apk\`, ou clé USB, ou l'app"
             echo "   Downloader sur la TV."
             echo "3. Ensuite, « Vérifier les mises à jour » dans À propos propose"
             echo "   automatiquement l'APK correspondant à l'architecture de la TV."
@@ -248,7 +240,7 @@ jobs:
           gh release delete android-tv-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-tv-latest \
             dist/*.apk dist/*.apk.sha256 \
-            --title "Watchtower Android TV (latest, arm64 + armv7a)" \
+            --title "Watchtower Android TV (latest, armv7a)" \
             --notes-file "$NOTES"
           # A full release, but not the repository's "latest": the phone feed
           # (`/releases/latest`) must keep pointing at the Android build.

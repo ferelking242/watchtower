@@ -11,23 +11,24 @@ void main() {
     'lib/services/app_updater/app_update_service.dart',
   ).readAsStringSync();
 
-  test('both television architectures are built and published', () {
-    expect(workflow, contains('arm64-v8a'));
+  // The feed serves televisions with a 32-bit userspace only: one Gradle leg.
+  test('a single 32-bit television APK is built and published', () {
     expect(workflow, contains('armeabi-v7a'));
-    // Each APK must record the commit, otherwise the app cannot tell a newer
+    expect(workflow, isNot(contains('flutter_target: android-arm64')));
+    expect(workflow, isNot(contains('rust_target: aarch64-linux-android')));
+    // The APK must record the commit, otherwise the app cannot tell a newer
     // build from the one already installed.
     expect('TV_BUILD_SHA'.allMatches(workflow).length, greaterThanOrEqualTo(1));
-    expect(workflow, contains('flutter_target: android-arm64'));
     expect(workflow, contains('flutter_target: android-arm'));
+    expect(workflow, contains('watchtower-tv-\${{ matrix.tag }}.apk'));
   });
 
   test('the updater asks for the file named after its own ABI', () {
-    for (final tag in ['arm64', 'armv7a']) {
-      expect(workflow, contains('watchtower-tv-\${{ matrix.tag }}.apk'));
-      expect(updater, contains("'watchtower-tv-\$assetTag.apk'"));
-    }
-    expect(updater, contains('Abi.androidArm64'));
+    expect(updater, contains("'watchtower-tv-\$assetTag.apk'"));
     expect(updater, contains('Abi.androidArm'));
+    // A 64-bit television used to get its own APK; it now falls back to the
+    // armv7 file instead of finding nothing.
+    expect(updater, contains("'watchtower-tv-armv7a.apk'"));
   });
 
   test('the TV release is a full release with notes, not a test build', () {

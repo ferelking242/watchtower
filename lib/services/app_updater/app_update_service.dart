@@ -141,9 +141,9 @@ class _TvUpdateService {
   static const String _repo = 'watchtower';
   static const String _tag = 'android-tv-latest';
 
-  /// The release ships one APK per architecture. A television can only install
-  /// the one that matches its userspace, so the file is chosen from the ABI the
-  /// running build was compiled for, never from a fixed name.
+  /// The release ships the armv7 APK. The file is still chosen from the ABI the
+  /// running build was compiled for, never from a fixed name, so a television
+  /// that reports a different userspace keeps a sensible fallback.
   String get assetTag {
     switch (Abi.current()) {
       case Abi.androidArm64:
@@ -157,8 +157,9 @@ class _TvUpdateService {
     }
   }
 
-  /// Preferred file names, best match first. `armv7a` stays as a last resort so
-  /// a release that predates the arm64 build is still usable on a 32-bit TV.
+  /// Preferred file names, best match first. The feed now ships `armv7a` only,
+  /// so the older names are kept for releases that still carried them and the
+  /// 32-bit file serves every television that runs a 64-bit userspace.
   List<String> get _assetCandidates => [
     'watchtower-tv-$assetTag.apk',
     'watchtower-tv-universal.apk',
