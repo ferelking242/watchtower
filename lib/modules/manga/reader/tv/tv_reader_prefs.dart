@@ -27,6 +27,12 @@ enum TvReaderMode {
 
 enum TvReaderDirection { auto, rtl, ltr }
 
+/// Where the floating page counter sits when the TV chrome is hidden.
+enum TvPageIndicatorPosition { left, center, right }
+
+/// What the TV remote volume keys do in the reader.
+enum TvVolumeAction { zoom, scroll, page }
+
 /// TV-only reader preferences.
 ///
 /// They live in [SharedPreferences] instead of the Isar `Settings` record on
@@ -44,6 +50,9 @@ class TvReaderPrefs extends ChangeNotifier {
   static const _directionKey = 'tv_reader_direction_v1';
   static const _autoScrollKey = 'tv_reader_auto_scroll_v1';
   static const _panelSensitivityKey = 'tv_reader_panel_sensitivity_v1';
+  static const _pageIndicatorKey = 'tv_reader_page_indicator_v1';
+  static const _volumeActionKey = 'tv_reader_volume_action_v1';
+  static const _invertChannelKey = 'tv_reader_invert_channel_v1';
 
   SharedPreferences? _prefs;
 
@@ -52,6 +61,9 @@ class TvReaderPrefs extends ChangeNotifier {
   bool _coverAlone = true;
   bool _wideAlone = true;
   TvReaderDirection _direction = TvReaderDirection.auto;
+  TvPageIndicatorPosition _pageIndicator = TvPageIndicatorPosition.center;
+  TvVolumeAction _volumeAction = TvVolumeAction.zoom;
+  bool _invertChannel = false;
 
   /// Auto-scroll speed in CSS pixels per second.
   int _autoScroll = 24;
@@ -64,6 +76,9 @@ class TvReaderPrefs extends ChangeNotifier {
   bool get coverAlone => _coverAlone;
   bool get wideAlone => _wideAlone;
   TvReaderDirection get direction => _direction;
+  TvPageIndicatorPosition get pageIndicator => _pageIndicator;
+  TvVolumeAction get volumeAction => _volumeAction;
+  bool get invertChannel => _invertChannel;
   int get autoScrollPxPerSecond => _autoScroll;
   double get panelSensitivity => _panelSensitivity;
 
@@ -76,6 +91,9 @@ class TvReaderPrefs extends ChangeNotifier {
       _coverAlone = prefs.getBool(_coverKey) ?? _coverAlone;
       _wideAlone = prefs.getBool(_wideKey) ?? _wideAlone;
       _direction = _parseDirection(prefs.getString(_directionKey));
+      _pageIndicator = _parsePageIndicator(prefs.getString(_pageIndicatorKey));
+      _volumeAction = _parseVolumeAction(prefs.getString(_volumeActionKey));
+      _invertChannel = prefs.getBool(_invertChannelKey) ?? _invertChannel;
       _autoScroll = (prefs.getInt(_autoScrollKey) ?? _autoScroll).clamp(8, 80);
       _panelSensitivity =
           (prefs.getDouble(_panelSensitivityKey) ?? _panelSensitivity).clamp(
@@ -123,6 +141,27 @@ class TvReaderPrefs extends ChangeNotifier {
     await _prefs?.setString(_directionKey, value.name);
   }
 
+  Future<void> setPageIndicator(TvPageIndicatorPosition value) async {
+    if (_pageIndicator == value) return;
+    _pageIndicator = value;
+    notifyListeners();
+    await _prefs?.setString(_pageIndicatorKey, value.name);
+  }
+
+  Future<void> setVolumeAction(TvVolumeAction value) async {
+    if (_volumeAction == value) return;
+    _volumeAction = value;
+    notifyListeners();
+    await _prefs?.setString(_volumeActionKey, value.name);
+  }
+
+  Future<void> setInvertChannel(bool value) async {
+    if (_invertChannel == value) return;
+    _invertChannel = value;
+    notifyListeners();
+    await _prefs?.setBool(_invertChannelKey, value);
+  }
+
   Future<void> setAutoScrollPxPerSecond(int value) async {
     final clamped = value.clamp(8, 80);
     if (_autoScroll == clamped) return;
@@ -153,5 +192,21 @@ class TvReaderPrefs extends ChangeNotifier {
       if (direction.name == raw) return direction;
     }
     return TvReaderDirection.auto;
+  }
+
+  static TvPageIndicatorPosition _parsePageIndicator(String? raw) {
+    if (raw == null) return TvPageIndicatorPosition.center;
+    for (final value in TvPageIndicatorPosition.values) {
+      if (value.name == raw) return value;
+    }
+    return TvPageIndicatorPosition.center;
+  }
+
+  static TvVolumeAction _parseVolumeAction(String? raw) {
+    if (raw == null) return TvVolumeAction.zoom;
+    for (final value in TvVolumeAction.values) {
+      if (value.name == raw) return value;
+    }
+    return TvVolumeAction.zoom;
   }
 }

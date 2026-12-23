@@ -24,6 +24,12 @@ class UChapDataPreload {
   double? loadedHeight;
   double? loadedWidth;
 
+  /// Intrinsic pixel size of the decoded bitmap. Unlike [loadedWidth], this
+  /// is not replaced by the viewport width, so TV cinema can pick one shared
+  /// width without upscaling every strip to the screen.
+  double? intrinsicWidth;
+  double? intrinsicHeight;
+
   UChapDataPreload(
     this.chapter,
     this.directory,

@@ -18,6 +18,11 @@ class ImageViewVertical extends ConsumerStatefulWidget {
   final bool isHorizontal;
   final bool fitWidth;
 
+  /// Width imposed by the TV strip instead of the viewport. It is the largest
+  /// intrinsic page width, capped at the viewport, so pages align without
+  /// turning an 800 px webtoon into a 1920 px blurry one.
+  final double? widthOverride;
+
   final Function(bool) failedToLoadImage;
 
   const ImageViewVertical({
@@ -27,6 +32,7 @@ class ImageViewVertical extends ConsumerStatefulWidget {
     required this.failedToLoadImage,
     required this.isHorizontal,
     this.fitWidth = false,
+    this.widthOverride,
   });
 
   @override
@@ -110,7 +116,7 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
       forceViewportWidth = false;
     } else if (fitWidth) {
       imageFit = BoxFit.fitWidth;
-      forceViewportWidth = !isHorizontal;
+      forceViewportWidth = widget.widthOverride == null && !isHorizontal;
     } else {
       imageFit = getBoxFit(ref.watch(scaleTypeStateProvider));
       forceViewportWidth = false;
@@ -122,7 +128,8 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
       image: data.getImageProvider(ref, true),
       filterQuality: FilterQuality.high,
       handleLoadingProgress: true,
-      width: forceViewportWidth ? double.infinity : null,
+      width: widget.widthOverride ??
+          (forceViewportWidth ? double.infinity : null),
       fit: imageFit,
       enableLoadState: true,
       loadStateChanged: (state) {
@@ -139,6 +146,8 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
               });
             }
             _aspect = aspect;
+            data.intrinsicWidth ??= rawSize.width.toDouble();
+            data.intrinsicHeight ??= rawSize.height.toDouble();
             if (data.loadedHeight == null) {
               final screenWidth = isHorizontal
                   ? context.width(0.8)
@@ -152,7 +161,9 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
         // A loading or failed page must occupy the same box as the image it
         // replaces, otherwise the strip jumps sideways while pages resolve.
         final double? placeholderWidth;
-        if (isHorizontal) {
+        if (widget.widthOverride != null) {
+          placeholderWidth = widget.widthOverride;
+        } else if (isHorizontal) {
           placeholderWidth = data.loadedWidth ?? context.width(0.8);
         } else if (forceViewportWidth) {
           placeholderWidth = double.infinity;

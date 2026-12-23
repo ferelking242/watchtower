@@ -198,6 +198,22 @@ class NavigationOrderState extends _$NavigationOrderState {
   /// Clean four-slot dock: the Hub umbrella (every library collapses into it),
   /// then the cross-type library, Explorer and the menu.
   final items = [
+    '/MangaLibrary',
+    '/AnimeLibrary',
+    '/discover',
+    '/MoviesLibrary',
+    '/SeriesLibrary',
+    '/NovelLibrary',
+    '/MusicLibrary',
+    '/GameLibrary',
+    '/ShortLibrary',
+    '/Library',
+    '/browse',
+    '/telegram',
+  ];
+
+  /// Animation-first order shipped before the manga library became home.
+  static const _animeFirstDefault = [
     '/AnimeLibrary',
     '/discover',
     '/MoviesLibrary',
@@ -322,6 +338,7 @@ class NavigationOrderState extends _$NavigationOrderState {
             _sameOrder(stored, _previousDefault) ||
             _sameOrder(stored, _libraryOnlyDefault) ||
             _sameOrder(stored, _moviesFirstDefault) ||
+            _sameOrder(stored, _animeFirstDefault) ||
             _sameOrder(stored, _homeFirstDefault)
         ? List<String>.from(items)
         : stored;

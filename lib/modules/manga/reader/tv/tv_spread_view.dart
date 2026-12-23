@@ -20,6 +20,7 @@ class TvSpreadView extends StatefulWidget {
   final BackgroundColor backgroundColor;
   final ValueChanged<int> onPageChanged;
   final VoidCallback? onPageSized;
+  final double zoom;
 
   const TvSpreadView({
     super.key,
@@ -30,6 +31,7 @@ class TvSpreadView extends StatefulWidget {
     required this.backgroundColor,
     required this.onPageChanged,
     this.onPageSized,
+    this.zoom = 1.0,
   });
 
   @override
@@ -77,6 +79,12 @@ class TvSpreadViewState extends State<TvSpreadView> {
     );
   }
 
+  void jumpToPage(int actualPage) {
+    if (!_controller.hasClients) return;
+    final target = tvSpreadIndexForPage(widget.pairs, actualPage);
+    _controller.jumpToPage(target);
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -91,7 +99,7 @@ class TvSpreadViewState extends State<TvSpreadView> {
       );
     }
 
-    return PageView.builder(
+    final pages = PageView.builder(
       controller: _controller,
       reverse: widget.reverse,
       physics: const ClampingScrollPhysics(),
@@ -110,6 +118,14 @@ class TvSpreadViewState extends State<TvSpreadView> {
           onPageSized: widget.onPageSized,
         );
       },
+    );
+    if (widget.zoom == 1.0) return pages;
+    return ClipRect(
+      child: Transform.scale(
+        scale: widget.zoom,
+        alignment: Alignment.center,
+        child: pages,
+      ),
     );
   }
 }
@@ -234,6 +250,8 @@ class _TvPageImageState extends ConsumerState<_TvPageImage> {
           // one screen wide instead of thousands of pixels tall.
           final width = MediaQuery.sizeOf(context).width;
           final aspect = info.image.width / info.image.height;
+          widget.page.intrinsicWidth ??= info.image.width.toDouble();
+          widget.page.intrinsicHeight ??= info.image.height.toDouble();
           widget.page.loadedWidth = width;
           widget.page.loadedHeight = width / aspect;
           final onSized = widget.onSized;

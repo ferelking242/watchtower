@@ -13,8 +13,13 @@ class _Calls {
   int fullScreen = 0;
   int volumeUp = 0;
   int volumeDown = 0;
+  int scrollUp = 0;
+  int scrollDown = 0;
+  final List<int> digits = [];
+  int zoomIn = 0;
+  int zoomOut = 0;
 
-  ReaderKeyboardHandler handler({bool reverse = false}) => ReaderKeyboardHandler(
+  ReaderKeyboardHandler handler({bool reverse = false, bool tv = false}) => ReaderKeyboardHandler(
     onPreviousPage: () => previousPage++,
     onNextPage: () => nextPage++,
     onPreviousChapter: () => previousChapter++,
@@ -23,6 +28,11 @@ class _Calls {
     onFullScreen: () => fullScreen++,
     onVolumeUp: () => volumeUp++,
     onVolumeDown: () => volumeDown++,
+    onScrollUp: tv ? () => scrollUp++ : null,
+    onScrollDown: tv ? () => scrollDown++ : null,
+    onDigit: tv ? digits.add : null,
+    onZoomIn: tv ? () => zoomIn++ : null,
+    onZoomOut: tv ? () => zoomOut++ : null,
   );
 }
 
@@ -98,6 +108,43 @@ void main() {
       );
       expect(calls.volumeUp, 1);
       expect(calls.volumeDown, 1);
+    });
+
+    test('CH up/down scroll the TV strip', () {
+      final calls = _Calls();
+      final handler = calls.handler(tv: true);
+      expect(
+        handler.handleKeyEvent(_key(LogicalKeyboardKey.channelUp)),
+        isTrue,
+      );
+      expect(
+        handler.handleKeyEvent(_key(LogicalKeyboardKey.channelDown)),
+        isTrue,
+      );
+      expect(calls.scrollUp, 1);
+      expect(calls.scrollDown, 1);
+    });
+
+    test('number keys feed the TV page jump buffer', () {
+      final calls = _Calls();
+      final handler = calls.handler(tv: true);
+      for (final key in const [
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit0,
+      ]) {
+        expect(handler.handleKeyEvent(_key(key)), isTrue);
+      }
+      expect(calls.digits, [1, 2, 0]);
+    });
+
+    test('zoom keys call the TV zoom callbacks', () {
+      final calls = _Calls();
+      final handler = calls.handler(tv: true);
+      handler.handleKeyEvent(_key(LogicalKeyboardKey.equal));
+      handler.handleKeyEvent(_key(LogicalKeyboardKey.minus));
+      expect(calls.zoomIn, 1);
+      expect(calls.zoomOut, 1);
     });
 
     test('volume keys stay untouched when the reader did not opt in', () {

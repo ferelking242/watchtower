@@ -165,6 +165,10 @@ class ReaderKeyboardHandler {
   /// Called for a hardware volume-down press. See [onVolumeUp].
   final VoidCallback? onVolumeDown;
 
+  /// TV numeric keypad: the reader accumulates the digits and jumps to the
+  /// matching page once the user stops typing.
+  final void Function(int digit)? onDigit;
+
   const ReaderKeyboardHandler({
     this.onEscape,
     this.onFullScreen,
@@ -184,6 +188,7 @@ class ReaderKeyboardHandler {
     this.tvMode = false,
     this.onVolumeUp,
     this.onVolumeDown,
+    this.onDigit,
   });
 
   static bool _isArrowKey(LogicalKeyboardKey key) =>
@@ -277,6 +282,10 @@ class ReaderKeyboardHandler {
 
       case LogicalKeyboardKey.digit0:
       case LogicalKeyboardKey.numpad0:
+        if (onDigit != null) {
+          onDigit!(0);
+          return true;
+        }
         if (onZoomReset == null) return false;
         onZoomReset!();
         return true;
@@ -330,6 +339,68 @@ class ReaderKeyboardHandler {
       case LogicalKeyboardKey.audioVolumeDown:
         if (onVolumeDown == null) return false;
         onVolumeDown!();
+        return true;
+
+      case LogicalKeyboardKey.channelUp:
+        if (onScrollUp != null) {
+          onScrollUp!();
+        } else {
+          onPreviousPage?.call();
+        }
+        return true;
+
+      case LogicalKeyboardKey.channelDown:
+        if (onScrollDown != null) {
+          onScrollDown!();
+        } else {
+          onNextPage?.call();
+        }
+        return true;
+
+      case LogicalKeyboardKey.digit1:
+      case LogicalKeyboardKey.numpad1:
+        if (onDigit == null) return false;
+        onDigit!(1);
+        return true;
+      case LogicalKeyboardKey.digit2:
+      case LogicalKeyboardKey.numpad2:
+        if (onDigit == null) return false;
+        onDigit!(2);
+        return true;
+      case LogicalKeyboardKey.digit3:
+      case LogicalKeyboardKey.numpad3:
+        if (onDigit == null) return false;
+        onDigit!(3);
+        return true;
+      case LogicalKeyboardKey.digit4:
+      case LogicalKeyboardKey.numpad4:
+        if (onDigit == null) return false;
+        onDigit!(4);
+        return true;
+      case LogicalKeyboardKey.digit5:
+      case LogicalKeyboardKey.numpad5:
+        if (onDigit == null) return false;
+        onDigit!(5);
+        return true;
+      case LogicalKeyboardKey.digit6:
+      case LogicalKeyboardKey.numpad6:
+        if (onDigit == null) return false;
+        onDigit!(6);
+        return true;
+      case LogicalKeyboardKey.digit7:
+      case LogicalKeyboardKey.numpad7:
+        if (onDigit == null) return false;
+        onDigit!(7);
+        return true;
+      case LogicalKeyboardKey.digit8:
+      case LogicalKeyboardKey.numpad8:
+        if (onDigit == null) return false;
+        onDigit!(8);
+        return true;
+      case LogicalKeyboardKey.digit9:
+      case LogicalKeyboardKey.numpad9:
+        if (onDigit == null) return false;
+        onDigit!(9);
         return true;
 
       case LogicalKeyboardKey.mediaTrackNext:

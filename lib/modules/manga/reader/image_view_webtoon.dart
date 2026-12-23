@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:watchtower/modules/manga/reader/tv/tv_ambient_background.dart';
 import 'package:watchtower/modules/manga/reader/widgets/double_page_view.dart';
@@ -47,6 +49,11 @@ class ImageViewWebtoon extends StatelessWidget {
   final bool tvMode;
   final bool ambient;
   final int currentPageIndex;
+  /// Available content width when the TV panel is visible. The strip must not
+  /// be capped at the full window width or it slides under the panel.
+  final double? viewportWidth;
+  /// TV volume zoom applied to the strip.
+  final double zoom;
 
   const ImageViewWebtoon({
     super.key,
@@ -77,6 +84,8 @@ class ImageViewWebtoon extends StatelessWidget {
     this.tvMode = false,
     this.ambient = false,
     this.currentPageIndex = 0,
+    this.viewportWidth,
+    this.zoom = 1.0,
   });
 
   @override
@@ -96,10 +105,19 @@ class ImageViewWebtoon extends StatelessWidget {
     );
 
     if (tvMode) {
-      if (!ambient) return list;
       final index = pages.isEmpty
           ? 0
           : currentPageIndex.clamp(0, pages.length - 1).toInt();
+      final content = zoom == 1.0
+          ? list
+          : ClipRect(
+              child: Transform.scale(
+                scale: zoom,
+                alignment: Alignment.center,
+                child: list,
+              ),
+            );
+      if (!ambient) return content;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -107,7 +125,7 @@ class ImageViewWebtoon extends StatelessWidget {
             page: pages.isEmpty ? null : pages[index],
             backgroundColor: backgroundColor,
           ),
-          list,
+          content,
         ],
       );
     }
@@ -141,6 +159,9 @@ class ImageViewWebtoon extends StatelessWidget {
     final double sidePad = !tvMode && webtoonSidePadding > 0
         ? MediaQuery.of(context).size.width * webtoonSidePadding / 100
         : 0;
+    final stripWidth = tvMode && forceFitWidth
+        ? _tvStripWidth(context)
+        : null;
 
     if (currentPage.isTransitionPage) {
       return GestureDetector(
@@ -164,13 +185,16 @@ class ImageViewWebtoon extends StatelessWidget {
                   readerMode: readerMode,
                   isHorizontalContinuous: isHorizontalContinuous,
                 )),
+      widthOverride: stripWidth,
     );
 
     if (tvMode && !isHorizontalContinuous) {
       image = Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: MediaQuery.sizeOf(context).width,
+            maxWidth: stripWidth ??
+                viewportWidth ??
+                MediaQuery.sizeOf(context).width,
           ),
           child: image,
         ),
@@ -188,6 +212,21 @@ class ImageViewWebtoon extends StatelessWidget {
         child: image,
       ),
     );
+  }
+
+  /// One shared width for every cinema page. Using the largest intrinsic
+  /// width (capped at the viewport) keeps pages aligned without magnifying a
+  /// strip whose source is narrower than the TV screen.
+  double? _tvStripWidth(BuildContext context) {
+    final widths = pages
+        .map((page) => page.intrinsicWidth)
+        .whereType<double>()
+        .where((width) => width > 0)
+        .toList(growable: false);
+    if (widths.isEmpty) return null;
+    final widest = widths.reduce(math.max);
+    final available = viewportWidth ?? MediaQuery.sizeOf(context).width;
+    return widest.clamp(0, available).toDouble();
   }
 
   Widget _buildDoublePageItem(BuildContext context, int index) {

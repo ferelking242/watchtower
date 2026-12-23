@@ -25,6 +25,7 @@ class TvPanelView extends ConsumerStatefulWidget {
   final bool rtl;
   final BackgroundColor backgroundColor;
   final ValueChanged<int> onPageChanged;
+  final double zoom;
 
   const TvPanelView({
     super.key,
@@ -33,6 +34,7 @@ class TvPanelView extends ConsumerStatefulWidget {
     required this.rtl,
     required this.backgroundColor,
     required this.onPageChanged,
+    this.zoom = 1.0,
   });
 
   @override
@@ -113,6 +115,8 @@ class TvPanelViewState extends ConsumerState<TvPanelView> {
         if (!mounted) return;
         setState(() {
           _image = info.image;
+          page.intrinsicWidth ??= info.image.width.toDouble();
+          page.intrinsicHeight ??= info.image.height.toDouble();
           _panels = const [];
           _loading = true;
         });
@@ -229,6 +233,8 @@ class TvPanelViewState extends ConsumerState<TvPanelView> {
 
   void previousPage() => _goToPage(widget.pageIndex - 1);
 
+  void jumpToPage(int index) => _goToPage(index);
+
   void toggleFullPage() {
     if (_panels.length <= 1) return;
     setState(() => _fullPage = !_fullPage);
@@ -264,7 +270,7 @@ class TvPanelViewState extends ConsumerState<TvPanelView> {
                 ))
         : panels[_panelIndex.clamp(0, panels.length - 1).toInt()];
 
-    return Stack(
+    final content = Stack(
       fit: StackFit.expand,
       children: [
         if (TvReaderPrefs.instance.ambient)
@@ -316,6 +322,14 @@ class TvPanelViewState extends ConsumerState<TvPanelView> {
           ),
         ),
       ],
+    );
+    if (widget.zoom == 1.0) return content;
+    return ClipRect(
+      child: Transform.scale(
+        scale: widget.zoom,
+        alignment: Alignment.center,
+        child: content,
+      ),
     );
   }
 

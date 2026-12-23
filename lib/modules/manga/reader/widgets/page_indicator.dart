@@ -21,12 +21,17 @@ class PageIndicator extends ConsumerWidget {
   /// Function to format the current index for display.
   final String Function(int index) formatCurrentIndex;
 
+  /// Where the counter sits when the chrome is hidden. TV can move it away
+  /// from the centre without touching the phone layout.
+  final Alignment alignment;
+
   const PageIndicator({
     super.key,
     required this.chapter,
     required this.isUiVisible,
     required this.totalPages,
     required this.formatCurrentIndex,
+    this.alignment = Alignment.bottomCenter,
   });
 
   @override
@@ -40,9 +45,11 @@ class PageIndicator extends ConsumerWidget {
     }
 
     return Align(
-      alignment: Alignment.bottomCenter,
-      child: Text(
-        '${formatCurrentIndex(currentIndex)} / $totalPages',
+      alignment: alignment,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        child: Text(
+        '${formatCurrentIndex(currentIndex)}/$totalPages',
         style: const TextStyle(
           color: Colors.white,
           fontSize: 20.0,
@@ -54,6 +61,7 @@ class PageIndicator extends ConsumerWidget {
           ],
         ),
         textAlign: TextAlign.center,
+        ),
       ),
     );
   }
