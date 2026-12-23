@@ -5,6 +5,7 @@ import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
+import 'package:watchtower/utils/tv.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Card helpers
@@ -78,8 +79,9 @@ class RankedDiscoveryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    const cardWidth  = 100.0;
-    const cardHeight = 150.0;
+    final isTv = isTvUi(context);
+    final cardWidth = isTv ? 140.0 : 100.0;
+    final cardHeight = cardWidth * 1.5;
     final flag = _countryFlag(media.countryOfOrigin);
 
     return GestureDetector(
@@ -96,7 +98,8 @@ class RankedDiscoveryCard extends StatelessWidget {
               child: Text(
                 '$rank',
                 style: TextStyle(
-                  fontSize: 64, fontWeight: FontWeight.w900, height: 1.0,
+                  fontSize: isTv ? 80 : 64,
+                  fontWeight: FontWeight.w900, height: 1.0,
                   foreground: Paint()
                     ..style = PaintingStyle.stroke
                     ..strokeWidth = 2.5
@@ -109,7 +112,8 @@ class RankedDiscoveryCard extends StatelessWidget {
               child: Text(
                 '$rank',
                 style: TextStyle(
-                  fontSize: 64, fontWeight: FontWeight.w900, height: 1.0,
+                  fontSize: isTv ? 80 : 64,
+                  fontWeight: FontWeight.w900, height: 1.0,
                   color: cs.surface.withValues(alpha: 0.15),
                 ),
               ),
@@ -154,9 +158,11 @@ class RankedDiscoveryCard extends StatelessWidget {
                         child: Text(
                           media.displayTitle,
                           maxLines: 2, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700,
-                            shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: isTv ? 12 : 10,
+                            fontWeight: FontWeight.w700,
+                            shadows: const [Shadow(color: Colors.black54, blurRadius: 4)],
                           ),
                         ),
                       ),
@@ -820,6 +826,15 @@ class DiscoveryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final isTv = isTvUi(context);
+    final cardWidth = isTv ? 150.0 : 116.0;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    // PosterCard shows one title line under 140 px and two above it. Reserve
+    // that text in the rail height, otherwise the 1.3–1.75 TV text scale
+    // overflows the fixed 200 px box.
+    final titleLines = cardWidth < 140 ? 1 : 2;
+    final titleHeight = 11.5 * textScale * 1.2 * titleLines;
+    final railHeight = cardWidth * 1.5 + 6 + titleHeight + 8;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -857,15 +872,15 @@ class DiscoveryRow extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: 200,
+          height: railHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            separatorBuilder: (_, _) => SizedBox(width: isTv ? 16 : 12),
             itemBuilder: (_, i) => PosterCard(
               item: ContentItem.fromAnilist(items[i]),
-              width: 116,
+              width: cardWidth,
               showMediaMetadata: true,
               onTap: () => onItemTap(items[i]),
             ),

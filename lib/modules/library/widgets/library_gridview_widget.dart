@@ -20,6 +20,7 @@ import 'package:watchtower/modules/library/widgets/continue_reading_button.dart'
 import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
 import 'package:watchtower/modules/plugin/nfile/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/utils/tv.dart';
 
 class LibraryGridViewWidget extends StatefulWidget {
   final bool isCoverOnlyGrid;
@@ -81,14 +82,26 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
         final rawGridSize = ref.watch(
           libraryGridSizeStateProvider(itemType: itemType),
         );
+        final isTv = isTvUi(context);
+        final screenWidth = MediaQuery.sizeOf(context).width;
+        // A TV is watched from ten feet: the phone default of three columns
+        // wastes most of a 1080p panel. Only the *unset* preference changes,
+        // an explicit user grid size is always honoured.
+        final defaultGridSize = isTv
+            ? (screenWidth >= 1500
+                  ? 6
+                  : screenWidth >= 1100
+                  ? 5
+                  : 4)
+            : (widget.reotakuLayout ? 2 : 3);
         // Default to 3 columns (matching the browse catalog) when the user
         // hasn't set an explicit preference; the re:otaku library uses 2.
         final gridSize = (rawGridSize == null || rawGridSize == 0)
-            ? (widget.reotakuLayout ? 2 : 3)
+            ? defaultGridSize
             : rawGridSize;
         final maxTileWidth = gridSize == 1
             ? 240.0
-            : (widget.isComfortableGrid ? 210.0 : 200.0);
+            : (widget.isComfortableGrid ? 210.0 : (isTv ? 260.0 : 200.0));
         // Portrait poster plus the two-line caption below it. Computing the
         // ratio from the real tile width keeps the cover at 2:3 whether the
         // grid is 2 or 3 columns wide.

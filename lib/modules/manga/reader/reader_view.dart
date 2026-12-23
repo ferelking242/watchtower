@@ -931,6 +931,10 @@ class _MangaChapterPageGalleryState
           _tvSpreadKey.currentState?.previous();
           return;
         }
+        if (_tvCinemaActive || _tvHorizontalActive) {
+          _tvContinuousStep(-1);
+          return;
+        }
         navigationService.previousPage(
           readerMode: readerMode!,
           currentIndex: _currentIndex!,
@@ -945,6 +949,10 @@ class _MangaChapterPageGalleryState
         }
         if (_tvSpreadActive) {
           _tvSpreadKey.currentState?.next();
+          return;
+        }
+        if (_tvCinemaActive || _tvHorizontalActive) {
+          _tvContinuousStep(1);
           return;
         }
         navigationService.nextPage(
@@ -1653,7 +1661,7 @@ class _MangaChapterPageGalleryState
                           onInteraction: _scheduleTvChromeHide,
                         ),
                       ),
-                    if (!tvRailEnabled || isTv)
+                    if (!tvRailEnabled)
                       PageIndicator(
                         chapter: chapter,
                       isUiVisible: _isView,
@@ -2571,6 +2579,22 @@ class _MangaChapterPageGalleryState
     _pageOffsetController.animateScroll(
       offset: direction * 240,
       duration: const Duration(milliseconds: 180),
+    );
+  }
+
+  /// Page turn inside the TV cinema/horizontal strip.
+  ///
+  /// Those modes render an [ImageViewWebtoon] list, not the paged controller,
+  /// so the phone navigation service cannot move them.
+  void _tvContinuousStep(int delta) {
+    if (pages.isEmpty || !_itemScrollController.isAttached) return;
+    final current = (_currentIndex ?? 0).clamp(0, pages.length - 1);
+    final target = (current + delta).clamp(0, pages.length - 1);
+    if (target == current) return;
+    _itemScrollController.scrollTo(
+      index: target,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
     );
   }
 

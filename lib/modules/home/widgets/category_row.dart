@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// A single category descriptor (genre/origin), rendered as a rich image card.
 class CategoryDef {
@@ -145,6 +146,9 @@ class CategoryRow extends StatelessWidget {
     if (categories.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final enriched = _enrich();
+    final isTv = isTvUi(context);
+    final resolvedWidth = isTv ? 200.0 : cardWidth;
+    final resolvedHeight = isTv ? 140.0 : cardHeight;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,17 +163,17 @@ class CategoryRow extends StatelessWidget {
           ),
         ),
         SizedBox(
-          height: cardHeight,
+          height: resolvedHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: enriched.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            separatorBuilder: (_, _) => SizedBox(width: isTv ? 16 : 12),
             itemBuilder: (_, i) => _AnimatedCategoryCard(
               index: i,
               def: enriched[i],
-              width: cardWidth,
-              height: cardHeight,
+              width: resolvedWidth,
+              height: resolvedHeight,
             ),
           ),
         ),

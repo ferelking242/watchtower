@@ -468,13 +468,23 @@ class GalleryComponentRenderer {
             // each card is bound explicitly. Cards that overflow inside an
             // unbounded row (modals, previews) then lay out correctly.
             SizedBox(
-              width: ctx.decimal('width') ?? _cardWidth(ctx.componentId),
+              width: _rowCardWidth(context, ctx),
               child: _perItem(ctx, items, i, context),
             ),
           ],
         ],
       ),
     );
+  }
+
+  /// A design width written for a phone is unreadable at ten feet; scale
+  /// every fixed-width rail card on a TV without touching the layout files.
+  static double _rowCardWidth(
+    BuildContext context,
+    GalleryComponentContext ctx,
+  ) {
+    final base = ctx.decimal('width') ?? _cardWidth(ctx.componentId);
+    return AppUI.isTv(context) ? base * 1.35 : base;
   }
 
   /// Default bounded width for a per-item card, so a horizontal rail never

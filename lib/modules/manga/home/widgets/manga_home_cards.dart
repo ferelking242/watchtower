@@ -208,45 +208,55 @@ class MangaGenreCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          width: 118,
-          height: 84,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ContentImage(url: imageUrl, radius: 16),
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0x26000000), Color(0xE6000000)],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // In a grid the cell width is decided by the renderer; a hardcoded
+        // 118 px card left the rest of the cell empty on TV and desktop.
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 118.0;
+        final height = width * (84 / 118);
+        return GestureDetector(
+          onTap: onTap,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              width: width,
+              height: height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ContentImage(url: imageUrl, radius: 16),
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x26000000), Color(0xE6000000)],
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              Positioned(
-                left: 10,
-                bottom: 8,
-                right: 8,
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                  Positioned(
+                    left: 10,
+                    bottom: 8,
+                    right: 8,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -505,49 +515,58 @@ class MangaTop3Card extends StatelessWidget {
     if (visible.isEmpty) return const SizedBox.shrink();
     return GestureDetector(
       onTap: () => onTap(rank - 1),
-      child: SizedBox(
-        width: 132,
-        child: Stack(
-          alignment: Alignment.bottomLeft,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 132.0;
+          return SizedBox(
+            width: width,
+            child: Stack(
+              alignment: Alignment.bottomLeft,
               children: [
-                for (var i = 0; i < visible.length; i++)
-                  Expanded(
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.horizontal(
-                        left: Radius.circular(i == 0 ? 12 : 0),
-                        right: Radius.circular(
-                          i == visible.length - 1 ? 12 : 0,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < visible.length; i++)
+                      Expanded(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.horizontal(
+                            left: Radius.circular(i == 0 ? 12 : 0),
+                            right: Radius.circular(
+                              i == visible.length - 1 ? 12 : 0,
+                            ),
+                          ),
+                          child: AspectRatio(
+                            aspectRatio: 2 / (3 * visible.length),
+                            child: ContentImage(
+                              url: visible[i].posterUrl,
+                              radius: 0,
+                            ),
+                          ),
                         ),
                       ),
-                      child: AspectRatio(
-                        aspectRatio: 2 / (3 * visible.length),
-                        child: ContentImage(
-                          url: visible[i].posterUrl,
-                          radius: 0,
-                        ),
-                      ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 2),
+                  child: Text(
+                    '$rank',
+                    style: TextStyle(
+                      fontSize: 46,
+                      height: 1,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white.withValues(alpha: .92),
+                      shadows: const [
+                        Shadow(color: Colors.black54, blurRadius: 8),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(left: 6, bottom: 2),
-              child: Text(
-                '$rank',
-                style: TextStyle(
-                  fontSize: 46,
-                  height: 1,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white.withValues(alpha: .92),
-                  shadows: const [Shadow(color: Colors.black54, blurRadius: 8)],
-                ),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
