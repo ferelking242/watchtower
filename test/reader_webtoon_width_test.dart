@@ -127,6 +127,7 @@ void main() {
     required List<Uint8List> pages,
     required double viewportWidth,
     required ReaderMode readerMode,
+    bool forceFitWidth = false,
   }) async {
     final datas = pages.map(page).toList();
     await tester.pumpWidget(
@@ -159,6 +160,7 @@ void main() {
                 onDoubleTapDown: (_) {},
                 onDoubleTap: () {},
                 showPageGaps: false,
+                forceFitWidth: forceFitWidth,
               ),
             ),
           ),
@@ -199,6 +201,22 @@ void main() {
     );
     expect(rects.single.left, 0);
     expect(rects.single.height, 1600);
+  });
+
+  testWidgets('TV cinema strip fills the width even in paged mode', (
+    tester,
+  ) async {
+    final rects = await renderStrip(
+      tester,
+      pages: [_png(50, 200)],
+      viewportWidth: 400,
+      readerMode: ReaderMode.vertical,
+      forceFitWidth: true,
+    );
+
+    expect(rects, hasLength(1));
+    expect(rects.single.width, 400);
+    expect(rects.single.left, 0);
   });
 
   testWidgets('strip pages of different widths stay aligned', (tester) async {

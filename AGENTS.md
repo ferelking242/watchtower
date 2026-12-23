@@ -1120,6 +1120,10 @@ must not leak into watch code paths or logs:
   the same edges and the strip zigzags. Loading/failed placeholders reserve the
   same width for the same reason. Paged and horizontal readers keep their
   natural width.
+- TV cinema renders a strip even when the saved mode is paged. `ImageViewWebtoon`
+  therefore gets `forceFitWidth: true` in cinema, and border cropping is skipped
+  there as in every continuous mode; otherwise crop reflows the page heights and
+  the cinema strip misaligns.
 - A fresh install opens in paged `vertical` with page gaps hidden, matching
   Mihon's default reading mode. Do not default to a continuous strip: it merges
   separate page images into one column and upscales them, which reads as badly
@@ -1128,7 +1132,9 @@ must not leak into watch code paths or logs:
 - `migrateReaderDefaults` (`settings_store.dart`, called once from `main.dart`)
   rewrites a stored `verticalContinuous` mode (default and per-manga), hides
   page gaps and turns border cropping off. A previous build shipped those
-  defaults and users kept them after the default changed.
+  defaults and users kept them after the default changed. Its SharedPreferences
+  key is versioned: bump it when a previous key already ran on user devices,
+  otherwise the correction is skipped for exactly the users who need it.
 
 ## Crop borders (Rust isolate)
 - `process_crop_image` (`rust/src/api/image.rs`) must only drop **whole uniform

@@ -35,6 +35,24 @@ void main() {
     );
   });
 
+  test('runs after the previous V3 migration flag', () async {
+    SharedPreferences.setMockInitialValues({'readerPagedDefaultsV3': true});
+    final isar = MockIsar();
+    isar.seed<Settings>(
+      kSettingsId,
+      Settings()
+        ..id = kSettingsId
+        ..defaultReaderMode = ReaderMode.verticalContinuous,
+    );
+
+    await migrateReaderDefaults(isar: isar);
+
+    expect(
+      isar.settings.getSync(kSettingsId)!.defaultReaderMode,
+      ReaderMode.vertical,
+    );
+  });
+
   test('runs once and keeps a later choice', () async {
     SharedPreferences.setMockInitialValues({});
     final isar = MockIsar();

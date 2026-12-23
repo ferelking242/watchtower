@@ -159,7 +159,10 @@ void healSettingsRecord({required Isar isar}) {
 }
 
 
-const _readerPagedDefaultsMigrationKey = 'readerPagedDefaultsV3';
+// V4: V3 shipped before users could have re-selected a continuous strip
+// after the previous default changed. A new key makes the correction run once
+// more, then the user's later choice is kept.
+const _readerPagedDefaultsMigrationKey = 'readerPagedDefaultsV4';
 
 /// Aligns stored reader settings with the default this build ships.
 ///

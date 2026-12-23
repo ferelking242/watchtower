@@ -36,6 +36,11 @@ class ImageViewWebtoon extends StatelessWidget {
   final bool showPageGaps;
   final bool reverse;
 
+  /// TV cinema builds a vertical strip even when the saved mode is paged.
+  /// The strip still needs one shared page width, otherwise the cinema pages
+  /// zigzag exactly like a regular vertical-continuous chapter.
+  final bool forceFitWidth;
+
   /// TV layout: no pinch-zoom wrapper, no forced viewport width (which would
   /// upscale a 800 px strip to 1920 px and blur it), and optional ambient
   /// sides.
@@ -68,6 +73,7 @@ class ImageViewWebtoon extends StatelessWidget {
     this.webtoonSidePadding = 0,
     this.showPageGaps = false,
     this.reverse = false,
+    this.forceFitWidth = false,
     this.tvMode = false,
     this.ambient = false,
     this.currentPageIndex = 0,
@@ -150,12 +156,14 @@ class ImageViewWebtoon extends StatelessWidget {
       failedToLoadImage: onFailedToLoadImage,
       onLongPressData: onLongPressData,
       isHorizontal: isHorizontalContinuous,
-      fitWidth: tvMode
-          ? false
-          : readerFitsViewportWidth(
-              readerMode: readerMode,
-              isHorizontalContinuous: isHorizontalContinuous,
-            ),
+      fitWidth:
+          forceFitWidth ||
+          (tvMode
+              ? false
+              : readerFitsViewportWidth(
+                  readerMode: readerMode,
+                  isHorizontalContinuous: isHorizontalContinuous,
+                )),
     );
 
     if (tvMode && !isHorizontalContinuous) {

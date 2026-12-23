@@ -134,7 +134,7 @@ final invertPageTapZonesProvider = _boolPref('invert_page_tap_zones', false);
 final zoomStartPositionProvider = _stringPref('zoom_start_position', 'auto');
 
 /// Pan wide images instead of shrinking them.
-final panoramaImagesProvider = _boolPref('panorama_images', true);
+final panoramaImagesProvider = _boolPref('panorama_images', false);
 
 /// Split wide (two-page) spreads into separate pages.
 final splitWidePagesProvider = _boolPref('split_wide_pages', false);

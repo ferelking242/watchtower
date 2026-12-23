@@ -226,10 +226,28 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
             ? imageWidget
             : Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                // Strip pages take the full row width; paged pages keep their
+                // natural width and stay centred.
+                crossAxisAlignment: forceViewportWidth
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.center,
                 children: [
                   if (data.index == 0)
                     SizedBox(height: MediaQuery.of(context).padding.top),
-                  _maybeWide(imageWidget, panorama, splitWide, rotateWide),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final viewportWidth = constraints.maxWidth.isFinite
+                          ? constraints.maxWidth
+                          : MediaQuery.sizeOf(context).width;
+                      return _maybeWide(
+                        imageWidget,
+                        panorama,
+                        splitWide,
+                        rotateWide,
+                        viewportWidth,
+                      );
+                    },
+                  ),
                 ],
               ),
       ),
@@ -245,14 +263,14 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
     bool panorama,
     bool splitWide,
     bool rotateWide,
+    double viewportWidth,
   ) {
     if (!_isWide) return image;
-    final screenW = MediaQuery.of(context).size.width;
     if (splitWide) {
       return Column(
         children: [
-          _half(image, Alignment.centerLeft, screenW),
-          _half(image, Alignment.centerRight, screenW),
+          _half(image, Alignment.centerLeft, viewportWidth),
+          _half(image, Alignment.centerRight, viewportWidth),
         ],
       );
     }
@@ -262,7 +280,7 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
       // filling the viewport height.
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: SizedBox(width: screenW * _aspect, child: image),
+        child: SizedBox(width: viewportWidth * _aspect, child: image),
       );
     }
     return image;

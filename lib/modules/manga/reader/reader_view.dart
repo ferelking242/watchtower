@@ -887,7 +887,10 @@ class _MangaChapterPageGalleryState
     _continuousScrollAxis = isHorizontalContinuaous
         ? Axis.horizontal
         : Axis.vertical;
-    if (cropBorders && !_isContinuousMode()) {
+    // TV cinema is a strip too, even when the saved mode is paged. Cropping
+    // there changes page heights after layout and makes the strip reflow, so
+    // it must follow the same no-crop rule as every continuous reader.
+    if (cropBorders && !_isContinuousMode() && !_tvCinemaActive) {
       // Pass a flat [pages] index: the paged view counts double-page spreads
       // (one index = two pages), the continuous list counts pages.
       final flatCenter = _isContinuousMode()
@@ -1132,6 +1135,7 @@ class _MangaChapterPageGalleryState
                             showPageGaps: _tvCinemaActive
                                 ? false
                                 : ref.watch(showPageGapsStateProvider),
+                            forceFitWidth: _tvCinemaActive,
                             reverse: _tvCinemaActive
                                 ? false
                                 : _isReverseHorizontal,
