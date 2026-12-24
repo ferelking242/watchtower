@@ -45,6 +45,7 @@ import 'package:watchtower/modules/main_view/providers/side_drawer_provider.dart
 import 'package:watchtower/modules/music/widgets/music_mini_player.dart';
 import 'package:watchtower/modules/music/provider/audio_player/audio_player.dart';
 import 'package:watchtower/tv/seanime_sidebar.dart';
+import 'package:watchtower/tv/seanime_top_bar.dart';
 import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/tv/tv_dock_shortcuts.dart';
@@ -1417,12 +1418,88 @@ class _TabletLayoutState extends State<_TabletLayout> {
         ? null
         : _buildSeanimeRail(context, location);
 
-    // Sidebar on the left (default) or right, with the page taking the rest.
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: sidebarOnRight
-          ? [Expanded(child: widget.child), ?rail]
-          : [?rail, Expanded(child: widget.child)],
+    // Seanime's shell: the rail is fixed and full height, the content column
+    // next to it carries the transparent top bar, then the page. Both the rail
+    // and the bar paint no surface of their own — one background runs behind
+    // everything, which is why the icons and the fog blend into the page.
+    final content = Column(
+      children: [
+        if (rail != null) _buildSeanimeTopBar(context, location),
+        Expanded(child: widget.child),
+      ],
+    );
+
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: sidebarOnRight
+            ? [Expanded(child: content), ?rail]
+            : [?rail, Expanded(child: content)],
+      ),
+    );
+  }
+
+  /// The row above the page: menu trigger, the five top links, then the
+  /// actions on the far right, all on one line like `top-navbar.tsx`.
+  Widget _buildSeanimeTopBar(BuildContext context, String? location) {
+    final l10n = context.l10n;
+    final theme = Theme.of(context);
+
+    Widget action(IconData icon, String tooltip, String route) {
+      return IconButton(
+        onPressed: () => widget.route.go(route),
+        tooltip: tooltip,
+        iconSize: 20,
+        color: theme.colorScheme.onSurface.withValues(alpha: .62),
+        icon: Icon(icon),
+      );
+    }
+
+    return SeanimeTopBar(
+      leading: IconButton(
+        onPressed: _openMenu,
+        tooltip: MaterialLocalizations.of(context).openAppDrawerTooltip,
+        iconSize: 20,
+        color: theme.colorScheme.onSurface.withValues(alpha: .62),
+        icon: const Icon(Broken.menu_1),
+      ),
+      items: [
+        SeanimeTopBarItem(
+          label: l10n.nav_home,
+          active: location == '/WatchtowerHome',
+          onTap: () => widget.route.go('/WatchtowerHome'),
+        ),
+        SeanimeTopBarItem(
+          label: l10n.nav_discover,
+          active: location == '/discover',
+          onTap: () => widget.route.go('/discover'),
+        ),
+        SeanimeTopBarItem(
+          label: l10n.home_tab_anime,
+          active: location == '/AnimeLibrary',
+          onTap: () => widget.route.go('/AnimeLibrary'),
+        ),
+        SeanimeTopBarItem(
+          label: l10n.manga,
+          active: location == '/MangaLibrary',
+          onTap: () => widget.route.go('/MangaLibrary'),
+        ),
+        SeanimeTopBarItem(
+          label: l10n.nav_music,
+          active: location == '/MusicLibrary',
+          onTap: () => widget.route.go('/MusicLibrary'),
+        ),
+        SeanimeTopBarItem(
+          label: l10n.library,
+          active: location == '/Library',
+          onTap: () => widget.route.go('/Library'),
+        ),
+      ],
+      actions: [
+        action(Broken.search_normal_1, l10n.nav_search, '/globalSearch'),
+        action(Broken.setting_2, l10n.settings, '/settings'),
+      ],
     );
   }
 

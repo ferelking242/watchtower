@@ -83,4 +83,29 @@ void main() {
     // 40 px row + the 4 px gap of the web build (`h-10` + `gap-1`).
     expect(tester.getSize(find.byType(SeanimeSidebarEntry).first).height, 44);
   });
+  testWidgets('the rail is a bare box, with no surface of its own', (
+    tester,
+  ) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: rail(count: 4))));
+    await tester.pumpAndSettle();
+
+    // Seanime ships `bg-transparent` + `border-transparent`; a painted
+    // container is what turned the rail into a black band next to the page.
+    final root = tester.widget<SeanimeSidebar>(find.byType(SeanimeSidebar));
+    expect(root.width, kSeanimeRailWidth);
+    final box = tester.renderObject<RenderBox>(
+      find.descendant(
+        of: find.byType(SeanimeSidebar),
+        matching: find.byType(SizedBox),
+      ).first,
+    );
+    expect(box.size.width, kSeanimeRailWidth);
+    expect(
+      find.descendant(
+        of: find.byType(SeanimeSidebar),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+    );
+  });
 }

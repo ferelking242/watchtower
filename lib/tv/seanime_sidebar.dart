@@ -33,12 +33,16 @@ class SeanimeSidebarItem {
 /// Reference: `seanime-web/src/app/(main)/_features/navigation/main-sidebar.tsx`
 /// with `components/ui/vertical-menu` and `components/ui/app-layout`.
 ///
-/// The web build ships a fixed, opaque, icon-only rail: 80 px wide (`w-20`),
-/// painted with the app background (`bg-[--background]`), 16 px side padding
-/// (`px-4`), 40 px entries (`h-10`), 20 px icons (`size-5`), a 4 px gap
-/// (`gap-1`), `rounded-2xl` corners and a muted icon that turns full white on
-/// hover and on the current page, which also gets the `--subtle` fill. Labels
-/// only exist in the hover card, which is the [Tooltip] here.
+/// The web build ships a fixed, icon-only rail: 80 px wide (`w-20`), 16 px
+/// side padding (`px-4`), 40 px entries (`h-10`), 20 px icons (`size-5`), a
+/// 4 px gap (`gap-1`), `rounded-2xl` corners and a muted icon that turns full
+/// white on hover and on the current page, which also gets the `--subtle`
+/// fill. Labels only exist in the hover card, which is the [Tooltip] here.
+///
+/// No surface: unless the user turns off `disableSidebarTransparency`,
+/// `main-sidebar.tsx` adds `bg-transparent` and the page background shows
+/// through, with a `border-transparent` edge. Painting a slab of our own is
+/// what made the rail read as a black band next to a lighter page.
 class SeanimeSidebar extends StatelessWidget {
   const SeanimeSidebar({
     super.key,
@@ -56,19 +60,9 @@ class SeanimeSidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final background = Theme.of(context).scaffoldBackgroundColor;
 
-    return Container(
+    return SizedBox(
       width: width,
-      decoration: BoxDecoration(
-        color: background,
-        border: Border(
-          right: BorderSide(
-            color: cs.outlineVariant.withValues(alpha: .22),
-            width: 1,
-          ),
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -104,13 +98,7 @@ class SeanimeSidebar extends StatelessWidget {
             ),
           ),
           if (footerItems.isNotEmpty) ...[
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: cs.outlineVariant.withValues(alpha: .22),
-              indent: 16,
-              endIndent: 16,
-            ),
+            const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: Column(
