@@ -62,7 +62,7 @@ class TvReaderPrefs extends ChangeNotifier {
   bool _wideAlone = true;
   TvReaderDirection _direction = TvReaderDirection.auto;
   TvPageIndicatorPosition _pageIndicator = TvPageIndicatorPosition.center;
-  TvVolumeAction _volumeAction = TvVolumeAction.zoom;
+  TvVolumeAction _volumeAction = TvVolumeAction.scroll;
   bool _invertChannel = false;
 
   /// Auto-scroll speed in CSS pixels per second.
@@ -203,10 +203,10 @@ class TvReaderPrefs extends ChangeNotifier {
   }
 
   static TvVolumeAction _parseVolumeAction(String? raw) {
-    if (raw == null) return TvVolumeAction.zoom;
+    if (raw == null) return TvVolumeAction.scroll;
     for (final value in TvVolumeAction.values) {
       if (value.name == raw) return value;
     }
-    return TvVolumeAction.zoom;
+    return TvVolumeAction.scroll;
   }
 }
