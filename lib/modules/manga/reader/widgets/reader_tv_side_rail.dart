@@ -87,10 +87,14 @@ class ReaderTvActionRail extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final size = buttonSizeFor(scale);
 
-    return AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 160),
-      child: ExcludeFocus(
+    return MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 160),
+        child: ExcludeFocus(
         excluding: !visible,
         child: IgnorePointer(
           ignoring: !visible,
@@ -274,6 +278,7 @@ class ReaderTvActionRail extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
   }

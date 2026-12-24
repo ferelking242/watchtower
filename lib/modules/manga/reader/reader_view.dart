@@ -35,6 +35,7 @@ import 'package:watchtower/modules/manga/reader/widgets/chapter_sheet.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_app_bar.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_lock_overlay.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_bottom_bar.dart';
+import 'package:watchtower/modules/manga/reader/widgets/reader_tv_quick_rail.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_tv_side_rail.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_gesture_handler.dart';
 import 'package:watchtower/modules/manga/reader/widgets/reader_settings_modal.dart';
@@ -903,9 +904,21 @@ class _MangaChapterPageGalleryState
     _isTv = isTv;
     _firstPageSolo = isTv && ref.watch(tvFirstPageSoloProvider);
     final tvRailEnabled = isTv && tvSideRail != 'off';
-    final tvRailWidth = tvRailEnabled
-        ? ReaderTvActionRail.widthFor(tvScale) + 16
-        : 0.0;
+    final tvActionRailWidth = ReaderTvActionRail.widthFor(tvScale) + 16;
+    final tvQuickRailWidth = ReaderTvQuickRail.widthFor(tvScale) + 8;
+    // Both margins carry controls: the action rail on one side and the compact
+    // mode/text strip on the other. Content is offset by the real widths so a
+    // hidden rail never reflows the page.
+    final tvLeftRailWidth = !tvRailEnabled
+        ? 0.0
+        : tvSideRail == 'right'
+        ? tvQuickRailWidth
+        : tvActionRailWidth;
+    final tvRightRailWidth = !tvRailEnabled
+        ? 0.0
+        : tvSideRail == 'right'
+        ? tvActionRailWidth
+        : tvQuickRailWidth;
     final tvChapterPosition = _readerController.getChapterIndex();
     final tvChapterCount = _readerController.getChaptersLength(
       tvChapterPosition.$2,
@@ -1104,8 +1117,8 @@ class _MangaChapterPageGalleryState
                       // gutter is driven by the rail being enabled (not by its
                       // visibility) so the page does not resize when the
                       // chrome auto-hides.
-                      left: tvSideRail == 'right' ? 0 : tvRailWidth,
-                      right: tvSideRail == 'right' ? tvRailWidth : 0,
+                      left: tvLeftRailWidth,
+                      right: tvRightRailWidth,
                       child: ClipRect(
                         child: Transform.scale(
                           scale: _tvPageZoom,
@@ -1223,7 +1236,9 @@ class _MangaChapterPageGalleryState
                                 TvReaderPrefs.instance.ambient,
                             currentPageIndex: _currentIndex ?? 0,
                             viewportWidth:
-                                _viewportSize.width - tvRailWidth,
+                                _viewportSize.width -
+                                tvLeftRailWidth -
+                                tvRightRailWidth,
                             zoom: _tvZoomFactor,
                             onPageSized: _onTvPageSized,
                           )
@@ -1716,6 +1731,25 @@ class _MangaChapterPageGalleryState
                           onInteraction: _scheduleTvChromeHide,
                         ),
                       ),
+                    if (tvRailEnabled)
+                      Positioned(
+                        top: 8,
+                        bottom: 8,
+                        left: tvSideRail == 'right' ? 8 : null,
+                        right: tvSideRail == 'right' ? null : 8,
+                        child: ReaderTvQuickRail(
+                          visible: _isView,
+                          scale: tvScale,
+                          mode: _resolvedTvMode,
+                          textScale: tvScale,
+                          onMode: _setTvQuickMode,
+                          onTextScaleDown: () => _changeTvTextScale(-0.1),
+                          onTextScaleUp: () => _changeTvTextScale(0.1),
+                          onSettings: _openTvSettings,
+                          onHide: _hideTvChrome,
+                          onInteraction: _scheduleTvChromeHide,
+                        ),
+                      ),
                     if (_isTv && _pageEntry.isNotEmpty)
                       Align(
                         alignment: Alignment.bottomCenter,
@@ -1734,6 +1768,7 @@ class _MangaChapterPageGalleryState
                               ),
                               child: Text(
                                 'Page $_pageEntry',
+                                textScaler: TextScaler.linear(tvScale),
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleMedium
@@ -1749,15 +1784,20 @@ class _MangaChapterPageGalleryState
                         ),
                       ),
                     if (!tvRailEnabled || isTv)
-                      PageIndicator(
-                        chapter: chapter,
-                      isUiVisible: _isView,
-                      totalPages: _currentChapterPageCount,
-                      formatCurrentIndex: _currentIndexLabel,
-                      alignment: _isTv
-                          ? _tvPageIndicatorAlignment
-                          : Alignment.bottomCenter,
-                    ),
+                      MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(tvScale),
+                        ),
+                        child: PageIndicator(
+                          chapter: chapter,
+                          isUiVisible: _isView,
+                          totalPages: _currentChapterPageCount,
+                          formatCurrentIndex: _currentIndexLabel,
+                          alignment: _isTv
+                              ? _tvPageIndicatorAlignment
+                              : Alignment.bottomCenter,
+                        ),
+                      ),
                     if (!isTv)
                       ReaderAutoScrollButton(
                         isContinuousMode: _isContinuousMode(),
@@ -2838,6 +2878,35 @@ class _MangaChapterPageGalleryState
       _tvPairsCache = null;
       _tvPairsSource = null;
     });
+  }
+
+  /// One-tap layout switch from the right margin. It keeps the current page
+  /// and jumps the continuous views to it after the new list is mounted.
+  void _setTvQuickMode(TvReaderMode mode) {
+    if (TvReaderPrefs.instance.mode == mode) return;
+    unawaited(TvReaderPrefs.instance.setMode(mode));
+    setState(() {
+      _tvPairsCache = null;
+      _tvPairsSource = null;
+    });
+    if (mode == TvReaderMode.horizontal || mode == TvReaderMode.cinema) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_itemScrollController.isAttached) return;
+        final index = (_currentIndex ?? 0)
+            .clamp(0, pages.isEmpty ? 0 : pages.length - 1)
+            .toInt();
+        _itemScrollController.jumpTo(index: index);
+      });
+    }
+    _scheduleTvChromeHide();
+  }
+
+  void _changeTvTextScale(double delta) {
+    final current = ref.read(tvTextScaleProvider).clamp(1.0, 1.75);
+    final next = (current + delta).clamp(1.0, 1.75).toDouble();
+    if (next == current) return;
+    ref.read(tvTextScaleProvider.notifier).set(next);
+    _scheduleTvChromeHide();
   }
 
   void _openTvChapterSheet() {

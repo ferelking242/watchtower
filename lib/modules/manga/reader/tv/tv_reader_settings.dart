@@ -91,9 +91,14 @@ class _TvReaderSettingsScreenState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final textScale = ref.watch(tvTextScaleProvider).clamp(1.0, 1.75);
 
-    return Material(
-      color: cs.surface,
+    return MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(textScale)),
+      child: Material(
+        color: cs.surface,
       child: SafeArea(
         child: FocusScope(
           autofocus: true,
@@ -375,6 +380,7 @@ class _TvReaderSettingsScreenState
             ),
           ),
         ),
+      ),
       ),
     );
   }
