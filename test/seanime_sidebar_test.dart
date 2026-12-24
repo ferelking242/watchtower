@@ -108,4 +108,66 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('the entry paints Seanime\'s own tokens', (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: Brightness.dark),
+        home: Scaffold(
+          body: Row(
+            children: [
+              SeanimeSidebar(
+                items: [
+                  SeanimeSidebarItem(
+                    icon: Broken.home_1,
+                    label: 'Accueil',
+                    active: true,
+                    onTap: () {},
+                  ),
+                  SeanimeSidebarItem(
+                    icon: Broken.book_1,
+                    label: 'Manga',
+                    onTap: () {},
+                  ),
+                ],
+              ),
+              const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final entries = find.byType(SeanimeSidebarEntry);
+    expect(entries, findsNWidgets(2));
+
+    Color iconColor(int index) => tester
+        .widget<Icon>(
+          find.descendant(of: entries.at(index), matching: find.byType(Icon)),
+        )
+        .color!;
+    Color fill(int index) {
+      final box = tester.widget<AnimatedContainer>(
+        find
+            .descendant(
+              of: entries.at(index),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first,
+      );
+      return (box.decoration! as BoxDecoration).color!;
+    }
+
+    // `--foreground` (gray-200) on the current page, `--muted` everywhere
+    // else, `--subtle` as the current fill.
+    expect(iconColor(0).a, moreOrLessEquals(.88, epsilon: .01));
+    expect(iconColor(1).a, moreOrLessEquals(.40, epsilon: .01));
+    expect(fill(0).a, moreOrLessEquals(.06, epsilon: .01));
+    expect(fill(1).a, 0);
+  });
 }

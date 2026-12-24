@@ -67,8 +67,9 @@ class SeanimeSidebar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (logo != null)
+            // `mb-4 p-4 pb-0` around the 40 px logo in main-sidebar.tsx.
             Padding(
-              padding: const EdgeInsets.only(top: 14, bottom: 10),
+              padding: const EdgeInsets.only(top: 16, bottom: 16),
               child: Center(child: logo),
             ),
           Expanded(
@@ -97,15 +98,19 @@ class SeanimeSidebar extends StatelessWidget {
               },
             ),
           ),
-          if (footerItems.isNotEmpty) ...[
-            const SizedBox(height: 6),
+          if (footerItems.isNotEmpty)
+            // `flex w-full gap-2 flex-col px-4 pb-2` in main-sidebar.tsx.
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Column(
-                children: _withSeparators(footerItems, cs, separators: false),
+                children: _withSeparators(
+                  footerItems,
+                  cs,
+                  separators: false,
+                  gap: 8,
+                ),
               ),
             ),
-          ],
         ],
       ),
     );
@@ -165,12 +170,17 @@ class SeanimeSidebarEntry extends StatefulWidget {
 
 class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
   bool _focused = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final item = widget.item;
     final highlighted = item.active || _focused;
+    // `--muted` is rgba(255, 255, 255, .4) in the dark theme, `--foreground`
+    // gray-200, and the current item fills with `--subtle` (6 % white).
+    final muted = cs.onSurface.withValues(alpha: .40);
+    final foreground = cs.onSurface.withValues(alpha: .88);
 
     return Padding(
       padding: EdgeInsets.only(bottom: widget.gap),
@@ -183,43 +193,55 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
           waitDuration: const Duration(milliseconds: 350),
           preferBelow: false,
           verticalOffset: 0,
-          child: InkWell(
-            onTap: item.onTap,
-            focusColor: Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
-            onFocusChange: (focused) {
-              if (mounted && focused != _focused) {
-                setState(() => _focused = focused);
-              }
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 130),
-              height: widget.height,
-              decoration: BoxDecoration(
-                color: highlighted
-                    ? cs.onSurface.withValues(alpha: .10)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        item.active && item.activeIcon != null
-                            ? item.activeIcon
-                            : item.icon,
-                        size: 20,
-                        color: highlighted
-                            ? cs.onSurface
-                            : cs.onSurface.withValues(alpha: .60),
-                      ),
-                      if (item.badge != null)
-                        Positioned(right: -7, top: -6, child: item.badge!),
-                    ],
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: InkWell(
+              onTap: item.onTap,
+              focusColor: Colors.transparent,
+              borderRadius: BorderRadius.circular(16),
+              onFocusChange: (focused) {
+                if (mounted && focused != _focused) {
+                  setState(() => _focused = focused);
+                }
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 130),
+                height: widget.height,
+                decoration: BoxDecoration(
+                  color: highlighted
+                      ? cs.onSurface.withValues(alpha: .06)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Center(
+                  child: SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // `group-hover:scale-[1.05] group-hover:-rotate-2`,
+                        // the only motion in Seanime's rail.
+                        AnimatedScale(
+                          scale: _hovered ? 1.05 : 1,
+                          duration: const Duration(milliseconds: 150),
+                          child: AnimatedRotation(
+                            turns: _hovered ? -2 / 360 : 0,
+                            duration: const Duration(milliseconds: 150),
+                            child: Icon(
+                              item.active && item.activeIcon != null
+                                  ? item.activeIcon
+                                  : item.icon,
+                              size: 20,
+                              color: highlighted ? foreground : muted,
+                            ),
+                          ),
+                        ),
+                        if (item.badge != null)
+                          Positioned(right: -7, top: -6, child: item.badge!),
+                      ],
+                    ),
                   ),
                 ),
               ),
