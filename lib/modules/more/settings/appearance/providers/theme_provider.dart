@@ -60,7 +60,6 @@ final lightThemeProvider = Provider<ThemeData>((ref) {
   );
   final fallback = _platformFontFallback;
   return base.copyWith(
-    focusColor: const Color(0xFFFFC857).withValues(alpha: 0.18),
     textTheme: base.textTheme.apply(fontFamilyFallback: fallback),
     primaryTextTheme: base.primaryTextTheme.apply(fontFamilyFallback: fallback),
   );
@@ -96,7 +95,6 @@ final darkThemeProvider = Provider<ThemeData>((ref) {
   );
   final fallback = _platformFontFallback;
   return baseDark.copyWith(
-    focusColor: const Color(0xFFFFC857).withValues(alpha: 0.20),
     textTheme: baseDark.textTheme.apply(fontFamilyFallback: fallback),
     primaryTextTheme: baseDark.primaryTextTheme.apply(fontFamilyFallback: fallback),
   );
