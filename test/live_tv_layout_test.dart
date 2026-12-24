@@ -10,7 +10,6 @@ import 'package:watchtower/modules/live_tv/providers/live_providers.dart';
 import 'package:watchtower/modules/live_tv/screens/live_guide_screen.dart';
 import 'package:watchtower/modules/live_tv/screens/live_settings_screen.dart';
 import 'package:watchtower/modules/live_tv/screens/live_tv_screen.dart';
-import 'package:watchtower/modules/live_tv/widgets/broken_menu_icon.dart';
 
 /// Layout of the Live TV screens on the narrowest phones still in use.
 ///
@@ -93,10 +92,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'Accueil');
 
+      // The tabs are pills in the header now; the drawer button this test used
+      // to open is gone. The pill row is a horizontal list, so the last tabs do
+      // not exist at 320 dp until it is scrolled — and every tab has to fit
+      // without overflowing once it does.
+      final pills = find
+          .ancestor(of: find.text('Accueil'), matching: find.byType(ListView))
+          .first;
       for (final tab in ['Guide', 'Favoris', 'Réglages']) {
-        await tester.tap(find.byType(BrokenMenuIcon));
+        final pill = find.text(tab);
+        if (pill.evaluate().isEmpty) {
+          await tester.dragUntilVisible(pill, pills, const Offset(-80, 0));
+        }
         await tester.pumpAndSettle();
-        await tester.tap(find.text(tab).last);
+        await tester.tap(pill.first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);
       }

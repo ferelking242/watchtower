@@ -2,7 +2,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:watchtower/tv/tv_focus_guard.dart';
+import 'package:watchtower/tv/tv_focus_ring.dart';
 import 'package:watchtower/utils/tv.dart';
+
+/// A [WidgetStateProperty] that paints nothing in any state, used to strip
+/// Material's focus/press wash from the buttons on a television.
+final WidgetStateProperty<Color?> _noOverlay =
+    WidgetStateProperty.resolveWith((_) => Colors.transparent);
+
+/// The app's own field border, in gold: a focused field on a television must
+/// not switch to a blue outline that competes with the cursor.
+InputBorder _goldFocusedBorder(InputBorder? base) {
+  const side = BorderSide(color: kTvFocusGold, width: 2);
+  return switch (base) {
+    final OutlineInputBorder border => border.copyWith(borderSide: side),
+    final UnderlineInputBorder border => border.copyWith(borderSide: side),
+    _ => const OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(12)),
+      borderSide: side,
+    ),
+  };
+}
 
 /// Ten-foot sizing for every surface that opens above a page.
 ///
@@ -33,6 +53,42 @@ class TvTenFootTheme extends StatelessWidget {
 
     return Theme(
       data: base.copyWith(
+        // One cursor on a television: the gold `TvFocusRing`. Material's own
+        // focus wash resolves to `colorScheme.primary` — Material blue — on
+        // every button, icon button and ink well, so a focused control painted
+        // both: a blue pill inside the gold ring. Both the theme-level washes
+        // and the per-button overlays are silenced here; the ring is the only
+        // focus affordance, and nothing on a ten-foot screen shows a ripple.
+        focusColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        textButtonTheme: TextButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        filledButtonTheme: FilledButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        outlinedButtonTheme: OutlinedButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        iconButtonTheme: IconButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        menuButtonTheme: MenuButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        segmentedButtonTheme: SegmentedButtonThemeData(
+          style: ButtonStyle(overlayColor: _noOverlay),
+        ),
+        checkboxTheme: base.checkboxTheme.copyWith(overlayColor: _noOverlay),
+        radioTheme: base.radioTheme.copyWith(overlayColor: _noOverlay),
+        inputDecorationTheme: base.inputDecorationTheme.copyWith(
+          focusedBorder: _goldFocusedBorder(base.inputDecorationTheme.border),
+        ),
         dialogTheme: DialogThemeData(
           backgroundColor: cs.surfaceContainerHigh,
           surfaceTintColor: Colors.transparent,
@@ -104,6 +160,7 @@ class TvTenFootTheme extends StatelessWidget {
           thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 11),
         ),
         switchTheme: base.switchTheme.copyWith(
+          overlayColor: _noOverlay,
           materialTapTargetSize: MaterialTapTargetSize.padded,
         ),
       ),
