@@ -110,7 +110,7 @@ void main() {
       expect(calls.volumeDown, 1);
     });
 
-    test('CH up/down scroll the TV strip', () {
+    test('CH up/down zoom the TV strip', () {
       final calls = _Calls();
       final handler = calls.handler(tv: true);
       expect(
@@ -121,8 +121,10 @@ void main() {
         handler.handleKeyEvent(_key(LogicalKeyboardKey.channelDown)),
         isTrue,
       );
-      expect(calls.scrollUp, 1);
-      expect(calls.scrollDown, 1);
+      expect(calls.zoomIn, 1);
+      expect(calls.zoomOut, 1);
+      expect(calls.scrollUp, 0);
+      expect(calls.scrollDown, 0);
     });
 
     test('number keys feed the TV page jump buffer', () {

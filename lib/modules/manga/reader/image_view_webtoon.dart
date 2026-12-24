@@ -55,6 +55,10 @@ class ImageViewWebtoon extends StatelessWidget {
   /// TV volume zoom applied to the strip.
   final double zoom;
 
+  /// Called once a page has resolved its intrinsic size, so the shared strip
+  /// width can be recomputed without waiting for an unrelated rebuild.
+  final VoidCallback? onPageSized;
+
   const ImageViewWebtoon({
     super.key,
     required this.pages,
@@ -86,6 +90,7 @@ class ImageViewWebtoon extends StatelessWidget {
     this.currentPageIndex = 0,
     this.viewportWidth,
     this.zoom = 1.0,
+    this.onPageSized,
   });
 
   @override
@@ -186,6 +191,7 @@ class ImageViewWebtoon extends StatelessWidget {
                   isHorizontalContinuous: isHorizontalContinuous,
                 )),
       widthOverride: stripWidth,
+      onPageSized: onPageSized,
     );
 
     if (tvMode && !isHorizontalContinuous) {
@@ -218,15 +224,36 @@ class ImageViewWebtoon extends StatelessWidget {
   /// width (capped at the viewport) keeps pages aligned without magnifying a
   /// strip whose source is narrower than the TV screen.
   double? _tvStripWidth(BuildContext context) {
+    final currentIndex = pages.isEmpty
+        ? 0
+        : currentPageIndex.clamp(0, pages.length - 1).toInt();
+    final chapterId = pages.isEmpty
+        ? null
+        : pages[currentIndex].chapter?.id ??
+              pages
+                  .where((page) => !page.isTransitionPage)
+                  .map((page) => page.chapter?.id)
+                  .whereType<int>()
+                  .firstOrNull;
     final widths = pages
+        .where(
+          (page) =>
+              !page.isTransitionPage &&
+              (chapterId == null || page.chapter?.id == chapterId),
+        )
         .map((page) => page.intrinsicWidth)
         .whereType<double>()
         .where((width) => width > 0)
         .toList(growable: false);
-    if (widths.isEmpty) return null;
-    final widest = widths.reduce(math.max);
     final available = viewportWidth ?? MediaQuery.sizeOf(context).width;
-    return widest.clamp(0, available).toDouble();
+    // A webtoon source is usually ~720-800 px wide. Letting the TV viewport
+    // (often 960+ logical px) stretch it is what made the strip look zoomed
+    // and blurry on first open. Cap the shared width and let it grow only to
+    // the source's real size.
+    final cap = math.min(available, 800.0);
+    if (widths.isEmpty) return cap;
+    final widest = widths.reduce(math.max);
+    return widest.clamp(0, cap).toDouble();
   }
 
   Widget _buildDoublePageItem(BuildContext context, int index) {

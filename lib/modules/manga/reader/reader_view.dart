@@ -454,10 +454,8 @@ class _MangaChapterPageGalleryState
     _tvPairsCache = null;
     setState(() {});
     // The volume listener is normally enabled from initState, before the TV
-    // preference has been read. Wire it now if the user picked zoom/scroll.
-    if (TvReaderPrefs.instance.volumeAction != TvVolumeAction.page) {
-      _initVolumeButtonNavigation();
-    }
+    // preference has been read. TV volume keys are always scroll now.
+    _initVolumeButtonNavigation();
   }
 
   // ── Reader preference effects ────────────────────────────────────────────
@@ -649,8 +647,7 @@ class _MangaChapterPageGalleryState
   Future<void> _initVolumeButtonNavigation() async {
     if (_volumeListenerActive) return;
     final generation = ++_volumeEnableGeneration;
-    final tvVolumeKeys = (isTvBuild || _isTv) &&
-        TvReaderPrefs.instance.volumeAction != TvVolumeAction.page;
+    final tvVolumeKeys = isTvBuild || _isTv;
     final volumeNavEnabled =
         ref.read(volumeButtonNavigationStateProvider) || tvVolumeKeys;
     if (!volumeNavEnabled) {
@@ -711,20 +708,9 @@ class _MangaChapterPageGalleryState
     }
 
     if (_isTv) {
-      switch (TvReaderPrefs.instance.volumeAction) {
-        case TvVolumeAction.zoom:
-          if (direction > 0) {
-            _tvZoomIn();
-          } else {
-            _tvZoomOut();
-          }
-          return;
-        case TvVolumeAction.scroll:
-          _handleChannelScroll(direction);
-          return;
-        case TvVolumeAction.page:
-          break;
-      }
+      // Fixed TV mapping: volume up scrolls up, volume down scrolls down.
+      _handleChannelScroll(-direction);
+      return;
     }
 
     final invert = ref.read(invertVolumeButtonNavigationStateProvider);
@@ -948,8 +934,7 @@ class _MangaChapterPageGalleryState
     // sink arrived late, an OEM activity intercepts first, a non-Android
     // build), the keys reach the framework and are consumed here instead of
     // moving the system volume.
-    final tvVolumeKeys = _isTv &&
-        TvReaderPrefs.instance.volumeAction != TvVolumeAction.page;
+    final tvVolumeKeys = _isTv;
     final volumeNavEnabled =
         ref.watch(volumeButtonNavigationStateProvider) || tvVolumeKeys;
     final handler = ReaderKeyboardHandler(
@@ -1023,8 +1008,8 @@ class _MangaChapterPageGalleryState
         }
         _isViewFunction();
       },
-      onZoomIn: () => _tvZoom(1.15),
-      onZoomOut: () => _tvZoom(1 / 1.15),
+      onZoomIn: _tvZoomIn,
+      onZoomOut: _tvZoomOut,
       onZoomReset: _tvZoomReset,
       uiVisible: _isView,
       tvMode: _isTv,
@@ -1240,6 +1225,7 @@ class _MangaChapterPageGalleryState
                             viewportWidth:
                                 _viewportSize.width - tvRailWidth,
                             zoom: _tvZoomFactor,
+                            onPageSized: _onTvPageSized,
                           )
                         : Material(
                             color: getBackgroundColor(backgroundColor),
@@ -2549,31 +2535,16 @@ class _MangaChapterPageGalleryState
     return _isDoublePageActive ? _pageViewToActualIndex(index) : index;
   }
 
-  /// TV remote zoom for the current reading mode.
-  ///
-  /// Paged modes scale the page itself; continuous modes zoom the whole strip
-  /// through the existing photo controller.
-  void _tvZoom(double factor) {
-    if (!ref.read(tvRemoteZoomProvider)) return;
-    if (_isContinuousMode() || _tvCinemaActive || _tvHorizontalActive) {
-      final next = ((_photoViewController.scale ?? 1.0) * factor).clamp(
-        1.0,
-        4.0,
-      );
-      _photoViewController.scale = next;
-      return;
-    }
-    setState(() {
-      _tvPageZoom = (_tvPageZoom * factor).clamp(1.0, 2.5);
-    });
-  }
-
   void _tvZoomReset() {
     if (_isContinuousMode() || _tvCinemaActive || _tvHorizontalActive) {
       _photoViewController.scale = 1.0;
-      return;
     }
-    if (_tvPageZoom != 1.0) setState(() => _tvPageZoom = 1.0);
+    if (_tvZoomFactor != 1.0 || _tvPageZoom != 1.0) {
+      setState(() {
+        _tvZoomFactor = 1.0;
+        _tvPageZoom = 1.0;
+      });
+    }
   }
 
   bool _handleTvReaderAction(RemoteAction action) {
@@ -2586,18 +2557,24 @@ class _MangaChapterPageGalleryState
         _handleChannelScroll(1);
         return true;
       case RemoteAction.volumeUp:
-        if (!ref.read(volumeButtonNavigationStateProvider)) return false;
         _handleVolumeKey(1, source: 'tv_action_router');
         return true;
       case RemoteAction.volumeDown:
-        if (!ref.read(volumeButtonNavigationStateProvider)) return false;
         _handleVolumeKey(-1, source: 'tv_action_router');
         return true;
       case RemoteAction.zoomIn:
-        _tvZoom(1.15);
+        _tvZoomIn();
         return true;
       case RemoteAction.zoomOut:
-        _tvZoom(1 / 1.15);
+        _tvZoomOut();
+        return true;
+      case RemoteAction.focusUp:
+        if (_isView) return false;
+        _handleChannelScroll(-1);
+        return true;
+      case RemoteAction.focusDown:
+        if (_isView) return false;
+        _handleChannelScroll(1);
         return true;
       case RemoteAction.menu:
         _isViewFunction();
@@ -2677,14 +2654,14 @@ class _MangaChapterPageGalleryState
 
   /// TV scroll step. A webtoon image can be many viewport heights tall, so a
   /// fixed 240 px step made ten presses look like the reader was stuck on the
-  /// first panel. Use most of one screen per press and keep the animation
-  /// short enough to feel immediate.
+  /// first panel. One and a quarter screens per press, with a short animation,
+  /// keeps D-pad and volume scrolling responsive without skipping panels.
   void _scrollTvCinema(int direction) {
     final extent = _viewportSize.height;
     if (!extent.isFinite || extent <= 0) return;
     _pageOffsetController.animateScroll(
-      offset: direction * extent * 0.9,
-      duration: const Duration(milliseconds: 220),
+      offset: direction * extent * 1.25,
+      duration: const Duration(milliseconds: 140),
       curve: Curves.easeOutCubic,
     );
   }
@@ -2856,7 +2833,7 @@ class _MangaChapterPageGalleryState
   }
 
   void _onTvPageSized() {
-    if (!mounted) return;
+    if (!mounted || !_isTv) return;
     setState(() {
       _tvPairsCache = null;
       _tvPairsSource = null;

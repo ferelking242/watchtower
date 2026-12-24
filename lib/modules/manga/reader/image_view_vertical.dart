@@ -25,6 +25,10 @@ class ImageViewVertical extends ConsumerStatefulWidget {
 
   final Function(bool) failedToLoadImage;
 
+  /// TV strip: once the intrinsic size is known, the parent recomputes the
+  /// shared width instead of leaving the first page stretched to the viewport.
+  final VoidCallback? onPageSized;
+
   const ImageViewVertical({
     super.key,
     required this.data,
@@ -33,6 +37,7 @@ class ImageViewVertical extends ConsumerStatefulWidget {
     required this.isHorizontal,
     this.fitWidth = false,
     this.widthOverride,
+    this.onPageSized,
   });
 
   @override
@@ -146,8 +151,14 @@ class _ImageViewVerticalState extends ConsumerState<ImageViewVertical> {
               });
             }
             _aspect = aspect;
+            final hadIntrinsicWidth = data.intrinsicWidth != null;
             data.intrinsicWidth ??= rawSize.width.toDouble();
             data.intrinsicHeight ??= rawSize.height.toDouble();
+            if (!hadIntrinsicWidth) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) widget.onPageSized?.call();
+              });
+            }
             if (data.loadedHeight == null) {
               final screenWidth = isHorizontal
                   ? context.width(0.8)

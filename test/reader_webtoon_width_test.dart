@@ -128,6 +128,7 @@ void main() {
     required double viewportWidth,
     required ReaderMode readerMode,
     bool forceFitWidth = false,
+    bool tvMode = false,
   }) async {
     final datas = pages.map(page).toList();
     await tester.pumpWidget(
@@ -161,6 +162,8 @@ void main() {
                 onDoubleTap: () {},
                 showPageGaps: false,
                 forceFitWidth: forceFitWidth,
+                tvMode: tvMode,
+                viewportWidth: viewportWidth,
               ),
             ),
           ),
@@ -216,6 +219,23 @@ void main() {
 
     expect(rects, hasLength(1));
     expect(rects.single.width, 400);
+    expect(rects.single.left, 0);
+  });
+
+  testWidgets('TV cinema caps the strip so a webtoon is not magnified', (
+    tester,
+  ) async {
+    final rects = await renderStrip(
+      tester,
+      pages: [_png(50, 200)],
+      viewportWidth: 1200,
+      readerMode: ReaderMode.vertical,
+      forceFitWidth: true,
+      tvMode: true,
+    );
+
+    expect(rects, hasLength(1));
+    expect(rects.single.width, 800);
     expect(rects.single.left, 0);
   });
 

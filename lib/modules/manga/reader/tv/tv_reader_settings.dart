@@ -203,48 +203,24 @@ class _TvReaderSettingsScreenState
                             title: 'Télécommande',
                             icon: Broken.command,
                             children: [
-                              _choice(
-                                icon: Broken.search_zoom_in,
-                                title: 'Volume + / − : zoom',
-                                subtitle:
-                                    'Zoome et dézoome la page ou la bande.',
-                                selected:
-                                    prefs.volumeAction == TvVolumeAction.zoom,
-                                onTap: () {
-                                  prefs.setVolumeAction(TvVolumeAction.zoom);
-                                  _update(() {});
-                                },
-                              ),
-                              _choice(
+                              _shortcut(
                                 icon: Broken.arrow_down_2,
                                 title: 'Volume + / − : défilement',
                                 subtitle:
-                                    'Fait défiler le webtoon comme les '
-                                    'touches CH.',
-                                selected:
-                                    prefs.volumeAction == TvVolumeAction.scroll,
-                                onTap: () {
-                                  prefs.setVolumeAction(TvVolumeAction.scroll);
-                                  _update(() {});
-                                },
+                                    'Fait défiler la page ou la bande, comme '
+                                    'le D-pad.',
                               ),
-                              _choice(
-                                icon: Broken.book_1,
-                                title: 'Volume + / − : pages',
-                                subtitle: 'Page précédente / suivante.',
-                                selected:
-                                    prefs.volumeAction == TvVolumeAction.page,
-                                onTap: () {
-                                  prefs.setVolumeAction(TvVolumeAction.page);
-                                  _update(() {});
-                                },
+                              _shortcut(
+                                icon: Broken.search_zoom_in,
+                                title: 'CH + / − : zoom / dézoom',
+                                subtitle:
+                                    'Zoome et dézoome la page ou la bande.',
                               ),
                               _switch(
                                 icon: Broken.arrow_swap,
-                                title: 'Inverser CH haut / CH bas',
+                                title: 'Inverser le sens du défilement',
                                 subtitle:
-                                    'CH haut descend, CH bas remonte dans la '
-                                    'bande.',
+                                    'Volume haut descend et volume bas remonte.',
                                 value: prefs.invertChannel,
                                 onChanged: (value) {
                                   prefs.setInvertChannel(value);
@@ -399,6 +375,28 @@ class _TvReaderSettingsScreenState
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// A fixed TV-remote shortcut. It is informational, so it deliberately has
+  /// no focus node: D-pad traversal skips it instead of landing on a no-op.
+  Widget _shortcut({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: ListTile(
+        leading: Icon(icon, color: cs.primary),
+        title: Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(subtitle),
+        trailing: Icon(Broken.tick_circle, color: cs.primary),
       ),
     );
   }

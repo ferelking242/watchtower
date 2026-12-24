@@ -342,7 +342,9 @@ class ReaderKeyboardHandler {
         return true;
 
       case LogicalKeyboardKey.channelUp:
-        if (onScrollUp != null) {
+        if (onZoomIn != null) {
+          onZoomIn!();
+        } else if (onScrollUp != null) {
           onScrollUp!();
         } else {
           onPreviousPage?.call();
@@ -350,7 +352,9 @@ class ReaderKeyboardHandler {
         return true;
 
       case LogicalKeyboardKey.channelDown:
-        if (onScrollDown != null) {
+        if (onZoomOut != null) {
+          onZoomOut!();
+        } else if (onScrollDown != null) {
           onScrollDown!();
         } else {
           onNextPage?.call();

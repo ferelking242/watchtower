@@ -30,9 +30,6 @@ enum TvReaderDirection { auto, rtl, ltr }
 /// Where the floating page counter sits when the TV chrome is hidden.
 enum TvPageIndicatorPosition { left, center, right }
 
-/// What the TV remote volume keys do in the reader.
-enum TvVolumeAction { zoom, scroll, page }
-
 /// TV-only reader preferences.
 ///
 /// They live in [SharedPreferences] instead of the Isar `Settings` record on
@@ -51,7 +48,6 @@ class TvReaderPrefs extends ChangeNotifier {
   static const _autoScrollKey = 'tv_reader_auto_scroll_v1';
   static const _panelSensitivityKey = 'tv_reader_panel_sensitivity_v1';
   static const _pageIndicatorKey = 'tv_reader_page_indicator_v1';
-  static const _volumeActionKey = 'tv_reader_volume_action_v1';
   static const _invertChannelKey = 'tv_reader_invert_channel_v1';
 
   SharedPreferences? _prefs;
@@ -62,7 +58,6 @@ class TvReaderPrefs extends ChangeNotifier {
   bool _wideAlone = true;
   TvReaderDirection _direction = TvReaderDirection.auto;
   TvPageIndicatorPosition _pageIndicator = TvPageIndicatorPosition.center;
-  TvVolumeAction _volumeAction = TvVolumeAction.scroll;
   bool _invertChannel = false;
 
   /// Auto-scroll speed in CSS pixels per second.
@@ -77,7 +72,6 @@ class TvReaderPrefs extends ChangeNotifier {
   bool get wideAlone => _wideAlone;
   TvReaderDirection get direction => _direction;
   TvPageIndicatorPosition get pageIndicator => _pageIndicator;
-  TvVolumeAction get volumeAction => _volumeAction;
   bool get invertChannel => _invertChannel;
   int get autoScrollPxPerSecond => _autoScroll;
   double get panelSensitivity => _panelSensitivity;
@@ -92,7 +86,6 @@ class TvReaderPrefs extends ChangeNotifier {
       _wideAlone = prefs.getBool(_wideKey) ?? _wideAlone;
       _direction = _parseDirection(prefs.getString(_directionKey));
       _pageIndicator = _parsePageIndicator(prefs.getString(_pageIndicatorKey));
-      _volumeAction = _parseVolumeAction(prefs.getString(_volumeActionKey));
       _invertChannel = prefs.getBool(_invertChannelKey) ?? _invertChannel;
       _autoScroll = (prefs.getInt(_autoScrollKey) ?? _autoScroll).clamp(8, 80);
       _panelSensitivity =
@@ -148,13 +141,6 @@ class TvReaderPrefs extends ChangeNotifier {
     await _prefs?.setString(_pageIndicatorKey, value.name);
   }
 
-  Future<void> setVolumeAction(TvVolumeAction value) async {
-    if (_volumeAction == value) return;
-    _volumeAction = value;
-    notifyListeners();
-    await _prefs?.setString(_volumeActionKey, value.name);
-  }
-
   Future<void> setInvertChannel(bool value) async {
     if (_invertChannel == value) return;
     _invertChannel = value;
@@ -200,13 +186,5 @@ class TvReaderPrefs extends ChangeNotifier {
       if (value.name == raw) return value;
     }
     return TvPageIndicatorPosition.center;
-  }
-
-  static TvVolumeAction _parseVolumeAction(String? raw) {
-    if (raw == null) return TvVolumeAction.scroll;
-    for (final value in TvVolumeAction.values) {
-      if (value.name == raw) return value;
-    }
-    return TvVolumeAction.scroll;
   }
 }
