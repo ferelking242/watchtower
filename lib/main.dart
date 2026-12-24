@@ -92,6 +92,8 @@ import 'package:watchtower/ui/widgets/desktop_shortcuts.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
 import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/ui/widgets/friendly_error_view.dart';
+import 'package:watchtower/ui/widgets/launch_recovery_view.dart';
+import 'package:watchtower/utils/tv.dart';
 import 'cli/watchtower_cli.dart'
     if (dart.library.js_interop) 'cli/watchtower_cli_stub.dart';
 import 'package:watchtower/modules/music/services/kv_store/kv_store.dart';
@@ -158,6 +160,23 @@ void _writeCliDiagnostic(String? message, {int? wrapWidth}) {
   }
 }
 
+/// Wall clock the whole pre-first-frame sequence may spend.
+///
+/// Every stage has a fallback, so once the budget is gone the optional ones are
+/// skipped instead of stacking their own caps: the sum used to reach three
+/// minutes, and a television left on the logo that long is exactly the "the app
+/// does not open, it does nothing" report. The stages the app cannot build a
+/// single screen without (the database, the Hive boxes) are marked required and
+/// keep their own cap.
+const Duration _kLaunchBudget = Duration(seconds: 8);
+
+/// Whether `runApp` has been reached. A launch that dies before this point
+/// leaves the native splash on screen with nothing behind it, so the zone
+/// handler paints [LaunchRecoveryView] instead.
+bool _launchHandedOff = false;
+
+final Stopwatch _launchClock = Stopwatch();
+
 /// Runs one startup stage behind its own error boundary and timer.
 ///
 /// Everything before `runApp` used to be a hard dependency of the launch. One
@@ -171,13 +190,24 @@ Future<void> _startupStage(
   String name,
   Future<void> Function() body, {
   Duration timeout = const Duration(seconds: 20),
+  bool required = false,
 }) async {
+  final remaining = _kLaunchBudget - _launchClock.elapsed;
+  if (!required && remaining <= Duration.zero) {
+    debugPrint('[startup] "$name" skipped — the launch budget was spent');
+    AppLogger.log(
+      'startup stage "$name" skipped: launch budget spent',
+      logLevel: LogLevel.warning,
+    );
+    return;
+  }
+  final cap = required || remaining > timeout ? timeout : remaining;
   final sw = Stopwatch()..start();
   // Written before the step runs: a native abort inside it leaves this phase
   // on disk for the next launch to report.
   await StartupBreadcrumb.mark(name);
   try {
-    await body().timeout(timeout);
+    await body().timeout(cap);
   } catch (e, st) {
     debugPrint(
       '[startup] "$name" failed after ${sw.elapsedMilliseconds} ms: $e',
@@ -197,6 +227,43 @@ Future<void> _startupStage(
       AppLogger.log('[startup] $name → ${ms}ms', logLevel: LogLevel.debug);
     }
   }
+}
+
+/// An in-memory database seeded with the default repositories.
+///
+/// The web build has no Isar and runs on this; a native launch whose database
+/// cannot be opened falls back to it rather than starting with no database at
+/// all, because every screen reads one. Nothing written to it is persisted.
+MockIsar buildMemoryIsar() {
+  const wtBase =
+      'https://raw.githubusercontent.com/ferelking242/watchtower-extensions/main';
+  return MockIsar()
+    ..seed<Settings>(
+      227,
+      Settings(
+        mangaExtensionsRepo: [
+          Repo(
+            jsonUrl: '$wtBase/index/manga.json',
+            name: 'Watchtower – Manga',
+            website: 'https://github.com/ferelking242/watchtower-extensions',
+          ),
+        ],
+        animeExtensionsRepo: [
+          Repo(
+            jsonUrl: '$wtBase/index/watch.json',
+            name: 'Watchtower – Watch',
+            website: 'https://github.com/ferelking242/watchtower-extensions',
+          ),
+        ],
+        novelExtensionsRepo: [
+          Repo(
+            jsonUrl: '$wtBase/index/novel.json',
+            name: 'Watchtower – Novels',
+            website: 'https://github.com/ferelking242/watchtower-extensions',
+          ),
+        ],
+      ),
+    );
 }
 
 /// Opens a Hive box, recovering from the corruption a kill-during-write leaves
@@ -251,6 +318,7 @@ void main(List<String> args) async {
       }
       final widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
       final splashClock = Stopwatch()..start();
+      _launchClock.start();
       // Read the previous launch's phase before the first `_startupStage`
       // overwrites it; otherwise every launch reports the phase it is
       // currently in as a crash from the previous one.
@@ -259,7 +327,13 @@ void main(List<String> args) async {
       // when its generator has run. This project ships a custom Flutter web
       // shell, so preserve/remove are only valid on native platforms.
       if (!kIsWeb) {
-        FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+        try {
+          FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+        } catch (e) {
+          // A missing splash bridge must not cost the launch: the native
+          // LaunchTheme already paints the logo.
+          debugPrint('[main] FlutterNativeSplash.preserve failed: $e');
+        }
       }
       // Detect real device RAM and apply adaptive image-cache limits.
       // Must run before any other init so the cache is sized correctly from
@@ -270,7 +344,7 @@ void main(List<String> args) async {
       await _startupStage(
         'device capabilities',
         DeviceCapabilities.initialize,
-        timeout: const Duration(seconds: 5),
+        timeout: const Duration(seconds: 3),
       );
       if (!kIsWeb && Platform.isLinux && runWebViewTitleBarWidget(args)) return;
 
@@ -396,38 +470,7 @@ void main(List<String> args) async {
       }
       final storage = StorageProvider();
       if (kIsWeb) {
-        const wtBase =
-            'https://raw.githubusercontent.com/ferelking242/watchtower-extensions/main';
-        final mockIsar = MockIsar()
-          ..seed<Settings>(
-            227,
-            Settings(
-              mangaExtensionsRepo: [
-                Repo(
-                  jsonUrl: '$wtBase/index/manga.json',
-                  name: 'Watchtower – Manga',
-                  website:
-                      'https://github.com/ferelking242/watchtower-extensions',
-                ),
-              ],
-              animeExtensionsRepo: [
-                Repo(
-                  jsonUrl: '$wtBase/index/watch.json',
-                  name: 'Watchtower – Watch',
-                  website:
-                      'https://github.com/ferelking242/watchtower-extensions',
-                ),
-              ],
-              novelExtensionsRepo: [
-                Repo(
-                  jsonUrl: '$wtBase/index/novel.json',
-                  name: 'Watchtower – Novels',
-                  website:
-                      'https://github.com/ferelking242/watchtower-extensions',
-                ),
-              ],
-            ),
-          );
+        final mockIsar = buildMemoryIsar();
         // Sync real data from remote server (if configured).
         // seedMockWebData removed — no fake demo data on production web build.
         await syncRemoteDataToMockIsar(mockIsar);
@@ -439,7 +482,7 @@ void main(List<String> args) async {
         // AutoBackupService for the snapshot layout.
         await _startupStage('auto-backup fresh-install restore', () async {
           await AutoBackupService.restoreOnFreshInstall();
-        }, timeout: const Duration(seconds: 60));
+        }, timeout: const Duration(seconds: 20), required: true);
         var dbReady = false;
         await _startupStage('database open', () async {
           try {
@@ -487,7 +530,21 @@ void main(List<String> args) async {
               );
             }
           }
-        }, timeout: const Duration(seconds: 60));
+        }, timeout: const Duration(seconds: 30), required: true);
+        if (!dbReady) {
+          // Last resort: every screen reads the database, so starting without
+          // one is not an option — it opens on the dark error page and the same
+          // thing happens on the next launch. An in-memory database seeded with
+          // the default repositories at least gives a working app the user can
+          // reach Settings and export from; nothing written to it is persisted,
+          // which the log states plainly.
+          isar = buildMemoryIsar();
+          AppLogger.log(
+            'initDB failed twice — running on an in-memory database for this '
+            'session, nothing will be saved',
+            logLevel: LogLevel.error,
+          );
+        }
         // Auto-réparation du record `Settings` : un record corrompu (ex. cache
         // de pages embarqué dont les préfixes de taille dépassent les octets
         // présents → `RangeError (length)` à la désérialisation) rendait
@@ -498,15 +555,19 @@ void main(List<String> args) async {
         // LateInitializationError out of `main()`, which is the very freeze
         // this block is here to prevent.
         if (dbReady) {
-          healSettingsRecord(isar: isar);
-          await migrateReaderDefaults(isar: isar);
-          // Same idea for the queue: one unreadable Download row made every
-          // queue read throw, and rows queued before the series snapshot
-          // existed kept showing under "Autre" with a placeholder cover.
-          // Both run in the background so a large queue never delays the
-          // first frame.
-          healDownloadsCollection(isar: isar);
-          unawaited(repairDownloadSnapshots(isar));
+          // Bounded: these are repairs, not migrations the app waits on. An
+          // Isar write wedged behind a full disk used to hold the splash.
+          await _startupStage('database healing', () async {
+            healSettingsRecord(isar: isar);
+            await migrateReaderDefaults(isar: isar);
+            // Same idea for the queue: one unreadable Download row made every
+            // queue read throw, and rows queued before the series snapshot
+            // existed kept showing under "Autre" with a placeholder cover.
+            // Both run in the background so a large queue never delays the
+            // first frame.
+            healDownloadsCollection(isar: isar);
+            unawaited(repairDownloadSnapshots(isar));
+          }, timeout: const Duration(seconds: 5), required: true);
         }
         // _ensureLocalSources() is intentionally deferred to _postLaunchInit().
         // Running it here (before runApp) triggers Isar Rust FFI string_to_bytes
@@ -534,14 +595,21 @@ void main(List<String> args) async {
         () => Hive.initFlutter(
           kIsWeb ? null : ((!kIsWeb && Platform.isAndroid) ? "" : hivePath),
         ),
-        timeout: const Duration(seconds: 10),
+        timeout: const Duration(seconds: 5),
+        required: true,
       );
-      Hive.registerAdapter(TrackSearchAdapter());
+      try {
+        Hive.registerAdapter(TrackSearchAdapter());
+      } catch (e) {
+        // Already registered (a second entry into main()); not a launch error.
+        debugPrint('[main] TrackSearchAdapter registration skipped: $e');
+      }
       // Independent boxes, opened concurrently: serially they would be one
       // file open after another on the splash path.
       await _startupStage(
         'tv reader preferences',
         TvReaderPrefs.instance.load,
+        timeout: const Duration(seconds: 3),
       );
       await _startupStage('hive boxes', () async {
         await Future.wait(
@@ -557,13 +625,14 @@ void main(List<String> args) async {
             'remote_controls',
           ].map(_openHiveBoxSafely),
         );
-      }, timeout: const Duration(seconds: 10));
+      }, timeout: const Duration(seconds: 8), required: true);
       // Fresh install: put the snapshotted preference boxes back before any
       // provider reads them. No-op on a normal launch.
       await _startupStage(
         'hive restore',
         AutoBackupService.restoreHiveBoxes,
-        timeout: const Duration(seconds: 15),
+        timeout: const Duration(seconds: 10),
+        required: true,
       );
 
       // --- Music module init ---
@@ -573,13 +642,13 @@ void main(List<String> args) async {
       await _startupStage(
         'music KV store',
         KVStoreService.initialize,
-        timeout: const Duration(seconds: 10),
+        timeout: const Duration(seconds: 6),
       );
       if (!kIsWeb) {
         await _startupStage(
           'encrypted KV store',
           EncryptedKvStoreService.initialize,
-          timeout: const Duration(seconds: 10),
+          timeout: const Duration(seconds: 5),
         );
       }
 
@@ -589,25 +658,26 @@ void main(List<String> args) async {
         await nfile_pin.PinService.init();
         await nfile_network.NetworkConnectionsService.init();
         await nfile_recycle.RecycleBinService.init();
-      }, timeout: const Duration(seconds: 10));
+      }, timeout: const Duration(seconds: 5));
 
       await _startupStage(
         'account profile',
         AccountStore.instance.load,
-        timeout: const Duration(seconds: 8),
+        timeout: const Duration(seconds: 4),
       );
       var onboardingDone = false;
       await _startupStage('onboarding state', () async {
         onboardingDone = await onboardingIsComplete();
-      }, timeout: const Duration(seconds: 5));
+      }, timeout: const Duration(seconds: 3));
       needsOnboarding = !onboardingDone;
       // Read the screen the previous run ended on before the router exists, so
       // the shell can open on the tab the user left instead of the first one.
       await _startupStage(
         'session restore',
         SessionRestore.instance.load,
-        timeout: const Duration(seconds: 5),
+        timeout: const Duration(seconds: 3),
       );
+      _launchHandedOff = true;
       runApp(
         MultiProvider(
           providers: [
@@ -654,6 +724,18 @@ void main(List<String> args) async {
               // is the prime suspect for the native heap aborts seen at launch.
               if (const bool.fromEnvironment('WT_SKIP_EXTENSION_POOL')) {
                 debugPrint('[startup] extension pool skipped (diagnostic)');
+                return;
+              }
+              // A television box — and any low-RAM phone — does not get a
+              // pre-started pool. Two isolates, each with a QuickJS runtime,
+              // its own Rust handle and its own intl data, spawned on top of
+              // the largest memory event of the session is what the native
+              // heap aborts at launch come from. `getIsolateService.get()`
+              // awaits the memoised `start()`, so the first extension call
+              // still finds a pool — it is simply built when the user asks for
+              // a source instead of while the shell is still settling.
+              if (isTvBuild || DeviceCapabilities.ramTier == 'low') {
+                debugPrint('[startup] extension pool left lazy for this device');
                 return;
               }
               await StartupBreadcrumb.mark('extension pool');
@@ -706,6 +788,17 @@ void main(List<String> args) async {
         'runZonedGuarded error: $msg\n$stack',
         logLevel: LogLevel.error,
       );
+      if (_launchHandedOff) return;
+      // The launch died before `runApp`. Left alone, the native splash is the
+      // last thing the user ever sees: no message, no button, "it does
+      // nothing". Paint a readable screen instead, and take the hand-off flag
+      // so a second error cannot stack another root.
+      _launchHandedOff = true;
+      try {
+        runApp(LaunchRecoveryView(detail: '$msg\n\n$stack'.trim()));
+      } catch (e) {
+        debugPrint('[runZonedGuarded] recovery view failed: $e');
+      }
     },
     // Dart print() bypasses debugPrint and writes directly to stdout otherwise.
     zoneSpecification: isCliInvocation
@@ -818,21 +911,31 @@ Future<void> _postLaunchInit(
 ) async {
   // Deferred from main() — see comment there. Runs after runApp() so iOS has
   // freed background-app memory before the first Isar Rust FFI string alloc.
+  //
+  // Deferred again, on a timer: this body runs before the first frame, and the
+  // two repairs below scan every installed source with its code blob in
+  // synchronous Isar transactions. On a television that is the opening stutter
+  // — the app appears and ignores the remote while the scan runs. None of the
+  // three is a prerequisite for painting the home screen.
   if (!kIsWeb) {
-    try {
-      _ensureLocalSources();
-      _repairShortSourceTypes();
-      _repairInstalledSourceFlags();
-    } catch (e, st) {
-      // Only reachable when initDB failed and the `isar` global is unset; it
-      // must not stop the rest of the deferred init from running.
-      AppLogger.log(
-        'startup source maintenance failed: $e',
-        logLevel: LogLevel.error,
-        error: e,
-        stackTrace: st,
-      );
-    }
+    unawaited(
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        try {
+          _ensureLocalSources();
+          _repairShortSourceTypes();
+          _repairInstalledSourceFlags();
+        } catch (e, st) {
+          // Only reachable when initDB failed and the `isar` global is unset;
+          // it must not stop the rest of the deferred init from running.
+          AppLogger.log(
+            'startup source maintenance failed: $e',
+            logLevel: LogLevel.error,
+            error: e,
+            stackTrace: st,
+          );
+        }
+      }),
+    );
   }
   // Daily-visit XP is a SharedPreferences write and nothing on the first
   // screen depends on it; it used to sit on the splash path.
