@@ -32,7 +32,8 @@ class _TvFocusRingState extends State<TvFocusRing>
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
-    )..repeat(reverse: true);
+      value: 1,
+    );
     FocusManager.instance.addListener(_scheduleUpdate);
     _scheduleUpdate();
   }
@@ -42,6 +43,31 @@ class _TvFocusRingState extends State<TvFocusRing>
     FocusManager.instance.removeListener(_scheduleUpdate);
     _pulse.dispose();
     super.dispose();
+  }
+
+  /// Breathes the ring a few times, then rests at full strength.
+  ///
+  /// The controller used to run `repeat()` from `initState`, which keeps a
+  /// frame scheduled for the entire session — on every screen, focused or not.
+  /// On a television box that is a warm GPU and a stutter in whatever is
+  /// scrolling underneath. Breathing once per focus move keeps the affordance
+  /// (the cursor visibly lands) without holding the pipe open forever.
+  void _breathe() {
+    if (_pulse.isAnimating) _pulse.stop();
+    _pulse.value = 0;
+    _pulse
+        .repeat(reverse: true, count: 3)
+        .whenComplete(() {
+          if (mounted) _pulse.value = 1;
+        })
+        .catchError((_) {
+          // Cancelled by the next focus move; the newer call owns the value.
+        });
+  }
+
+  void _rest() {
+    if (_pulse.isAnimating) _pulse.stop();
+    _pulse.value = 1;
   }
 
   void _scheduleUpdate() {
@@ -55,7 +81,10 @@ class _TvFocusRingState extends State<TvFocusRing>
     final focus = FocusManager.instance.primaryFocus;
     if (focus == null || focus is FocusScopeNode) {
       _tracked = null;
-      if (_rect != null) setState(() => _rect = null);
+      if (_rect != null) {
+        setState(() => _rect = null);
+        _rest();
+      }
       return;
     }
     final targetBox = focus.context?.findRenderObject() as RenderBox?;
@@ -67,7 +96,10 @@ class _TvFocusRingState extends State<TvFocusRing>
         !overlayBox.attached ||
         !targetBox.hasSize ||
         targetBox.size.isEmpty) {
-      if (_rect != null) setState(() => _rect = null);
+      if (_rect != null) {
+        setState(() => _rect = null);
+        _rest();
+      }
       return;
     }
 
@@ -79,12 +111,16 @@ class _TvFocusRingState extends State<TvFocusRing>
     if (next.width > overlayBox.size.width * 0.92 ||
         next.height > overlayBox.size.height * 0.92 ||
         !overlayBox.size.contains(next.center)) {
-      if (_rect != null) setState(() => _rect = null);
+      if (_rect != null) {
+        setState(() => _rect = null);
+        _rest();
+      }
       return;
     }
     if (_tracked != focus || _rect != next) {
       _tracked = focus;
       setState(() => _rect = next);
+      _breathe();
     }
   }
 

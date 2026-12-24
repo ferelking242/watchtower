@@ -48,6 +48,7 @@ import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
 import 'package:watchtower/modules/search/tv_search_widgets.dart';
 import 'package:watchtower/tv/tv_focus_ring.dart';
+import 'package:watchtower/tv/tv_ambient_backdrop.dart';
 import 'package:watchtower/tv/tv_ten_foot.dart';
 import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/utils/cached_network.dart';
@@ -6100,11 +6101,47 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   Widget build(BuildContext context) {
     // A television opens search as a page of its own: the 10-foot keypad and
     // the results cannot share a phone column, so the whole surface switches.
-    if (isTvUi(context) && _searching) return _buildTvSearchPage(context);
+    final tv = isTvUi(context);
+    if (tv && _searching) return _buildTvSearchPage(context);
     final width = MediaQuery.sizeOf(context).width;
-    return Center(
+    final page = Center(
       child: SizedBox(width: width, child: _buildMain(context)),
     );
+    if (!tv) return page;
+    // Only the television gets the ambient layer: it is a poster wall behind
+    // the catalogue, and a phone has neither the pixels nor the contrast for it.
+    final palette = MarketplacePalette.of(context);
+    return TvAmbientBackdrop(
+      background: palette.background,
+      accent: _ambientAccent(palette),
+      artworkUrl: _ambientArtwork(),
+      child: page,
+    );
+  }
+
+  /// Accent of the active tab, so the glow changes as the user swipes the tabs.
+  Color _ambientAccent(MarketplacePalette palette) {
+    const types = <MarketplaceTab, ItemType>{
+      MarketplaceTab.watch: ItemType.anime,
+      MarketplaceTab.manga: ItemType.manga,
+      MarketplaceTab.music: ItemType.music,
+      MarketplaceTab.games: ItemType.game,
+      MarketplaceTab.novels: ItemType.novel,
+      MarketplaceTab.short: ItemType.short,
+    };
+    if (_tab < 0 || _tab >= MarketplaceTab.values.length) return palette.accent;
+    final type = types[MarketplaceTab.values[_tab]];
+    return type == null ? palette.accent : palette.typeColor(type);
+  }
+
+  /// Artwork of the first featured source of the tab, used as the ambient
+  /// poster wall. Null when the tab publishes no banner at all.
+  String? _ambientArtwork() {
+    for (final entry in _featuredForTab(_tab)) {
+      final url = _bannerUrlFor(entry);
+      if (url != null) return url;
+    }
+    return null;
   }
 
   Widget _buildMain(BuildContext context) {
