@@ -60,7 +60,11 @@ class GithubReleaseAsset {
 }
 
 class AboutScreen extends ConsumerStatefulWidget {
-  const AboutScreen({super.key});
+  const AboutScreen({super.key, this.embedded = false});
+
+  /// True when the page is mounted inside the settings dock's right pane.
+  /// The pane already draws the title, so the hero app bar is skipped.
+  final bool embedded;
 
   @override
   ConsumerState<AboutScreen> createState() => _AboutScreenState();
@@ -148,12 +152,12 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
-      body: ref.watch(getPackageInfoProvider).when(
+    final content = ref.watch(getPackageInfoProvider).when(
             data: (data) => CustomScrollView(
               slivers: [
                 // ── Hero header ─────────────────────────────────────────────
-                SliverAppBar(
+                if (!widget.embedded)
+                  SliverAppBar(
                   expandedHeight: 200,
                   floating: true,
                   pinned: true,
@@ -566,8 +570,10 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             ),
             error: (error, stackTrace) => ErrorWidget(error),
             loading: () => const ProgressCenter(),
-          ),
-    );
+          );
+
+    if (widget.embedded) return content;
+    return Scaffold(body: content);
   }
 }
 

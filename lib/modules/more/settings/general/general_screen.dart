@@ -9,6 +9,7 @@ import 'package:watchtower/modules/more/settings/general/providers/general_state
 import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/http/doh/doh_providers.dart';
+import 'package:watchtower/services/session_restore.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -141,6 +142,19 @@ class GeneralScreen extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
+
+              const Divider(height: 8, indent: 16, endIndent: 16),
+
+              // ── DÉMARRAGE ───────────────────────────────────────────────
+              _SectionHeader(
+                icon: Broken.play,
+                label: Localizations.localeOf(context).languageCode == 'fr'
+                    ? 'Démarrage'
+                    : 'Startup',
+                colorScheme: colorScheme,
+              ),
+
+              const _SessionRestoreTile(),
 
               const Divider(height: 8, indent: 16, endIndent: 16),
 
@@ -381,6 +395,50 @@ class GeneralScreen extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Toggles the launch snapshot that reopens the last screen.
+class _SessionRestoreTile extends StatefulWidget {
+  const _SessionRestoreTile();
+
+  @override
+  State<_SessionRestoreTile> createState() => _SessionRestoreTileState();
+}
+
+class _SessionRestoreTileState extends State<_SessionRestoreTile> {
+  bool? _enabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _enabled = SessionRestore.instance.enabled;
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    setState(() => _enabled = value);
+    await SessionRestore.instance.setEnabled(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final french = Localizations.localeOf(context).languageCode == 'fr';
+    return SwitchListTile(
+      secondary: const Icon(Broken.refresh),
+      value: _enabled ?? true,
+      title: Text(
+        french ? 'Rouvrir la dernière page' : 'Reopen the last screen',
+      ),
+      subtitle: Text(
+        french
+            ? "L'app reprend exactement là où vous l'avez quittée"
+            : 'The app resumes exactly where you left it',
+        style: const TextStyle(fontSize: 11),
+      ),
+      onChanged: _enabled == null ? null : _setEnabled,
     );
   }
 }

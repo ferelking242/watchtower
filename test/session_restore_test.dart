@@ -148,5 +148,67 @@ void main() {
       expect(SessionRestore.instance.pendingTab, '/AnimeLibrary');
       expect(SessionRestore.instance.snapshot!.kind, 'animePlayer');
     });
+
+    test('a disabled preference drops the stored screen and stops recording',
+        () async {
+      SharedPreferences.setMockInitialValues({
+        'session.restore.enabled': false,
+        'session.restore.v1': jsonEncode({
+          'kind': 'mangaReader',
+          'args': {'chapterId': 5},
+          'tab': '/MangaLibrary',
+          'at': DateTime.now().millisecondsSinceEpoch,
+        }),
+      });
+      final restore = SessionRestore.instance;
+
+      await restore.load();
+
+      expect(restore.enabled, isFalse);
+      expect(restore.pendingTab, isNull);
+      expect(restore.snapshot, isNull);
+      expect(
+        (await SharedPreferences.getInstance()).getString('session.restore.v1'),
+        isNull,
+      );
+
+      restore.observeBaseLocation('/MangaLibrary', isBaseLayer: true);
+      restore.noteScreen('mangaReader', {'chapterId': 7});
+
+      expect(restore.snapshot, isNull);
+      expect(restore.pendingTab, isNull);
+    });
+
+    test('turning the option off clears the saved snapshot', () async {
+      final restore = SessionRestore.instance;
+      restore.observeBaseLocation('/MangaLibrary', isBaseLayer: true);
+      restore.noteScreen('mangaReader', {'chapterId': 7});
+      await restore.flush();
+
+      await restore.setEnabled(false);
+
+      expect(restore.enabled, isFalse);
+      expect(restore.snapshot, isNull);
+      expect(restore.pendingTab, isNull);
+      expect(
+        (await SharedPreferences.getInstance()).getString('session.restore.v1'),
+        isNull,
+      );
+    });
+
+    test('turning the option back on saves the current tab', () async {
+      final restore = SessionRestore.instance;
+      restore.observeBaseLocation('/AnimeLibrary', isBaseLayer: true);
+      await restore.setEnabled(false);
+      await restore.setEnabled(true);
+      await restore.flush();
+
+      expect(restore.enabled, isTrue);
+      expect(restore.pendingTab, '/AnimeLibrary');
+      expect(
+        (await SharedPreferences.getInstance()).getString('session.restore.v1'),
+        isNotNull,
+      );
+    });
   });
 }

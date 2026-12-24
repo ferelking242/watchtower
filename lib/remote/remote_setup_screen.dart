@@ -15,7 +15,8 @@ import 'package:watchtower/providers/l10n_providers.dart';
   /// Saves the URL and API key so future visits reconnect automatically.
   class RemoteSetupScreen extends StatefulWidget {
     final VoidCallback? onConnected;
-    const RemoteSetupScreen({super.key, this.onConnected});
+    final bool embedded;
+    const RemoteSetupScreen({super.key, this.onConnected, this.embedded = false});
 
     @override
     State<RemoteSetupScreen> createState() => _RemoteSetupScreenState();
@@ -148,8 +149,7 @@ import 'package:watchtower/providers/l10n_providers.dart';
 
     @override
     Widget build(BuildContext context) {
-      return Scaffold(
-        body: Center(
+      final content = Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 480),
             child: Padding(
@@ -278,8 +278,9 @@ import 'package:watchtower/providers/l10n_providers.dart';
               ),
             ),
           ),
-        ),
-      );
+        );
+      if (widget.embedded) return content;
+      return Scaffold(body: content);
     }
   }
   

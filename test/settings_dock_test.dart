@@ -5,9 +5,13 @@ import 'package:go_router/go_router.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
+import 'package:watchtower/modules/more/about/about_screen.dart';
+import 'package:watchtower/modules/more/settings/downloads/local_source_import_page.dart';
 import 'package:watchtower/modules/more/settings/settings_dock_screen.dart';
 import 'package:watchtower/modules/more/settings/settings_hub_items.dart';
 import 'package:watchtower/modules/more/settings/tv/remote_mockup.dart';
+import 'package:watchtower/modules/music/music_discovery_screen.dart';
+import 'package:watchtower/remote/remote_mode_screen.dart';
 import 'package:watchtower/tv/seanime_sidebar.dart';
 import 'package:watchtower/tv/tv_search_entry.dart';
 
@@ -16,11 +20,11 @@ import 'package:watchtower/tv/tv_search_entry.dart';
 /// do not need the Isar database.
 void main() {
   const fallback = SettingsHubItem(
-    title: 'Sources locales',
-    subtitle: 'Dossiers de la machine',
+    title: 'Page inconnue',
+    subtitle: 'Aucune page associée',
     icon: Broken.folder_open,
     keywords: ['dossier', 'stockage'],
-    route: '/localSources',
+    route: '/unknownSettingsPage',
     group: SettingsHubGroup.device,
   );
   const controllers = SettingsHubItem(
@@ -36,7 +40,7 @@ void main() {
     subtitle: 'Version et licences',
     icon: Broken.info_circle,
     keywords: ['version'],
-    route: '/localSources',
+    route: '/about',
     group: SettingsHubGroup.system,
   );
   const items = [fallback, controllers, about];
@@ -97,15 +101,16 @@ void main() {
         )
         .map((t) => t.message)
         .toList();
-    expect(tooltips, containsAll(['Sources locales', 'Contrôleurs', 'À propos']));
+    expect(tooltips, containsAll(['Page inconnue', 'Contrôleurs', 'À propos']));
   });
 
   testWidgets('picking a category swaps the right pane in place', (tester) async {
     await pumpDock(tester);
 
-    // A page that needs route arguments cannot be built from its name alone:
-    // the pane offers a way in instead of breaking.
-    expect(find.byType(FilledButton), findsOneWidget);
+    // An unmapped route never asks the user to open another page: the pane
+    // says so in place.
+    expect(find.text('Cette page ne peut pas être affichée ici.'), findsOneWidget);
+    expect(find.byType(FilledButton), findsNothing);
 
     await tester.tap(entry(Broken.game));
     await tester.pumpAndSettle();
@@ -148,6 +153,14 @@ void main() {
     expect(find.byType(TvSearchEntry), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(tester.getSize(find.byType(SeanimeSidebar)).width, kSeanimeRailWidth);
+  });
+
+  test('every hub route resolves to an inline page', () {
+    expect(settingsPageFor('/localSources'), isA<LocalBrowserPage>());
+    expect(settingsPageFor('/MusicHubSettings'), isA<MusicDiscoveryScreen>());
+    expect(settingsPageFor('/remoteMode'), isA<RemoteModeScreen>());
+    expect(settingsPageFor('/about'), isA<AboutScreen>());
+    expect(settingsPageFor('/unknownSettingsPage'), isNull);
   });
 
   testWidgets('the hub offers the controllers only on television and desktop', (

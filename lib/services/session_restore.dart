@@ -77,15 +77,57 @@ class SessionRestore {
   static final SessionRestore instance = SessionRestore._();
 
   static const _prefsKey = 'session.restore.v1';
+  static const _enabledKey = 'session.restore.enabled';
   static const _maxAge = Duration(days: 7);
   static const _flushDelay = Duration(milliseconds: 400);
   static const _cleanRestartMarker = 'clean_restart.flag';
 
   SessionSnapshot? _snapshot;
   String _tab = '/Library';
+  bool _enabled = true;
   Timer? _flushTimer;
   Timer? _restoreWindow;
   bool _restoring = false;
+
+  /// Whether the next launch may reopen the screen the user left.
+  bool get enabled => _enabled;
+
+  /// Reads the stored preference. Called from `load()` before the router is
+  /// built, so `pendingTab` can stay null when the feature is off.
+  Future<bool> readEnabled() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _enabled = prefs.getBool(_enabledKey) ?? true;
+    } catch (_) {
+      _enabled = true;
+    }
+    return _enabled;
+  }
+
+  Future<void> setEnabled(bool value) async {
+    _enabled = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_enabledKey, value);
+      if (value) {
+        _snapshot = SessionSnapshot(
+          kind: 'tab',
+          tab: _tab,
+          savedAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
+        _scheduleFlush();
+      } else {
+        _snapshot = null;
+        await prefs.remove(_prefsKey);
+      }
+    } catch (error) {
+      AppLogger.log(
+        'Session restore: could not save the enabled preference',
+        logLevel: LogLevel.debug,
+        error: error,
+      );
+    }
+  }
 
   /// True while a restored screen is being built. A widget error in that
   /// window means the screen itself is broken, so the next launch must not
@@ -94,7 +136,7 @@ class SessionRestore {
 
   /// Read once from disk in `main()` before `runApp`, so the router can start
   /// on the tab the user left instead of the first dock item.
-  String? get pendingTab => _snapshot?.tab;
+  String? get pendingTab => _enabled ? _snapshot?.tab : null;
 
   SessionSnapshot? get snapshot => _snapshot;
 
@@ -103,6 +145,11 @@ class SessionRestore {
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      _enabled = prefs.getBool(_enabledKey) ?? true;
+      if (!_enabled) {
+        await prefs.remove(_prefsKey);
+        return;
+      }
       if (!kIsWeb) {
         try {
           final support = await getApplicationSupportDirectory();
@@ -138,8 +185,9 @@ class SessionRestore {
   /// drops any pending screen: the user is back on a base page.
   void observeBaseLocation(String location, {required bool isBaseLayer}) {
     if (!isBaseLayer || location.isEmpty) return;
-    if (location == _tab && _snapshot?.restorable != true) return;
+    final changed = location != _tab || _snapshot?.restorable == true;
     _tab = location;
+    if (!_enabled || !changed) return;
     _snapshot = SessionSnapshot(
       kind: 'tab',
       tab: location,
@@ -150,6 +198,7 @@ class SessionRestore {
 
   /// Records the screen that is now on top. [args] must stay JSON-encodable.
   void noteScreen(String kind, [Map<String, Object?> args = const {}]) {
+    if (!_enabled) return;
     final snapshot = SessionSnapshot(
       kind: kind,
       args: args,
@@ -172,6 +221,7 @@ class SessionRestore {
     _restoring = false;
     _snapshot = null;
     _tab = '/Library';
+    _enabled = true;
   }
 
   /// Forget everything: used when the screen could not be reopened anyway.
@@ -179,6 +229,10 @@ class SessionRestore {
     _restoreWindow?.cancel();
     _restoreWindow = null;
     _restoring = false;
+    if (!_enabled) {
+      _snapshot = null;
+      return;
+    }
     _snapshot = SessionSnapshot(
       kind: 'tab',
       tab: _tab,
@@ -203,6 +257,7 @@ class SessionRestore {
   Future<void> flush() async {
     _flushTimer?.cancel();
     _flushTimer = null;
+    if (!_enabled) return;
     final snapshot = _snapshot;
     if (snapshot == null) return;
     try {
@@ -220,6 +275,7 @@ class SessionRestore {
   /// Reopens the screen recorded by the previous run, if it can still be
   /// rebuilt. Returns the route that was pushed, or null when nothing was.
   Future<String?> restore(GoRouter router) async {
+    if (!_enabled) return null;
     final snapshot = _snapshot;
     if (snapshot == null || !snapshot.restorable) return null;
     try {

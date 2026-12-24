@@ -6,19 +6,24 @@ import 'package:watchtower/remote/remote_mode_provider.dart';
   import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 
   class RemoteModeScreen extends ConsumerWidget {
-    const RemoteModeScreen({super.key});
+    const RemoteModeScreen({super.key, this.embedded = false});
+
+    /// True inside the settings dock, which already names the page.
+    final bool embedded;
 
     @override
     Widget build(BuildContext context, WidgetRef ref) {
       final state = ref.watch(remoteModeProvider);
+      final body = state.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, stack) => _ErrorFullPage(error: e.toString()),
+        data: (s) => _Body(state: s),
+      );
 
+      if (embedded) return body;
       return Scaffold(
         appBar: AppBar(title: Text(context.l10n.settings_remote_mode)),
-        body: state.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, stack) => _ErrorFullPage(error: e.toString()),
-          data: (s) => _Body(state: s),
-        ),
+        body: body,
       );
     }
   }

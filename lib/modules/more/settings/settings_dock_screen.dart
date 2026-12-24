@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:watchtower/tv/tv_search_entry.dart';
 import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/models/manga.dart';
+import 'package:watchtower/modules/more/about/about_screen.dart';
 import 'package:watchtower/modules/more/data_and_storage/auto_backup_settings_screen.dart';
 import 'package:watchtower/modules/more/settings/advanced/advanced_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/appearance_screen.dart';
 import 'package:watchtower/modules/more/settings/browse/browse_screen.dart';
 import 'package:watchtower/modules/more/settings/downloads/downloads_screen.dart';
+import 'package:watchtower/modules/more/settings/downloads/local_source_import_page.dart';
 import 'package:watchtower/modules/more/settings/general/general_screen.dart';
+import 'package:watchtower/modules/music/music_discovery_screen.dart';
+import 'package:watchtower/remote/remote_mode_screen.dart';
+import 'package:watchtower/remote/remote_setup_screen.dart';
 import 'package:watchtower/modules/more/settings/library/library_settings_screen.dart';
 import 'package:watchtower/modules/more/settings/player/player_overview_screen.dart';
 import 'package:watchtower/modules/more/settings/reader/reader_screen.dart';
@@ -24,9 +28,8 @@ import 'package:watchtower/tv/seanime_sidebar.dart';
 
 /// The page behind a hub entry, mounted beside the dock instead of pushed.
 ///
-/// Everything the hub offers is a plain, argument-free screen, so the same
-/// widget the router builds can be shown inline. Entries that need route
-/// arguments (local folders, the music hub) return null and keep navigating.
+/// Every entry is shown inline: the pane is the destination, so there is no
+/// "open" step and no second window to come back from.
 Widget? settingsPageFor(String route) => switch (route) {
   '/general' => const GeneralScreen(),
   '/appearance' => const AppearanceScreen(),
@@ -41,8 +44,11 @@ Widget? settingsPageFor(String route) => switch (route) {
   '/security' => const SecurityScreen(),
   '/advanced' => const AdvancedScreen(),
   '/remoteControls' => const RemoteControlsScreen(),
-  // `/remoteMode` and `/about` bring their own app bar, so they would show two
-  // titles inside the pane. They keep the full-page path.
+  '/localSources' => const LocalBrowserPage(itemType: ItemType.manga),
+  '/MusicHubSettings' => const MusicDiscoveryScreen(initialRoute: 'settings'),
+  '/remoteMode' => const RemoteModeScreen(embedded: true),
+  '/remoteSetup' => const RemoteSetupScreen(embedded: true),
+  '/about' => const AboutScreen(embedded: true),
   _ => null,
 };
 
@@ -277,14 +283,6 @@ class _Pane extends StatelessWidget {
                         onChanged: onSearchChanged,
                       ),
               ),
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: Localizations.localeOf(context).languageCode == 'fr'
-                    ? 'Ouvrir en pleine page'
-                    : 'Open full page',
-                icon: const Icon(Broken.maximize_4),
-                onPressed: () => context.push(item.route),
-              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -293,14 +291,14 @@ class _Pane extends StatelessWidget {
             // of ListTiles, which paint their ink on the nearest Material and
             // assert when a coloured box hides it.
             child: Material(
-              color: cs.surfaceContainerLowest,
+              color: Theme.of(context).scaffoldBackgroundColor,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
                 side: BorderSide(color: cs.outlineVariant),
               ),
               clipBehavior: Clip.antiAlias,
               child: page == null
-                  ? _OpenFullPage(item: item)
+                  ? _UnavailablePage(item: item)
                   : SettingsHostScope(
                       key: ValueKey(selectedKey),
                       embedded: true,
@@ -314,16 +312,17 @@ class _Pane extends StatelessWidget {
   }
 }
 
-/// Shown for the few pages that need route arguments. They cannot be built
-/// from a route name alone, so the pane offers a single clear way in.
-class _OpenFullPage extends StatelessWidget {
-  const _OpenFullPage({required this.item});
+/// Shown only if a hub entry has no inline page mapping. The pane never sends
+/// the user to a separate "open" screen: the settings map is the page.
+class _UnavailablePage extends StatelessWidget {
+  const _UnavailablePage({required this.item});
 
   final SettingsHubItem item;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final french = Localizations.localeOf(context).languageCode == 'fr';
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -338,19 +337,11 @@ class _OpenFullPage extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              item.subtitle,
+              french
+                  ? 'Cette page ne peut pas être affichée ici.'
+                  : 'This page cannot be shown here.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: () => context.push(item.route),
-              icon: const Icon(Broken.arrow_right_3),
-              label: Text(
-                Localizations.localeOf(context).languageCode == 'fr'
-                    ? 'Ouvrir'
-                    : 'Open',
-              ),
             ),
           ],
         ),
