@@ -11,6 +11,7 @@ import 'package:watchtower/modules/main_view/widgets/reotaku_menu_sheet.dart';
 import 'package:watchtower/modules/main_view/widgets/watchtower_brand_mark.dart';
 import 'package:watchtower/modules/updates/notifications_sheet.dart';
 import 'package:watchtower/tv/tv_ten_foot.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Shared top bar used by the library and the discovery hub.
 class WatchtowerHeader extends ConsumerWidget {
@@ -39,6 +40,7 @@ class WatchtowerHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final tv = isTvUi(context);
     return Padding(
       padding: padding,
       child: Row(
@@ -58,17 +60,17 @@ class WatchtowerHeader extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: tv ? 14 : 8),
           WatchtowerTopBarIcon(
             icon: onSearch != null ? Broken.search_normal_1 : Broken.menu_1,
-            iconSize: 24,
+            iconSize: tv ? 28 : 24,
             onTap: onSearch ?? () => showReOtakuMenuSheet(context),
           ),
-          const SizedBox(width: 6),
-          const _NotificationBell(),
-          const SizedBox(width: 6),
+          SizedBox(width: tv ? 10 : 6),
+          _NotificationBell(iconSize: tv ? 28 : 24),
+          SizedBox(width: tv ? 10 : 6),
           Account3DButton(
-            size: 42,
+            size: tv ? 52 : 42,
             onTap: () => showAccountSheet(
               context,
               marketplaceOptions: accountOptions,
@@ -81,7 +83,9 @@ class WatchtowerHeader extends ConsumerWidget {
 }
 
 class _NotificationBell extends StatelessWidget {
-  const _NotificationBell();
+  const _NotificationBell({this.iconSize = 24});
+
+  final double iconSize;
 
   /// The bell is drawn before the database is guaranteed to be open (first
   /// frame, tests, headless hosts), so the stream is optional rather than a
@@ -102,7 +106,7 @@ class _NotificationBell extends StatelessWidget {
         final count = snapshot.data?.length ?? 0;
         return WatchtowerTopBarIcon(
           icon: Broken.notification_1,
-          iconSize: 24,
+          iconSize: iconSize,
           badgeCount: count,
           onTap: () => showNotificationsSheet(context),
         );
@@ -129,12 +133,13 @@ class WatchtowerTopBarIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final iconWidget = Icon(icon, size: iconSize, color: cs.primary);
+    final box = isTvUi(context) ? 48.0 : 40.0;
     return TvTapRow(
       onTap: onTap,
-      borderRadius: 20,
+      borderRadius: box / 2,
       child: SizedBox(
-        width: 40,
-        height: 40,
+        width: box,
+        height: box,
         child: Center(
           child: badgeCount > 0
               ? Badge(

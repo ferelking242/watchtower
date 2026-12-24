@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
@@ -66,7 +67,6 @@ class TvSearchEntry extends StatefulWidget {
 class _TvSearchEntryState extends State<TvSearchEntry> {
   late final FocusNode _focus = widget.focusNode ?? FocusNode();
   late final bool _ownsFocus = widget.focusNode == null;
-  bool _focused = false;
 
   TextEditingController get _controller => widget.controller;
 
@@ -137,62 +137,65 @@ class _TvSearchEntryState extends State<TvSearchEntry> {
     return Semantics(
       button: true,
       label: widget.hint,
-      child: InkWell(
+      child: FocusableActionDetector(
         focusNode: _focus,
         autofocus: widget.autofocus,
-        onTap: _activate,
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        focusColor: Colors.transparent,
-        hoverColor: Colors.transparent,
-        onFocusChange: (focused) {
-          if (mounted && focused != _focused) {
-            setState(() => _focused = focused);
-          }
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
         },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          height: widget.height,
-          padding: widget.padding,
-          decoration: widget.decorated
-              ? BoxDecoration(
-                  color: _focused
-                      ? accent.withValues(alpha: 0.10)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(widget.borderRadius),
-                  border: Border.all(
-                    color: _focused ? accent : outline,
-                    width: _focused ? 1.5 : 1,
-                  ),
-                )
-              : null,
-          child: Row(
-            children: [
-              Icon(
-                Broken.search_normal,
-                size: 18,
-                color: foreground.withValues(alpha: _focused ? 0.95 : 0.65),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  shown,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: isHint
-                        ? foreground.withValues(alpha: 0.5)
-                        : foreground,
-                    fontSize: 14.5,
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _activate();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _activate,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            height: widget.height,
+            padding: widget.padding,
+            decoration: widget.decorated
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(widget.borderRadius),
+                    border: Border.all(color: outline),
+                  )
+                : null,
+            child: Row(
+              children: [
+                Icon(
+                  Broken.search_normal,
+                  size: 18,
+                  color: foreground.withValues(alpha: 0.65),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    shown,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isHint
+                          ? foreground.withValues(alpha: 0.5)
+                          : foreground,
+                      fontSize: 14.5,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.keyboard_rounded,
-                size: 18,
-                color: foreground.withValues(alpha: _focused ? 0.8 : 0.35),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.keyboard_rounded,
+                  size: 18,
+                  color: accent.withValues(alpha: 0.55),
+                ),
+              ],
+            ),
           ),
         ),
       ),

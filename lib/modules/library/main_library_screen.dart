@@ -25,8 +25,10 @@ import 'package:watchtower/modules/widgets/manga_image_card_widget.dart';
 import 'package:watchtower/modules/more/categories/providers/isar_providers.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/services/library_updater.dart';
+import 'package:watchtower/tv/tv_search_entry.dart';
 import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/utils/tv.dart';
 
 // ─── Type tabs ───────────────────────────────────────────────────────────────
 // Two pages of three tabs, including vertical short dramas.
@@ -326,60 +328,75 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
       child: Row(
         children: [
           Expanded(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 15),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(23),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Broken.search_normal_1,
-                    size: 19,
-                    color: cs.primary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      focusNode: _searchFocus,
-                      textInputAction: TextInputAction.search,
-                      onChanged: (_) => setState(() {}),
-                      style: TextStyle(fontSize: 16, color: cs.onSurface),
-                      cursorColor: cs.primary,
-                      decoration: InputDecoration(
-                        isCollapsed: true,
-                        border: InputBorder.none,
-                        hintText: l10n.library_search_hint,
-                        hintStyle: TextStyle(
-                          fontSize: 16,
-                          color: cs.onSurface.withValues(alpha: 0.5),
-                        ),
-                      ),
+            child: isTvUi(context)
+                ? TvSearchEntry(
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    hint: l10n.library_search_hint,
+                    height: 46,
+                    borderRadius: 23,
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                    foregroundColor: cs.onSurface,
+                    accentColor: cs.primary,
+                    onChanged: (_) => setState(() {}),
+                  )
+                : AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(23),
                     ),
-                  ),
-                  if (_searchController.text.isNotEmpty)
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        _searchController.clear();
-                        setState(() {});
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Icon(
-                          Broken.close_circle,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Broken.search_normal_1,
                           size: 19,
-                          color: cs.primary.withValues(alpha: 0.8),
+                          color: cs.primary,
                         ),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            textInputAction: TextInputAction.search,
+                            onChanged: (_) => setState(() {}),
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: cs.onSurface,
+                            ),
+                            cursorColor: cs.primary,
+                            decoration: InputDecoration(
+                              isCollapsed: true,
+                              border: InputBorder.none,
+                              hintText: l10n.library_search_hint,
+                              hintStyle: TextStyle(
+                                fontSize: 16,
+                                color: cs.onSurface.withValues(alpha: 0.5),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_searchController.text.isNotEmpty)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Icon(
+                                Broken.close_circle,
+                                size: 19,
+                                color: cs.primary.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            ),
+                  ),
           ),
           const SizedBox(width: 10),
           if (type == null || settings == null)
@@ -438,45 +455,48 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     final isSelecting =
         ref.watch(isLongPressedStateProvider) ||
         ref.watch(mangasListStateProvider).isNotEmpty;
-    return SafeArea(
-      bottom: false,
-      child: PopScope(
-        canPop: !isSelecting && _searchController.text.isEmpty,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) return;
-          if (_searchController.text.isNotEmpty) {
-            _searchController.clear();
-            _searchFocus.unfocus();
-            setState(() {});
-            return;
-          }
-          if (isSelecting) {
-            ref.read(mangasListStateProvider.notifier).clear();
-            ref.read(isLongPressedStateProvider.notifier).update(false);
-          }
-        },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const WatchtowerHeader(),
-            _buildHeader(l10n, cs, mangaList, entries),
-            _buildTabs(l10n, cs, entries),
-            const SizedBox(height: 12),
-            if (_currentType != ItemType.game) _buildTools(l10n, cs, entries),
-            Expanded(
-              child: _currentType == ItemType.game
-                  ? const GameLibraryPanel()
-                  : LibraryScreen(
-                      key: ValueKey('lib_${_currentType.name}'),
-                      itemType: _currentType,
-                      presetInput: null,
-                      hideOwnAppBar: true,
-                      externalSearchQuery: _searchController.text,
-                      externalCategoryId: -1,
-                      reotakuLayout: true,
-                    ),
-            ),
-          ],
+    return ColoredBox(
+      color: cs.surface,
+      child: SafeArea(
+        bottom: false,
+        child: PopScope(
+          canPop: !isSelecting && _searchController.text.isEmpty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (_searchController.text.isNotEmpty) {
+              _searchController.clear();
+              _searchFocus.unfocus();
+              setState(() {});
+              return;
+            }
+            if (isSelecting) {
+              ref.read(mangasListStateProvider.notifier).clear();
+              ref.read(isLongPressedStateProvider.notifier).update(false);
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const WatchtowerHeader(),
+              _buildHeader(l10n, cs, mangaList, entries),
+              _buildTabs(l10n, cs, entries),
+              const SizedBox(height: 12),
+              if (_currentType != ItemType.game) _buildTools(l10n, cs, entries),
+              Expanded(
+                child: _currentType == ItemType.game
+                    ? const GameLibraryPanel()
+                    : LibraryScreen(
+                        key: ValueKey('lib_${_currentType.name}'),
+                        itemType: _currentType,
+                        presetInput: null,
+                        hideOwnAppBar: true,
+                        externalSearchQuery: _searchController.text,
+                        externalCategoryId: -1,
+                        reotakuLayout: true,
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );

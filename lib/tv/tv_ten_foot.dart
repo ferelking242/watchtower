@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:watchtower/tv/tv_focus_guard.dart';
-import 'package:watchtower/tv/tv_focus_ring.dart';
 import 'package:watchtower/utils/tv.dart';
 
 /// Ten-foot sizing for every surface that opens above a page.
@@ -188,39 +188,36 @@ class TvTapRow extends StatefulWidget {
 }
 
 class _TvTapRowState extends State<TvTapRow> {
-  bool _focused = false;
-
   @override
   Widget build(BuildContext context) {
-    final tv = isTvUi(context);
     return Semantics(
       button: widget.onTap != null,
       label: widget.semanticLabel,
-      child: InkWell(
-        onTap: widget.onTap,
+      child: FocusableActionDetector(
         autofocus: widget.autofocus,
-        canRequestFocus: widget.onTap != null,
-        focusColor: Colors.transparent,
-        borderRadius: BorderRadius.circular(widget.borderRadius),
-        onFocusChange: tv
-            ? (focused) {
-                if (mounted && focused != _focused) {
-                  setState(() => _focused = focused);
-                }
-              }
-            : null,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            border: Border.all(
-              color: _focused ? kTvFocusGold : Colors.transparent,
-              width: _focused ? 2 : 0,
-            ),
-            color: _focused
-                ? kTvFocusGold.withValues(alpha: 0.14)
-                : Colors.transparent,
+        enabled: widget.onTap != null,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap?.call();
+              return null;
+            },
           ),
+        },
+        // The gold ring is painted once, by the app-level TvFocusRing. A second
+        // border here made two cursors move together.
+        child: InkWell(
+          onTap: widget.onTap,
+          canRequestFocus: false,
+          focusColor: Colors.transparent,
+          hoverColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(widget.borderRadius),
           child: widget.child,
         ),
       ),

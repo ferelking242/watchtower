@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
-import 'package:watchtower/tv/tv_focus_ring.dart';
 
 /// Minimal "Correction auto" switch of the television search bar.
 ///
@@ -23,8 +22,6 @@ class TvAutocorrectPill extends StatefulWidget {
 }
 
 class _TvAutocorrectPillState extends State<TvAutocorrectPill> {
-  bool _focused = false;
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -38,20 +35,12 @@ class _TvAutocorrectPillState extends State<TvAutocorrectPill> {
           onTap: () => widget.onChanged(!widget.active),
           focusColor: Colors.transparent,
           borderRadius: BorderRadius.circular(9),
-          onFocusChange: (focused) {
-            if (mounted && focused != _focused) {
-              setState(() => _focused = focused);
-            }
-          },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: cs.onSurface.withValues(alpha: .06),
-              border: Border.all(
-                color: _focused ? kTvFocusGold : cs.outlineVariant,
-                width: _focused ? 2 : 1,
-              ),
+              border: Border.all(color: cs.outlineVariant),
               borderRadius: BorderRadius.circular(9),
             ),
             child: Row(

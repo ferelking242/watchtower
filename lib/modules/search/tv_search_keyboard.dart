@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:watchtower/tv/tv_focus_ring.dart';
-
 /// Letter sets of the numeric keypad used by old phones.
 ///
 /// 2–6 and 8 carry three letters, 7 and 9 carry four. This mapping is only
@@ -544,8 +542,6 @@ class _TvKey extends StatefulWidget {
 }
 
 class _TvKeyState extends State<_TvKey> {
-  bool _focused = false;
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -558,26 +554,16 @@ class _TvKeyState extends State<_TvKey> {
         child: InkWell(
           autofocus: widget.autofocus,
           onTap: widget.onTap,
-          onFocusChange: (focused) {
-            if (mounted && focused != _focused) {
-              setState(() => _focused = focused);
-            }
-            widget.onFocusChange?.call(focused);
-          },
+          onFocusChange: widget.onFocusChange,
           focusColor: Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: _focused
-                  ? kTvFocusGold.withValues(alpha: .24)
-                  : cs.onSurface.withValues(alpha: .06),
+              color: cs.onSurface.withValues(alpha: .06),
               border: Border.all(
-                color: _focused
-                    ? kTvFocusGold
-                    : cs.outlineVariant.withValues(alpha: .5),
-                width: _focused ? 2 : 1,
+                color: cs.outlineVariant.withValues(alpha: .5),
               ),
               borderRadius: BorderRadius.circular(9),
             ),

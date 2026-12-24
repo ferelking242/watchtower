@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
-import 'package:watchtower/tv/tv_focus_ring.dart';
 
 /// Suggestion list shared by every search surface.
 ///
@@ -122,8 +121,6 @@ class _TitleSuggestionRow extends StatefulWidget {
 }
 
 class _TitleSuggestionRowState extends State<_TitleSuggestionRow> {
-  bool _focused = false;
-
   /// Splits the title so the typed prefix reads as the strong half.
   TextSpan _label(ColorScheme cs) {
     final title = widget.suggestion.title;
@@ -163,11 +160,6 @@ class _TitleSuggestionRowState extends State<_TitleSuggestionRow> {
           onTap: widget.onTap,
           focusColor: Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          onFocusChange: (focused) {
-            if (mounted && focused != _focused) {
-              setState(() => _focused = focused);
-            }
-          },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
             padding: EdgeInsets.symmetric(
@@ -175,13 +167,6 @@ class _TitleSuggestionRowState extends State<_TitleSuggestionRow> {
               vertical: widget.dense ? 8 : 10,
             ),
             decoration: BoxDecoration(
-              color: _focused
-                  ? kTvFocusGold.withValues(alpha: .18)
-                  : Colors.transparent,
-              border: Border.all(
-                color: _focused ? kTvFocusGold : Colors.transparent,
-                width: _focused ? 2 : 0,
-              ),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
@@ -205,8 +190,6 @@ class _TitleSuggestionRowState extends State<_TitleSuggestionRow> {
                     ),
                   ),
                 ],
-                if (_focused)
-                  Icon(Broken.arrow_right_2, size: 16, color: kTvFocusGold),
               ],
             ),
           ),

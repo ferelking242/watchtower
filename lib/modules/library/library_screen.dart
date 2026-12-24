@@ -260,12 +260,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     if (widget.hideOwnAppBar && widget.externalCategoryId != null) {
       final int? catId = widget.externalCategoryId == -1 ? null : widget.externalCategoryId;
       return Scaffold(
+        backgroundColor: widget.hideOwnAppBar ? Colors.transparent : null,
         body: bodyForCategory(categoryId: catId),
         bottomNavigationBar: _buildBottomBar(),
       );
     }
 
     return Scaffold(
+      backgroundColor: widget.hideOwnAppBar ? Colors.transparent : null,
       body: mangaAll.when(
         data: (man) {
           return withoutCategories.when(
@@ -305,6 +307,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   }
 
                   return Scaffold(
+                    backgroundColor:
+                        widget.hideOwnAppBar ? Colors.transparent : null,
                     appBar: widget.hideOwnAppBar
                         ? null
                         : LibraryAppBar(
@@ -384,6 +388,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     return DefaultTabController(
       length: entr.length,
       child: Scaffold(
+        backgroundColor: widget.hideOwnAppBar ? Colors.transparent : null,
         appBar: widget.hideOwnAppBar
             ? null
             : LibraryAppBar(
