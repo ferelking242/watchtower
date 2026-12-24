@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,21 +8,47 @@ import 'package:watchtower/modules/manga/reader/tv/tv_reader_prefs.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_provider.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
 
-/// Full-screen reader settings for Android TV.
+/// Reader settings for Android TV, shown as a centred card.
 ///
-/// It is not a dialog card: the whole screen becomes the settings surface, with
-/// the app's colour scheme and accent. A plain [SingleChildScrollView] builds
-/// every control, so D-pad traversal can reach the last button even before the
-/// user scrolls to it.
+/// The card mirrors the chapter browser: one bounded surface, rounded corners,
+/// a dimmed barrier, and a short fade/scale entrance. A plain
+/// [SingleChildScrollView] builds every control, so D-pad traversal can reach
+/// the last button even before the user scrolls to it.
 Future<void> showTvReaderSettings(BuildContext context) {
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.black.withValues(alpha: 0.35),
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (dialogContext, _, _) =>
-        const _TvReaderSettingsScreen(),
+    barrierColor: Colors.black.withValues(alpha: 0.62),
+    transitionDuration: const Duration(milliseconds: 220),
+    pageBuilder: (dialogContext, _, _) {
+      final size = MediaQuery.sizeOf(dialogContext);
+      final cardWidth = math.min(920.0, size.width - 48);
+      final cardHeight = math.min(720.0, size.height - 48);
+      return Center(
+        child: Container(
+          width: cardWidth,
+          height: cardHeight,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: Theme.of(dialogContext).colorScheme.outlineVariant,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.45),
+                blurRadius: 32,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: const _TvReaderSettingsScreen(),
+          ),
+        ),
+      );
+    },
     transitionBuilder: (context, animation, _, child) {
       final curved = CurvedAnimation(
         parent: animation,
@@ -29,7 +57,7 @@ Future<void> showTvReaderSettings(BuildContext context) {
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
-          scale: Tween<double>(begin: 0.98, end: 1.0).animate(curved),
+          scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
           child: child,
         ),
       );

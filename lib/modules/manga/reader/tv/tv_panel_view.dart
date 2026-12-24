@@ -26,6 +26,7 @@ class TvPanelView extends ConsumerStatefulWidget {
   final BackgroundColor backgroundColor;
   final ValueChanged<int> onPageChanged;
   final double zoom;
+  final int totalPages;
 
   const TvPanelView({
     super.key,
@@ -35,6 +36,7 @@ class TvPanelView extends ConsumerStatefulWidget {
     required this.backgroundColor,
     required this.onPageChanged,
     this.zoom = 1.0,
+    this.totalPages = 0,
   });
 
   @override
@@ -334,7 +336,10 @@ class TvPanelViewState extends ConsumerState<TvPanelView> {
   }
 
   String _statusLabel(int panelCount) {
-    final pageLabel = '${widget.pageIndex + 1}/${widget.pages.length}';
+    final total = widget.totalPages > 0
+        ? widget.totalPages
+        : widget.pages.length;
+    final pageLabel = '${widget.pageIndex + 1}/$total';
     if (_fullPage || panelCount <= 1) return 'Page $pageLabel';
     return 'Case ${_panelIndex + 1}/$panelCount · Page $pageLabel';
   }

@@ -74,14 +74,22 @@ void main() {
       ..resetDevicePixelRatio();
   });
 
-  Future<void> pumpSheet(WidgetTester tester, int currentId) async {
+  Future<void> pumpSheet(
+    WidgetTester tester,
+    int currentId, {
+    bool centered = false,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           home: Scaffold(
-            body: ChapterSheet(chapter: chapter(currentId), title: 'Chapters'),
+            body: ChapterSheet(
+              chapter: chapter(currentId),
+              title: 'Chapters',
+              centered: centered,
+            ),
           ),
         ),
       ),
@@ -95,6 +103,16 @@ void main() {
     for (var i = 1; i <= 4; i++) {
       expect(find.text('Chapter $i'), findsOneWidget);
     }
+  });
+
+  testWidgets('TV layout is a centered card instead of a bottom sheet', (
+    tester,
+  ) async {
+    await pumpSheet(tester, 2, centered: true);
+
+    expect(find.byType(DraggableScrollableSheet), findsNothing);
+    expect(find.byType(Center), findsWidgets);
+    expect(find.text('Chapter 2'), findsOneWidget);
   });
 
   testWidgets('the current chapter is marked and tapping it does nothing', (

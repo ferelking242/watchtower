@@ -40,7 +40,7 @@ class PageIndicator extends ConsumerWidget {
     final showPagesNumber = ref.watch(showPagesNumberStateProvider);
 
     // Don't show when UI is visible or setting is disabled
-    if (isUiVisible || !showPagesNumber) {
+    if (isUiVisible || !showPagesNumber || totalPages <= 0) {
       return const SizedBox.shrink();
     }
 

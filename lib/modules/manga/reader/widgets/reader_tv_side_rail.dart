@@ -2,8 +2,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
+import 'package:watchtower/models/manga.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/cached_network.dart';
+import 'package:watchtower/utils/headers.dart';
 
 /// Left-hand information and action panel used by the TV manga reader.
 ///
@@ -24,6 +26,7 @@ class ReaderTvActionRail extends StatelessWidget {
 
   final String mangaName;
   final String chapterTitle;
+  final Manga? manga;
   final String? coverUrl;
   final List<int>? customCover;
   final String pageLabel;
@@ -54,6 +57,7 @@ class ReaderTvActionRail extends StatelessWidget {
     this.settingsFocusNode,
     required this.mangaName,
     required this.chapterTitle,
+    this.manga,
     this.coverUrl,
     this.customCover,
     required this.pageLabel,
@@ -129,6 +133,7 @@ class ReaderTvActionRail extends StatelessWidget {
                             scale: scale,
                             mangaName: mangaName,
                             chapterTitle: chapterTitle,
+                            manga: manga,
                             coverUrl: coverUrl,
                             customCover: customCover,
                             pageLabel: pageLabel,
@@ -279,8 +284,9 @@ class _RailIdentity extends StatelessWidget {
     required this.scale,
     required this.mangaName,
     required this.chapterTitle,
-    required this.coverUrl,
-    required this.customCover,
+    this.manga,
+    this.coverUrl,
+    this.customCover,
     required this.pageLabel,
     required this.totalPages,
     required this.modeLabel,
@@ -289,6 +295,7 @@ class _RailIdentity extends StatelessWidget {
   final double scale;
   final String mangaName;
   final String chapterTitle;
+  final Manga? manga;
   final String? coverUrl;
   final List<int>? customCover;
   final String pageLabel;
@@ -391,7 +398,7 @@ class _RailIdentity extends StatelessWidget {
   }
 
   Widget _cover(ColorScheme cs) {
-    final bytes = customCover;
+    final bytes = manga?.customCoverOrNull ?? customCover;
     if (bytes != null && bytes.isNotEmpty) {
       return Image.memory(
         Uint8List.fromList(bytes),
@@ -399,10 +406,18 @@ class _RailIdentity extends StatelessWidget {
         errorBuilder: (_, _, _) => _coverFallback(cs),
       );
     }
-    final url = coverUrl;
+    final url = manga?.customCoverFromTracker ?? coverUrl ?? manga?.imageUrl;
     if (url == null || url.isEmpty) return _coverFallback(cs);
     return cachedNetworkImage(
       imageUrl: url,
+      headers: manga == null
+          ? null
+          : headersForSource(
+              source: manga!.source ?? '',
+              lang: manga!.lang ?? '',
+              sourceId: manga!.sourceId,
+            ),
+      sourceId: manga?.sourceId,
       width: double.infinity,
       height: double.infinity,
       fit: BoxFit.cover,

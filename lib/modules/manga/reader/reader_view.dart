@@ -436,6 +436,13 @@ class _MangaChapterPageGalleryState
     WidgetsBinding.instance.addObserver(this);
     _initWakelock();
     _initVolumeButtonNavigation();
+    // Size-detected TVs (no Leanback flag and no TV_BUILD_SHA) do not know
+    // they are TVs until the first frame. Retry there so volume zoom works
+    // even when the generic page-volume setting is off.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (isTvUi(context)) _initVolumeButtonNavigation();
+    });
     _applyReaderRotation();
     _initConnectivity();
     _initReaderPrefs();
@@ -446,6 +453,11 @@ class _MangaChapterPageGalleryState
     if (!mounted || !_isTv) return;
     _tvPairsCache = null;
     setState(() {});
+    // The volume listener is normally enabled from initState, before the TV
+    // preference has been read. Wire it now if the user picked zoom/scroll.
+    if (TvReaderPrefs.instance.volumeAction != TvVolumeAction.page) {
+      _initVolumeButtonNavigation();
+    }
   }
 
   // ── Reader preference effects ────────────────────────────────────────────
@@ -637,7 +649,10 @@ class _MangaChapterPageGalleryState
   Future<void> _initVolumeButtonNavigation() async {
     if (_volumeListenerActive) return;
     final generation = ++_volumeEnableGeneration;
-    final volumeNavEnabled = ref.read(volumeButtonNavigationStateProvider);
+    final tvVolumeKeys = (isTvBuild || _isTv) &&
+        TvReaderPrefs.instance.volumeAction != TvVolumeAction.page;
+    final volumeNavEnabled =
+        ref.read(volumeButtonNavigationStateProvider) || tvVolumeKeys;
     if (!volumeNavEnabled) {
       debugPrint(
         '[ReaderVolumeKeys] event=enable_skipped preference=false',
@@ -933,7 +948,10 @@ class _MangaChapterPageGalleryState
     // sink arrived late, an OEM activity intercepts first, a non-Android
     // build), the keys reach the framework and are consumed here instead of
     // moving the system volume.
-    final volumeNavEnabled = ref.watch(volumeButtonNavigationStateProvider);
+    final tvVolumeKeys = _isTv &&
+        TvReaderPrefs.instance.volumeAction != TvVolumeAction.page;
+    final volumeNavEnabled =
+        ref.watch(volumeButtonNavigationStateProvider) || tvVolumeKeys;
     final handler = ReaderKeyboardHandler(
       onVolumeUp: volumeNavEnabled
           ? () => _handleVolumeKey(1, source: 'flutter_hardware_keyboard')
@@ -1126,6 +1144,7 @@ class _MangaChapterPageGalleryState
                               backgroundColor: backgroundColor,
                               onPageChanged: _onPageChanged,
                               zoom: _tvZoomFactor,
+                              totalPages: _currentChapterPageCount,
                             )
                           : _tvSpreadActive
                           ? TvSpreadView(
@@ -1658,12 +1677,15 @@ class _MangaChapterPageGalleryState
                           settingsFocusNode: _tvSettingsFocusNode,
                           mangaName: _readerController.getMangaName(),
                           chapterTitle: _readerController.getChapterTitle(),
-                          coverUrl: chapter.manga.value?.imageUrl,
+                          manga: chapter.manga.value,
+                          coverUrl:
+                              chapter.thumbnailUrl ??
+                              chapter.manga.value?.imageUrl,
                           customCover: chapter.manga.value?.customCoverImage,
                           pageLabel: _currentIndexLabel(
                             _tvActualPageIndex(),
                           ),
-                          totalPages: pages.length,
+                          totalPages: _currentChapterPageCount,
                           modeLabel: _tvModeLabel,
                           isBookmarked: _isBookmarked,
                           isLocked: _isLocked,
@@ -1744,9 +1766,7 @@ class _MangaChapterPageGalleryState
                       PageIndicator(
                         chapter: chapter,
                       isUiVisible: _isView,
-                      totalPages: _readerController.getPageLength(
-                        _chapterUrlModel.pageUrls,
-                      ),
+                      totalPages: _currentChapterPageCount,
                       formatCurrentIndex: _currentIndexLabel,
                       alignment: _isTv
                           ? _tvPageIndicatorAlignment
@@ -2844,14 +2864,30 @@ class _MangaChapterPageGalleryState
   }
 
   void _openTvChapterSheet() {
-    showModalBottomSheet<void>(
+    showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ChapterSheet(
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (dialogContext, _, _) => ChapterSheet(
         chapter: chapter,
-        title: l10nLocalizations(context)!.chapters,
+        title: l10nLocalizations(dialogContext)!.chapters,
+        centered: true,
       ),
+      transitionBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -2874,6 +2910,22 @@ class _MangaChapterPageGalleryState
     if (_isView) _scheduleTvChromeHide();
   }
 
+  /// Page count of the chapter currently displayed, excluding pages that
+  /// adjacent-chapter preloading has appended to [pages].
+  ///
+  /// The TV rail used [pages].length directly, so it showed a different total
+  /// from the centre indicator as soon as the next chapter was preloaded.
+  int get _currentChapterPageCount {
+    final fromModel = _chapterUrlModel.pageUrls.length;
+    if (fromModel > 0) return fromModel;
+    final fromController = _readerController.getPageLength(const []);
+    if (fromController > 0) return fromController;
+    final fromPages = pages
+        .where((page) => page.chapter?.id == chapter.id)
+        .length;
+    return fromPages;
+  }
+
   String _currentIndexLabel(int index) {
     if (_tvSingleActive) return '${index + 1}';
     if (_tvSpreadActive) {
@@ -2887,7 +2939,7 @@ class _MangaChapterPageGalleryState
     if (!_isDoublePageActive) return '${index + 1}';
     return mangaSpreadPageLabel(
       index,
-      pages.length,
+      _currentChapterPageCount,
       firstPageSolo: _firstPageSolo,
       rightToLeft: _isReverseHorizontal,
     );
@@ -2929,11 +2981,23 @@ class _MangaChapterPageGalleryState
     // A webtoon is a long vertical strip: cinema is the only layout where a
     // single column keeps its native resolution. Anything page-shaped reads
     // better as a two-page spread on a TV.
-    final aspects = pages
+    final currentPages = pages
+        .where(
+          (page) =>
+              !page.isTransitionPage &&
+              page.chapter?.id == chapter.id &&
+              page.loadedWidth != null &&
+              page.loadedHeight != null,
+        )
         .take(12)
-        .where((page) => page.loadedWidth != null && page.loadedHeight != null)
-        .map((page) => page.loadedHeight! / page.loadedWidth!);
-    return detectTvReaderMode(pageCount: pages.length, pageAspects: aspects);
+        .toList(growable: false);
+    final aspects = currentPages.map(
+      (page) => page.loadedHeight! / page.loadedWidth!,
+    );
+    return detectTvReaderMode(
+      pageCount: _currentChapterPageCount,
+      pageAspects: aspects,
+    );
   }
 
   bool get _tvSingleActive =>

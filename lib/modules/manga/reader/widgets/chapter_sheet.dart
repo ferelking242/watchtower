@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:isar_community/isar.dart';
@@ -50,10 +52,18 @@ Widget btnToShowChapterListDialog(
 }
 
 class ChapterSheet extends ConsumerStatefulWidget {
-  const ChapterSheet({super.key, required this.chapter, required this.title});
+  const ChapterSheet({
+    super.key,
+    required this.chapter,
+    required this.title,
+    this.centered = false,
+  });
 
   final Chapter chapter;
   final String title;
+
+  /// TV layout: a bounded card centred in the screen instead of a bottom sheet.
+  final bool centered;
 
   @override
   ConsumerState<ChapterSheet> createState() => _ChapterSheetState();
@@ -63,6 +73,7 @@ class _ChapterSheetState extends ConsumerState<ChapterSheet> {
   /// Owned by the enclosing [DraggableScrollableSheet]; captured on first build
   /// so the initial jump can reach it.
   ScrollController? _sheetScroll;
+  final ScrollController _centeredScroll = ScrollController();
 
   late final List<Chapter> _chapters =
       resolveChapterManga(widget.chapter)?.getFilteredChapterList() ?? const [];
@@ -81,6 +92,12 @@ class _ChapterSheetState extends ConsumerState<ChapterSheet> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToCurrent());
+  }
+
+  @override
+  void dispose() {
+    _centeredScroll.dispose();
+    super.dispose();
   }
 
   bool _isCurrent(Chapter chapter) =>
@@ -149,6 +166,101 @@ class _ChapterSheetState extends ConsumerState<ChapterSheet> {
     pushReplacementMangaReaderView(context: context, chapter: chapter);
   }
 
+  Widget _panel(
+    BuildContext context,
+    List<Chapter> chapters,
+    String display,
+    int gridSize,
+    String filter,
+    String sort,
+    ScrollController scrollController,
+  ) {
+    final isGrid = display == 'grid';
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surface,
+        borderRadius: widget.centered
+            ? BorderRadius.circular(24)
+            : const BorderRadius.vertical(top: Radius.circular(24)),
+        border: widget.centered
+            ? Border.all(color: cs.outlineVariant)
+            : null,
+        boxShadow: widget.centered
+            ? [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: 32,
+                  offset: const Offset(0, 14),
+                ),
+              ]
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          _SheetHeader(
+            title: widget.title,
+            count: chapters.length,
+            display: display,
+            gridSize: gridSize,
+            filter: filter,
+            sort: sort,
+          ),
+          Expanded(
+            child: chapters.isEmpty
+                ? Center(
+                    child: Icon(
+                      Broken.document_text,
+                      size: 32,
+                      color: context.secondaryColor,
+                    ),
+                  )
+                : CustomScrollView(
+                    controller: scrollController,
+                    slivers: [
+                      if (isGrid)
+                        SliverPadding(
+                          padding: const EdgeInsets.all(12),
+                          sliver: SliverGrid.builder(
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: gridSize,
+                                  mainAxisSpacing: 8,
+                                  crossAxisSpacing: 8,
+                                  mainAxisExtent: 62,
+                                ),
+                            itemCount: chapters.length,
+                            itemBuilder: (context, index) => _ChapterTile(
+                              chapter: chapters[index],
+                              isCurrent: _isCurrent(chapters[index]),
+                              onTap: () => _open(chapters[index]),
+                            ),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                          sliver: SliverList.builder(
+                            itemCount: chapters.length,
+                            itemBuilder: (context, index) => Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: _ChapterTile(
+                                chapter: chapters[index],
+                                isCurrent: _isCurrent(chapters[index]),
+                                onTap: () => _open(chapters[index]),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final display = ref.watch(chapterSheetDisplayProvider);
@@ -156,7 +268,29 @@ class _ChapterSheetState extends ConsumerState<ChapterSheet> {
     final filter = ref.watch(chapterSheetFilterProvider);
     final sort = ref.watch(chapterSheetSortProvider);
     final chapters = _visible(filter, sort);
-    final isGrid = display == 'grid';
+
+    if (widget.centered) {
+      _sheetScroll = _centeredScroll;
+      final size = MediaQuery.sizeOf(context);
+      return Center(
+        child: SizedBox(
+          width: math.min(860.0, size.width - 56),
+          height: math.min(760.0, size.height - 56),
+          child: FocusScope(
+            autofocus: true,
+            child: _panel(
+              context,
+              chapters,
+              display,
+              gridSize,
+              filter,
+              sort,
+              _centeredScroll,
+            ),
+          ),
+        ),
+      );
+    }
 
     return DraggableScrollableSheet(
       initialChildSize: 0.85,
@@ -165,73 +299,14 @@ class _ChapterSheetState extends ConsumerState<ChapterSheet> {
       expand: false,
       builder: (context, sheetController) {
         _sheetScroll = sheetController;
-        return Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              _SheetHeader(
-                title: widget.title,
-                count: chapters.length,
-                display: display,
-                gridSize: gridSize,
-                filter: filter,
-                sort: sort,
-              ),
-              Expanded(
-                child: chapters.isEmpty
-                    ? Center(
-                        child: Icon(
-                          Broken.document_text,
-                          size: 32,
-                          color: context.secondaryColor,
-                        ),
-                      )
-                    : CustomScrollView(
-                        controller: sheetController,
-                        slivers: [
-                          if (isGrid)
-                            SliverPadding(
-                              padding: const EdgeInsets.all(12),
-                              sliver: SliverGrid.builder(
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
-                                      crossAxisCount: gridSize,
-                                      mainAxisSpacing: 8,
-                                      crossAxisSpacing: 8,
-                                      mainAxisExtent: 62,
-                                    ),
-                                itemCount: chapters.length,
-                                itemBuilder: (context, index) => _ChapterTile(
-                                  chapter: chapters[index],
-                                  isCurrent: _isCurrent(chapters[index]),
-                                  onTap: () => _open(chapters[index]),
-                                ),
-                              ),
-                            )
-                          else
-                            SliverPadding(
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-                              sliver: SliverList.builder(
-                                itemCount: chapters.length,
-                                itemBuilder: (context, index) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: _ChapterTile(
-                                    chapter: chapters[index],
-                                    isCurrent: _isCurrent(chapters[index]),
-                                    onTap: () => _open(chapters[index]),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-              ),
-            ],
-          ),
+        return _panel(
+          context,
+          chapters,
+          display,
+          gridSize,
+          filter,
+          sort,
+          sheetController,
         );
       },
     );
@@ -445,6 +520,7 @@ class _ChapterTile extends ConsumerWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
+          focusColor: context.primaryColor.withValues(alpha: 0.18),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
