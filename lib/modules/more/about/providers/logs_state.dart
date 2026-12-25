@@ -6,8 +6,8 @@ part 'logs_state.g.dart';
 
 @riverpod
 bool logsState(Ref ref) {
-  // Matches the Settings model default (enableLogs = false). Keeping the two
+  // Matches the Settings model default (enableLogs = true). Keeping the two
   // in sync means the À propos switch, the logger's master gate and the
   // floating overlay all agree even before the first Settings record exists.
-  return isar.settings.getSync(kSettingsId)?.enableLogs ?? false;
+  return isar.settings.getSync(kSettingsId)?.enableLogs ?? true;
 }

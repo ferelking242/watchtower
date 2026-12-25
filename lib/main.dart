@@ -17,11 +17,14 @@ import 'package:watchtower/modules/home/services/home_prewarm.dart';
 import 'package:watchtower/local_indexer/providers/local_indexer_provider.dart';
 import 'package:watchtower/modules/manga/download/providers/download_provider.dart';
 import 'package:watchtower/services/downloads_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:watchtower/services/settings_store.dart';
+import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
 import 'package:watchtower/services/restore_notification_service.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
+import 'package:watchtower/services/diagnostics/diagnostics_uploader.dart';
 import 'package:watchtower/services/diagnostics/session_marker.dart';
 import 'package:watchtower/services/cache_storage_manager.dart';
 import 'package:hive_flutter/adapters.dart';
@@ -299,6 +302,33 @@ Future<void> _openHiveBoxSafely(String name) async {
   }
 }
 
+/// One-time flip of the "Logs" switch for installs that predate
+/// diagnostics-by-default: their stored record still says `false`, which would
+/// leave the automatic crash report with an empty trail. The marker is written
+/// on the first launch whatever the value, so a user who later turns logging
+/// off keeps it off.
+Future<bool> _migrateLogsDefault(Isar isar, bool current) async {
+  const flag = 'diag_logs_default_on_v1';
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(flag) == true) return current;
+    await prefs.setBool(flag, true);
+    if (current) return true;
+    final settings = isar.settings.getSync(kSettingsId);
+    if (settings == null) return true;
+    settings.enableLogs = true;
+    await isar.writeTxn(() => isar.settings.put(settings));
+    AppLogger.log(
+      'Logs re-enabled: diagnostics are on by default',
+      logLevel: LogLevel.info,
+    );
+    return true;
+  } catch (error) {
+    debugPrint('[startup] log default migration failed: $error');
+    return current;
+  }
+}
+
 void main(List<String> args) async {
   final isCliInvocation = !kIsWeb && args.isNotEmpty && args.first == '--cli';
 
@@ -369,6 +399,7 @@ void main(List<String> args) async {
           logLevel: LogLevel.error,
         );
         DiagnosticsService.instance.noteError('FlutterError', details.exception);
+        DiagnosticsUploader.instance.noteError('FlutterError', details.exception);
         SessionRestore.instance.noteBrokenRestoredScreen();
       };
 
@@ -397,6 +428,7 @@ void main(List<String> args) async {
           logLevel: LogLevel.error,
         );
         DiagnosticsService.instance.noteError('PlatformDispatcher', error);
+        DiagnosticsUploader.instance.noteError('PlatformDispatcher', error);
         SessionRestore.instance.noteBrokenRestoredScreen();
         return true; // handled — prevent app termination
       };
@@ -955,10 +987,11 @@ Future<void> _postLaunchInit(
   // À propos > Développeur. Read it here so [AppLogger.init] can skip the
   // whole file sink when logging is off, and so the overlay starts hidden.
   // Guarded: when initDB failed the global is unset and touching it throws.
-  var logsEnabled = false;
+  var logsEnabled = true;
   try {
-    logsEnabled = readSettingsSafely(isar: isar).enableLogs ?? false;
+    logsEnabled = readSettingsSafely(isar: isar).enableLogs ?? true;
   } catch (_) {}
+  logsEnabled = await _migrateLogsDefault(isar, logsEnabled);
   AppLogger.setLoggingEnabled(logsEnabled);
   await AppLogger.init();
   final diedIn = previousPhase;
@@ -979,6 +1012,10 @@ Future<void> _postLaunchInit(
   // when the user turned file logging off: it writes one small JSON file and
   // is what makes the next launch able to say whether this one died.
   await DiagnosticsService.instance.start();
+  // Automatic crash delivery: one report per launch plus one per uncaught
+  // error, committed to a private repository. Inert unless the build was given
+  // WT_DIAG_TOKEN, and never awaited — it runs after the first frame.
+  unawaited(DiagnosticsUploader.instance.start());
   // Start the automatic snapshot of the database, Hive boxes and preferences
   // into <storage root>/.backup, so a reinstall can restore everything.
   if (!kIsWeb) unawaited(AutoBackupService.startAutoBackup());
