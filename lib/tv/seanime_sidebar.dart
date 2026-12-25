@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 /// Width of the rail, straight from Seanime's `sidebar-slim` layout (`w-20`).
@@ -13,6 +15,7 @@ class SeanimeSidebarItem {
     this.active = false,
     this.sectionLabel,
     this.badge,
+    this.shortcut,
   });
 
   final IconData icon;
@@ -26,6 +29,9 @@ class SeanimeSidebarItem {
 
   /// Count bubble on the icon, like Seanime's missing-episode counter.
   final Widget? badge;
+
+  /// Remote shortcut for this entry, shown in the hover card (`3 · Manga`).
+  final int? shortcut;
 }
 
 /// Seanime's left sidebar, rebuilt for Flutter.
@@ -37,7 +43,11 @@ class SeanimeSidebarItem {
 /// side padding (`px-4`), 40 px entries (`h-10`), 20 px icons (`size-5`), a
 /// 4 px gap (`gap-1`), `rounded-2xl` corners and a muted icon that turns full
 /// white on hover and on the current page, which also gets the `--subtle`
-/// fill. Labels only exist in the hover card, which is the [Tooltip] here.
+/// fill. Labels only exist in the hover card: `vertical-menu.tsx` wraps a
+/// collapsed item in a `Tooltip` fed by `itemTooltipProps`, and Seanime's
+/// `HoverCard` draws it as a small paper card with the name beside the icon.
+/// [SeanimeSidebarEntry] paints that card on hover and on D-pad focus, because
+/// a tooltip alone leaves a 10-foot screen with icons and nothing to read.
 ///
 /// No surface: unless the user turns off `disableSidebarTransparency`,
 /// `main-sidebar.tsx` adds `bg-transparent` and the page background shows
@@ -171,6 +181,19 @@ class SeanimeSidebarEntry extends StatefulWidget {
 class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
   bool _focused = false;
   bool _hovered = false;
+  final _card = OverlayPortalController();
+  final _link = LayerLink();
+
+  bool get _showCard => _hovered || _focused;
+
+  void _syncCard() {
+    if (!mounted) return;
+    if (_showCard && !_card.isShowing) {
+      _card.show();
+    } else if (!_showCard && _card.isShowing) {
+      _card.hide();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -188,14 +211,27 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
         button: true,
         selected: item.active,
         label: item.label,
-        child: Tooltip(
-          message: item.label,
-          waitDuration: const Duration(milliseconds: 350),
-          preferBelow: false,
-          verticalOffset: 0,
-          child: MouseRegion(
-            onEnter: (_) => setState(() => _hovered = true),
-            onExit: (_) => setState(() => _hovered = false),
+        child: OverlayPortal(
+          controller: _card,
+          overlayChildBuilder: (context) => _RailHoverCard(
+            link: _link,
+            icon: item.active && item.activeIcon != null
+                ? item.activeIcon!
+                : item.icon,
+            label: item.label,
+            shortcut: item.shortcut,
+          ),
+          child: CompositedTransformTarget(
+            link: _link,
+            child: MouseRegion(
+            onEnter: (_) {
+              setState(() => _hovered = true);
+              _syncCard();
+            },
+            onExit: (_) {
+              setState(() => _hovered = false);
+              _syncCard();
+            },
             child: InkWell(
               onTap: item.onTap,
               focusColor: Colors.transparent,
@@ -203,6 +239,7 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
               onFocusChange: (focused) {
                 if (mounted && focused != _focused) {
                   setState(() => _focused = focused);
+                  _syncCard();
                 }
               },
               child: AnimatedContainer(
@@ -245,6 +282,91 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
                   ),
                 ),
               ),
+            ),
+          ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Seanime's `HoverCard` for a collapsed menu item: a small paper card beside
+/// the icon with the destination's name.
+class _RailHoverCard extends StatelessWidget {
+  const _RailHoverCard({
+    required this.link,
+    required this.icon,
+    required this.label,
+    this.shortcut,
+  });
+
+  final LayerLink link;
+  final IconData icon;
+  final String label;
+  final int? shortcut;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return CompositedTransformFollower(
+      link: link,
+      targetAnchor: Alignment.centerRight,
+      followerAnchor: Alignment.centerLeft,
+      offset: const Offset(10, 0),
+      child: IgnorePointer(
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              // `--paper` in globals.css: a shade above the page, one hairline.
+              color: Color.alphaBlend(
+                Colors.white.withValues(alpha: .05),
+                cs.surfaceContainerHigh,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: cs.outlineVariant.withValues(alpha: .5)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: .35),
+                  blurRadius: 18,
+                  spreadRadius: -2,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: cs.onSurface.withValues(alpha: .6)),
+                const SizedBox(width: 8),
+                if (shortcut != null) ...[
+                  Text(
+                    '$shortcut',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface.withValues(alpha: .45),
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    ' · ',
+                    style: TextStyle(
+                      color: cs.onSurface.withValues(alpha: .3),
+                    ),
+                  ),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurface,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

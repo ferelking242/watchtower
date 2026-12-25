@@ -513,7 +513,22 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                     // The dock is now always persistent — it no longer
                     // auto-hides on scroll/inactivity nor when the drawer
                     // is swiped open. See _isVisible() in _FloatingDockState.
-                    body: widget.child,
+                    //
+                    // `extendBody` makes the body reserve the whole dock
+                    // height as bottom padding, which pushed the home carousel
+                    // up by ~66 px. The dock is meant to float over the page:
+                    // keep a small gap so the artwork only shifts a little and
+                    // the rest runs underneath the glass.
+                    body: dockStyle == 'classic'
+                        ? widget.child
+                        : MediaQuery(
+                            data: MediaQuery.of(context).copyWith(
+                              padding: MediaQuery.of(context).padding.copyWith(
+                                bottom: _kDockContentGap,
+                              ),
+                            ),
+                            child: widget.child,
+                          ),
                     bottomNavigationBar: dockStyle == 'classic'
                         ? _RoundedOrClassicDock(
                             isRounded: false,
@@ -1219,6 +1234,45 @@ class _SideBanners extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The floating dock's surface, shared by the main pill and the Hub sub-pill.
+///
+/// Seanime's header and sidebar paint no edge: the page runs underneath and a
+/// fog dissolves the seam. The dock is the same idea at the bottom of the
+/// screen, so in dark mode it keeps no border at all — a 1 px hairline over the
+/// carousel is exactly the line the user kept seeing — and a fill low enough
+/// that the artwork stays visible through the blur.
+/// How far the page keeps clear of the floating dock. The dock overlays the
+/// content, so this is a breath, not the dock's height.
+const double _kDockContentGap = 18;
+
+BoxDecoration _dockPillDecoration(BuildContext context, {required bool isGlass}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final cs = Theme.of(context).colorScheme;
+  return BoxDecoration(
+    color: isDark
+        ? cs.surfaceContainerHigh.withValues(alpha: isGlass ? .16 : .28)
+        : cs.surface.withValues(alpha: .92),
+    borderRadius: BorderRadius.circular(26),
+    border: isDark
+        ? null
+        : Border.all(color: Colors.black.withValues(alpha: .14)),
+    boxShadow: [
+      BoxShadow(
+        color: Colors.black.withValues(alpha: isDark ? .38 : .16),
+        blurRadius: 30,
+        spreadRadius: -6,
+        offset: const Offset(0, 8),
+      ),
+      BoxShadow(
+        color: Colors.black.withValues(alpha: isDark ? .14 : .06),
+        blurRadius: 6,
+        spreadRadius: 0,
+        offset: const Offset(0, 2),
+      ),
+    ],
+  );
 }
 
 class _TabletLayout extends StatefulWidget {
@@ -2423,35 +2477,7 @@ class _DockPill extends StatelessWidget {
             ),
           );
 
-    final decoration = BoxDecoration(
-      // Floating pill is TRANSPARENT in dark mode — only a subtle border +
-      // shadow + blur. In light mode a transparent bar over light content is
-      // unreadable, so it keeps a solid surface fill and a stronger border.
-      color: isGlass
-          ? (isDark ? Colors.transparent : cs.surface.withValues(alpha: 0.92))
-          : cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(26),
-      border: Border.all(
-        color: isDark
-            ? Colors.white.withValues(alpha: isGlass ? 0.14 : 0.09)
-            : Colors.black.withValues(alpha: 0.14),
-        width: 1.0,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.16),
-          blurRadius: 28,
-          spreadRadius: -4,
-          offset: const Offset(0, 8),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.06),
-          blurRadius: 6,
-          spreadRadius: 0,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
+    final decoration = _dockPillDecoration(context, isGlass: isGlass);
 
     Widget pill = Container(
       decoration: decoration,
@@ -2462,7 +2488,9 @@ class _DockPill extends StatelessWidget {
       ),
     );
 
-    if (isGlass) {
+    if (isGlass || Theme.of(context).brightness == Brightness.dark) {
+      // The low-alpha fill only reads as glass because the artwork behind it
+      // is blurred; without this the pill would look like a flat grey slab.
       pill = ClipRRect(
         borderRadius: BorderRadius.circular(26),
         child: BackdropFilter(
@@ -2514,34 +2542,7 @@ class _UnifiedSubDockPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
 
-    final decoration = BoxDecoration(
-      // Solid in light mode (readability over light content), transparent in
-      // dark mode where the blur alone is enough.
-      color: isGlass
-          ? (isDark ? Colors.transparent : cs.surface.withValues(alpha: 0.92))
-          : cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(26),
-      border: Border.all(
-        color: isDark
-            ? Colors.white.withValues(alpha: isGlass ? 0.14 : 0.09)
-            : Colors.black.withValues(alpha: 0.14),
-        width: 1.0,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.16),
-          blurRadius: 28,
-          spreadRadius: -4,
-          offset: const Offset(0, 8),
-        ),
-        BoxShadow(
-          color: Colors.black.withValues(alpha: isDark ? 0.20 : 0.06),
-          blurRadius: 6,
-          spreadRadius: 0,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
+    final decoration = _dockPillDecoration(context, isGlass: isGlass);
 
     // Thin vertical divider between zones
     Widget divider() => Container(
@@ -2824,6 +2825,108 @@ class _RoundedOrClassicDock extends StatelessWidget {
   }
 }
 
+/// Names a dock destination on hover or D-pad focus.
+///
+/// The persistent labels are a setting (`navShowLabels`), and with it off the
+/// dock is a row of bare glyphs. A pointer or a remote that lands on an icon
+/// gets its name back in a small card above the pill.
+class _DockItemHoverLabel extends StatefulWidget {
+  const _DockItemHoverLabel({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  State<_DockItemHoverLabel> createState() => _DockItemHoverLabelState();
+}
+
+class _DockItemHoverLabelState extends State<_DockItemHoverLabel> {
+  final _card = OverlayPortalController();
+  final _link = LayerLink();
+  bool _hovered = false;
+  bool _focused = false;
+
+  void _sync() {
+    if (!mounted) return;
+    final show = _hovered || _focused;
+    if (show && !_card.isShowing) {
+      _card.show();
+    } else if (!show && _card.isShowing) {
+      _card.hide();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return OverlayPortal(
+      controller: _card,
+      overlayChildBuilder: (context) => CompositedTransformFollower(
+        link: _link,
+        targetAnchor: Alignment.topCenter,
+        followerAnchor: Alignment.bottomCenter,
+        offset: const Offset(0, -8),
+        child: IgnorePointer(
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Color.alphaBlend(
+                  Colors.white.withValues(alpha: .05),
+                  cs.surfaceContainerHigh,
+                ),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: .4),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .35),
+                    blurRadius: 16,
+                    spreadRadius: -2,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: cs.onSurface,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) {
+          _focused = focused;
+          _sync();
+        },
+        child: CompositedTransformTarget(
+          link: _link,
+          child: MouseRegion(
+            onEnter: (_) {
+              _hovered = true;
+              _sync();
+            },
+            onExit: (_) {
+              _hovered = false;
+              _sync();
+            },
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _DockItemWidget extends StatelessWidget {
   const _DockItemWidget({
     required this.item,
@@ -2910,7 +3013,9 @@ class _DockItemWidget extends StatelessWidget {
               final desc = _descriptions[item.route] ?? item.label;
               botToast(desc);
             },
-        child: AnimatedContainer(
+        child: _DockItemHoverLabel(
+          label: item.label,
+          child: AnimatedContainer(
         duration: Duration(milliseconds: itemAnimMs),
         curve: Curves.easeOutCubic,
         margin: EdgeInsets.symmetric(horizontal: spacing / 2),
@@ -2964,6 +3069,7 @@ class _DockItemWidget extends StatelessWidget {
                 ),
               ),
           ],
+        ),
         ),
       ),
       ),

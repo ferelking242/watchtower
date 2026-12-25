@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -169,5 +170,46 @@ void main() {
     expect(iconColor(1).a, moreOrLessEquals(.40, epsilon: .01));
     expect(fill(0).a, moreOrLessEquals(.06, epsilon: .01));
     expect(fill(1).a, 0);
+  });
+
+  testWidgets('hovering an icon reveals its name', (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: Brightness.dark),
+        home: Scaffold(
+          body: Row(
+            children: [
+              SeanimeSidebar(
+                items: [
+                  SeanimeSidebarItem(
+                    icon: Broken.book_1,
+                    label: 'Manga',
+                    onTap: () {},
+                  ),
+                ],
+              ),
+              const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Manga'), findsNothing);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.byType(SeanimeSidebarEntry)));
+    await tester.pumpAndSettle();
+
+    // A rail of bare icons is unreadable on a television; the label has to
+    // come back the moment the entry is pointed at.
+    expect(find.text('Manga'), findsOneWidget);
   });
 }

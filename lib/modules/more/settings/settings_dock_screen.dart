@@ -25,6 +25,7 @@ import 'package:watchtower/modules/more/settings/track/track.dart';
 import 'package:watchtower/modules/more/settings/tv/remote_controls_screen.dart';
 import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
 import 'package:watchtower/tv/seanime_sidebar.dart';
+import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 
 /// The page behind a hub entry, mounted beside the dock instead of pushed.
 ///
@@ -70,17 +71,55 @@ class SettingsDockScreen extends StatefulWidget {
 class _SettingsDockScreenState extends State<SettingsDockScreen> {
   String _route = '';
   final _search = TextEditingController();
+  final _collapsed = <SettingsHubGroup>{};
+
+  /// The dock's own 1–9 handler, saved so the hub can hand it back on exit.
+  bool Function(int)? _previousSlot;
+  late final bool Function(int) _slotHandler = _handleSlot;
 
   @override
   void initState() {
     super.initState();
     _route = widget.items.first.route;
+    // The floating dock registers 1–9 while it is mounted; the hub takes the
+    // digits over so a remote picks a settings section instead of a tab.
+    _previousSlot = TvDockShortcuts.instance.onSlot;
+    TvDockShortcuts.instance.onSlot = _slotHandler;
   }
 
   @override
   void dispose() {
+    if (TvDockShortcuts.instance.onSlot == _slotHandler) {
+      TvDockShortcuts.instance.onSlot = _previousSlot;
+    }
     _search.dispose();
     super.dispose();
+  }
+
+  /// Entries the remote can reach with 1–9, in reading order (column by
+  /// column, folded columns skipped).
+  List<SettingsHubItem> get _reachable => [
+    for (final group in SettingsHubGroup.values)
+      if (!_collapsed.contains(group))
+        ..._visible.where((item) => item.group == group),
+  ];
+
+  bool _handleSlot(int slot) {
+    final targets = _reachable;
+    if (slot < 1 || slot > targets.length || slot > 9) return false;
+    setState(() => _route = targets[slot - 1].route);
+    return true;
+  }
+
+  int _shortcutOf(String route) {
+    final index = _reachable.indexWhere((item) => item.route == route);
+    return index < 0 || index > 8 ? 0 : index + 1;
+  }
+
+  void _toggleGroup(SettingsHubGroup group) {
+    setState(() {
+      if (!_collapsed.remove(group)) _collapsed.add(group);
+    });
   }
 
   List<SettingsHubItem> get _visible {
@@ -117,6 +156,9 @@ class _SettingsDockScreenState extends State<SettingsDockScreen> {
             _Dock(
               items: _visible,
               selected: _route,
+              collapsed: _collapsed,
+              onToggle: _toggleGroup,
+              shortcutOf: _shortcutOf,
               onSelected: (route) => setState(() => _route = route),
             ),
             Expanded(
@@ -138,43 +180,165 @@ class _Dock extends StatelessWidget {
   const _Dock({
     required this.items,
     required this.selected,
+    required this.collapsed,
+    required this.onToggle,
+    required this.shortcutOf,
     required this.onSelected,
   });
 
   final List<SettingsHubItem> items;
   final String selected;
+  final Set<SettingsHubGroup> collapsed;
+  final ValueChanged<SettingsHubGroup> onToggle;
+  final int Function(String route) shortcutOf;
   final ValueChanged<String> onSelected;
+
+  /// One column per group, as `settings_hub_items.dart` describes. Each
+  /// column folds on its own, so a 10-foot screen keeps every section in
+  /// reach without scrolling.
+  static const double columnWidth = 96;
 
   @override
   Widget build(BuildContext context) {
     final languageCode = Localizations.localeOf(context).languageCode;
     final french = languageCode == 'fr';
 
-    return SeanimeSidebar(
-      logo: SizedBox(
-        width: 40,
-        height: 40,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(11),
-          child: Image.asset('assets/app_icons/icon.png', fit: BoxFit.cover),
+    final columns = <Widget>[
+      for (final group in SettingsHubGroup.values)
+        if (items.any((item) => item.group == group))
+          _HubColumn(
+            label: group.label(languageCode),
+            items: [
+              for (final item in items)
+                if (item.group == group) item,
+            ],
+            selected: selected,
+            collapsed: collapsed.contains(group),
+            onToggle: () => onToggle(group),
+            shortcutOf: shortcutOf,
+            onSelected: onSelected,
+          ),
+      if (items.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: 20, top: 40),
+          child: Text(
+            french ? 'Aucun résultat' : 'No match',
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
         ),
+    ];
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: columns,
+    );
+  }
+}
+
+/// One group of the hub: a heading that folds its icons away, and the icons
+/// themselves. The fold is vertical and animated, so the columns next to it
+/// never jump.
+class _HubColumn extends StatelessWidget {
+  const _HubColumn({
+    required this.label,
+    required this.items,
+    required this.selected,
+    required this.collapsed,
+    required this.onToggle,
+    required this.shortcutOf,
+    required this.onSelected,
+  });
+
+  final String label;
+  final List<SettingsHubItem> items;
+  final String selected;
+  final bool collapsed;
+  final VoidCallback onToggle;
+  final int Function(String route) shortcutOf;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+
+    return SizedBox(
+      width: _Dock.columnWidth,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: !collapsed,
+            label: label,
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 10, 6, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        label.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .9,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    AnimatedRotation(
+                      turns: collapsed ? -.25 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeInOutCubic,
+                      child: Icon(
+                        Broken.arrow_down_2,
+                        size: 12,
+                        color: cs.onSurfaceVariant.withValues(alpha: .7),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ClipRect(
+            child: AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOutCubic,
+              alignment: Alignment.topCenter,
+              child: collapsed
+                  ? const SizedBox(width: double.infinity)
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Column(
+                        children: [
+                          for (final item in items)
+                            SeanimeSidebarEntry(
+                              item: SeanimeSidebarItem(
+                                icon: item.icon,
+                                label: item.title,
+                                active: item.route == selected,
+                                shortcut: shortcutOf(item.route) == 0
+                                    ? null
+                                    : shortcutOf(item.route),
+                                onTap: () => onSelected(item.route),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ),
+        ],
       ),
-      items: [
-        for (final item in items)
-          SeanimeSidebarItem(
-            icon: item.icon,
-            label: item.title,
-            sectionLabel: item.group.label(languageCode),
-            active: item.route == selected,
-            onTap: () => onSelected(item.route),
-          ),
-        if (items.isEmpty)
-          SeanimeSidebarItem(
-            icon: Broken.search_status,
-            label: french ? 'Aucun résultat' : 'No match',
-            onTap: () {},
-          ),
-      ],
     );
   }
 }

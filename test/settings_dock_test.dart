@@ -13,6 +13,7 @@ import 'package:watchtower/modules/more/settings/tv/remote_mockup.dart';
 import 'package:watchtower/modules/music/music_discovery_screen.dart';
 import 'package:watchtower/remote/remote_mode_screen.dart';
 import 'package:watchtower/tv/seanime_sidebar.dart';
+import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 import 'package:watchtower/tv/tv_search_entry.dart';
 
 /// The hub on a television: Seanime's icon rail on the left, the chosen page on
@@ -78,30 +79,61 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder rail() => find.byType(SeanimeSidebar);
-  Finder entry(IconData icon) =>
-      find.descendant(of: rail(), matching: find.byIcon(icon));
+  // The pane draws the same icon for a page it cannot mount inline, so the
+  // dock entry has to be looked up inside the rail itself.
+  Finder entry(IconData icon) => find.descendant(
+    of: find.byType(SeanimeSidebarEntry),
+    matching: find.byIcon(icon),
+  );
 
-  testWidgets('the rail is Seanime\'s icon column, labels live in tooltips', (
-    tester,
-  ) async {
+  testWidgets('the dock keeps one column per section', (tester) async {
     await pumpDock(tester);
 
     expect(tester.takeException(), isNull);
-    // One square per category, centred in an 80 px rail.
-    expect(tester.getSize(rail()).width, kSeanimeRailWidth);
+    // `settings_hub_items.dart`: the dock shows one column per group, with the
+    // group heading on top. The fixture only fills Device and System.
+    expect(find.text('APPAREIL'), findsOneWidget);
+    expect(find.text('SYSTÈME'), findsOneWidget);
+    expect(find.text('LECTURE'), findsNothing);
+    expect(find.text('DONNÉES'), findsNothing);
     expect(entry(Broken.folder_open), findsOneWidget);
     expect(entry(Broken.game), findsOneWidget);
     expect(entry(Broken.info_circle), findsOneWidget);
-    // No label is painted: the name only appears in the hover card.
+    // No label is painted: the name comes back in the hover card.
     expect(find.text('Contrôleurs'), findsNothing);
-    final tooltips = tester
-        .widgetList<Tooltip>(
-          find.descendant(of: rail(), matching: find.byType(Tooltip)),
-        )
-        .map((t) => t.message)
-        .toList();
-    expect(tooltips, containsAll(['Page inconnue', 'Contrôleurs', 'À propos']));
+  });
+
+  testWidgets('a section folds and unfolds with its own animation', (
+    tester,
+  ) async {
+    await pumpDock(tester);
+    expect(entry(Broken.folder_open), findsOneWidget);
+
+    await tester.tap(find.text('APPAREIL'));
+    await tester.pumpAndSettle();
+    expect(entry(Broken.folder_open), findsNothing);
+    expect(entry(Broken.game), findsNothing);
+    // The other column is untouched.
+    expect(entry(Broken.info_circle), findsOneWidget);
+
+    await tester.tap(find.text('APPAREIL'));
+    await tester.pumpAndSettle();
+    expect(entry(Broken.folder_open), findsOneWidget);
+  });
+
+  testWidgets('the remote picks a section with 1-9', (tester) async {
+    await pumpDock(tester);
+
+    // Reading order: Page inconnue (1), Contrôleurs (2), À propos (3).
+    final slot = TvDockShortcuts.instance.onSlot;
+    expect(slot, isNotNull);
+    expect(slot!(2), isTrue);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Contrôleurs'), findsOneWidget);
+    expect(find.byType(RemoteMockup), findsOneWidget);
+    // Out of range stays free for the caller.
+    expect(slot(9), isFalse);
   });
 
   testWidgets('picking a category swaps the right pane in place', (tester) async {
@@ -143,7 +175,8 @@ void main() {
 
     expect(entry(Broken.game), findsOneWidget);
     expect(entry(Broken.folder_open), findsNothing);
-    expect(tester.getSize(rail()).width, kSeanimeRailWidth);
+    // Only the matching section is left.
+    expect(find.text('SYSTÈME'), findsNothing);
   });
 
   testWidgets('the search waits for OK on a television panel', (tester) async {
@@ -152,7 +185,7 @@ void main() {
     // A d-pad must not pop the keyboard just by walking past the field.
     expect(find.byType(TvSearchEntry), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    expect(tester.getSize(find.byType(SeanimeSidebar)).width, kSeanimeRailWidth);
+    expect(find.byType(SeanimeSidebarEntry), findsNWidgets(3));
   });
 
   test('every hub route resolves to an inline page', () {
