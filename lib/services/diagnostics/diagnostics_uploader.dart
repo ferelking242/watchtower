@@ -140,8 +140,13 @@ class DiagnosticsUploader {
       logLevel: LogLevel.info,
       tag: LogTag.ui,
     );
+    // A build that dies three seconds after the first frame never reaches a
+    // delayed report, so an app that just died sends straight away.
+    final delay = DiagnosticsService.instance.uncleanStreak > 0
+        ? Duration.zero
+        : _launchDelay;
     unawaited(
-      Future<void>.delayed(_launchDelay, () {
+      Future<void>.delayed(delay, () {
         unawaited(uploadNow(kind: 'launch'));
       }),
     );
