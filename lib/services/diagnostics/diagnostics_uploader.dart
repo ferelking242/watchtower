@@ -92,8 +92,16 @@ class DiagnosticsUploader {
   /// Called once from `main` after [DiagnosticsService.start]. Never awaited on
   /// the startup path: the first report goes out [launchDelay] later.
   Future<void> start() async {
-    if (_started || !configured) return;
+    if (_started) return;
     _started = true;
+    if (!configured) {
+      AppLogger.log(
+        'Automatic diagnostics off: this build carries no WT_DIAG_TOKEN',
+        logLevel: LogLevel.debug,
+        tag: LogTag.ui,
+      );
+      return;
+    }
     try {
       await _loadState();
     } catch (_) {
