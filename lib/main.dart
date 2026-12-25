@@ -993,7 +993,13 @@ Future<void> _postLaunchInit(
   } catch (_) {}
   logsEnabled = await _migrateLogsDefault(isar, logsEnabled);
   AppLogger.setLoggingEnabled(logsEnabled);
-  await AppLogger.init();
+  // A logger that fails to open its file must not take the rest of the
+  // post-launch chain with it — the uploader below is the only way out.
+  try {
+    await AppLogger.init();
+  } catch (error) {
+    debugPrint('[startup] AppLogger.init failed: $error');
+  }
   final diedIn = previousPhase;
   if (diedIn != null) {
     // `extension pool` is marked from the post-frame callback, so the app
@@ -1011,7 +1017,11 @@ Future<void> _postLaunchInit(
   // Session marker, crash classification and the UI-stall watchdog. Runs even
   // when the user turned file logging off: it writes one small JSON file and
   // is what makes the next launch able to say whether this one died.
-  await DiagnosticsService.instance.start();
+  try {
+    await DiagnosticsService.instance.start();
+  } catch (error) {
+    debugPrint('[startup] diagnostics start failed: $error');
+  }
   // Automatic crash delivery: one report per launch plus one per uncaught
   // error, committed to a private repository. Inert unless the build was given
   // WT_DIAG_TOKEN, and never awaited — it runs after the first frame.
