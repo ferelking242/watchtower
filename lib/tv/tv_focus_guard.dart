@@ -34,7 +34,33 @@ class TvFocusMover {
     if (from is FocusScopeNode) return focusFirst(from);
     final origin = _rectOf(from);
     if (origin == null) return focusFirst(from);
-    final scope = from.nearestScope ?? FocusManager.instance.rootScope;
+    // A page can nest FocusScopes (tabs, TabBarView, a sheet body). The
+    // floating play button lives in the route scope, outside those, so a
+    // chapter row at the bottom of the nested list could never reach it.
+    // Try the nearest scope first, then walk out until a candidate exists.
+    FocusScopeNode? scope = from.nearestScope;
+    while (scope != null) {
+      final best = _nearestInScope(scope, from, origin, direction);
+      if (best != null) {
+        best.requestFocus();
+        _reveal(best);
+        return true;
+      }
+      final parent = _parentScope(scope);
+      if (parent == null || identical(parent, scope)) break;
+      scope = parent;
+    }
+    return false;
+  }
+
+  /// Nearest candidate in [scope] that sits on the [direction] side of
+  /// [origin]. Kept separate so [move] can retry in the enclosing scope.
+  static FocusNode? _nearestInScope(
+    FocusScopeNode scope,
+    FocusNode from,
+    Rect origin,
+    TraversalDirection direction,
+  ) {
     FocusNode? best;
     var bestScore = double.infinity;
     for (final candidate in scope.traversalDescendants) {
@@ -50,10 +76,16 @@ class TvFocusMover {
         best = candidate;
       }
     }
-    if (best == null) return false;
-    best.requestFocus();
-    _reveal(best);
-    return true;
+    return best;
+  }
+
+  /// The FocusScope that contains [scope], or null at the root.
+  static FocusScopeNode? _parentScope(FocusScopeNode scope) {
+    FocusNode? parent = scope.parent;
+    while (parent != null && parent is! FocusScopeNode) {
+      parent = parent.parent;
+    }
+    return parent as FocusScopeNode?;
   }
 
   /// Focuses the first traversable node of the current scope.

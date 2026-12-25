@@ -2920,7 +2920,9 @@ class _ExtensionCollectionCardRail extends StatelessWidget {
       children: [
         AppSectionHeader(
           title: title,
-          actionLabel: context.l10n.media_see_all_arrow,
+          actionLabel: onSeeAll == null
+              ? null
+              : context.l10n.media_see_all_arrow,
           onAction: onSeeAll,
         ),
         SizedBox(
@@ -2951,7 +2953,7 @@ class _ExtensionCollectionCard extends StatelessWidget {
     final isPlaylist =
         item.collectionId?.startsWith('playlist_') == true ||
         ExtensionCollectionRoute.fromItem(item)?.listId.startsWith('playlist_') == true;
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: Container(
         width: 190,

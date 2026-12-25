@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/modules/media/app_ui_components.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/utils/tv.dart';
 
@@ -84,7 +85,7 @@ class RankedDiscoveryCard extends StatelessWidget {
     final cardHeight = cardWidth * 1.5;
     final flag = _countryFlag(media.countryOfOrigin);
 
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: SizedBox(
         width: cardWidth + 36,
@@ -206,7 +207,7 @@ class LandscapeDiscoveryCard extends StatelessWidget {
     final flag = _countryFlag(media.countryOfOrigin);
     final fmt  = _fmtLabel(media.format, context.l10n);
 
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: SizedBox(
         width: width,
@@ -337,7 +338,7 @@ class FeaturedDiscoveryCard extends StatelessWidget {
     final image = media.bannerImage ?? media.bestCover;
     final flag = _countryFlag(media.countryOfOrigin);
 
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),
@@ -478,7 +479,7 @@ class SagaDiscoveryCard extends StatelessWidget {
     final fmt   = _fmtLabel(media.format, context.l10n);
     final eps   = media.episodes;
 
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: SizedBox(
         width: 200,
@@ -630,7 +631,7 @@ class SpotlightDiscoveryCard extends StatelessWidget {
     final flag = _countryFlag(media.countryOfOrigin);
     final fmt  = _fmtLabel(media.format, context.l10n);
 
-    return GestureDetector(
+    return TvPressable(
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(18),

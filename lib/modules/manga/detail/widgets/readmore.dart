@@ -119,8 +119,26 @@ class _HtmlDescriptionState extends State<_HtmlDescription> {
       textStyle: DefaultTextStyle.of(context).style,
       onTapUrl: (url) async => false,
     );
+    final l10n = l10nLocalizations(context)!;
 
-    if (widget.expanded) return body;
+    if (widget.expanded) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          body,
+          Align(
+            alignment: Alignment.center,
+            child: IconButton(
+              tooltip: l10n.media_collapse,
+              onPressed: widget.onToggle,
+              focusColor: Colors.transparent,
+              icon: const Icon(Icons.keyboard_arrow_up_sharp, size: 18),
+            ),
+          ),
+        ],
+      );
+    }
 
     return GestureDetector(
       onTap: widget.onToggle,

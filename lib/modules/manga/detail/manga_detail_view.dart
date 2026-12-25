@@ -131,7 +131,6 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
   }
 
   final _scrollOffset = ValueNotifier<double>(0.0);
-  bool _expanded = false;
   _DetailSection _detailSection = _DetailSection.chapters;
   late final TabController _sectionController;
   late final ScrollController _scrollController;
@@ -1684,11 +1683,10 @@ class _MangaDetailViewState extends ConsumerState<MangaDetailView>
                       padding: const EdgeInsets.all(8.0),
                       child: ReadMoreWidget(
                         text: widget.manga!.description!,
-                        onChanged: (value) {
-                          setState(() {
-                            _expanded = value;
-                          });
-                        },
+                        // The synopsis is the point of the detail page: show
+                        // it whole by default instead of a three-line teaser.
+                        initExpanded: true,
+                        onChanged: (_) {},
                       ),
                     ),
                   const SizedBox(height: 8),

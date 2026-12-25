@@ -20,6 +20,7 @@ import 'package:watchtower/modules/manga/detail/providers/state_providers.dart';
 import 'package:watchtower/services/missing_extension_prompt.dart';
 import 'package:watchtower/modules/plugin/nfile/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/manga/download/download_page_widget.dart';
+import 'package:watchtower/tv/tv_focus_guard.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:photo_view/photo_view_gallery.dart';
 
@@ -97,87 +98,97 @@ class ChapterListTileWidget extends ConsumerWidget {
         child: GestureDetector(
           onLongPress: () => _handleInteraction(ref),
           onSecondaryTap: () => _handleInteraction(ref),
-          child: ListTile(
-            contentPadding: EdgeInsets.symmetric(horizontal: 15),
-            minLeadingWidth: 0,
-            horizontalTitleGap: 13,
-            leading: Container(
-              width: 2,
-              height: 40,
-              decoration: BoxDecoration(
-                color: chapter.isRead!
-                    ? Colors.grey.withValues(alpha: 0.3)
-                    : context.primaryColor,
-                borderRadius: BorderRadius.circular(10),
+          child: _ChapterFocusRow(
+            builder: (rowFocus, downloadFocus) => ListTile(
+              focusNode: rowFocus,
+              contentPadding: EdgeInsets.symmetric(horizontal: 15),
+              minLeadingWidth: 0,
+              horizontalTitleGap: 13,
+              leading: Container(
+                width: 2,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: chapter.isRead!
+                      ? Colors.grey.withValues(alpha: 0.3)
+                      : context.primaryColor,
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
+              tileColor: (chapter.isFiller ?? false)
+                  ? context.primaryColor.withValues(alpha: 0.15)
+                  : null,
+              textColor: chapter.isRead!
+                  ? context.isLight
+                        ? Colors.black.withValues(alpha: 0.4)
+                        : Colors.white.withValues(alpha: 0.3)
+                  : null,
+              selectedColor: chapter.isRead!
+                  ? Colors.white.withValues(alpha: 0.3)
+                  : Colors.white,
+              onTap: () async {
+                final downloaded =
+                    chapter.id != null &&
+                    (isar.downloads.getSync(chapter.id!)?.isDownload ?? false);
+                final hasLocalPages =
+                    (chapter.archivePath ?? '').trim().isNotEmpty;
+                if (!sourceExist &&
+                    !(manga.isLocalArchive ?? false) &&
+                    !downloaded &&
+                    !hasLocalPages) {
+                  await promptMissingExtension(
+                    context: context,
+                    ref: ref,
+                    manga: manga,
+                  );
+                  return;
+                }
+                if (chapter.mangaId == manga.id) {
+                  chapter.manga.value = manga;
+                }
+                _handleInteraction(ref, context);
+              },
+              title: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (chapter.thumbnailUrl != null)
+                    _thumbnailPreview(context, chapter.thumbnailUrl),
+                  chapter.isBookmarked!
+                      ? Icon(
+                          Broken.bookmark,
+                          size: 16,
+                          color: context.primaryColor,
+                        )
+                      : SizedBox.shrink(),
+                  chapter.description != null
+                      ? Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildTitle(chapter.name!, context),
+                              Text(
+                                chapter.description!,
+                                style: const TextStyle(fontSize: 11),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        )
+                      : Flexible(child: _buildTitle(chapter.name!, context)),
+                ],
+              ),
+              subtitle: _buildSubtitle(context, ref, l10n),
+              trailing: !sourceExist || (manga.isLocalArchive ?? false)
+                  ? null
+                  : Focus(
+                      focusNode: downloadFocus,
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      child: ChapterPageDownload(
+                        chapter: chapter,
+                        manga: manga,
+                      ),
+                    ),
             ),
-            tileColor: (chapter.isFiller ?? false)
-                ? context.primaryColor.withValues(alpha: 0.15)
-                : null,
-            textColor: chapter.isRead!
-                ? context.isLight
-                      ? Colors.black.withValues(alpha: 0.4)
-                      : Colors.white.withValues(alpha: 0.3)
-                : null,
-            selectedColor: chapter.isRead!
-                ? Colors.white.withValues(alpha: 0.3)
-                : Colors.white,
-            onTap: () async {
-              final downloaded =
-                  chapter.id != null &&
-                  (isar.downloads.getSync(chapter.id!)?.isDownload ?? false);
-              final hasLocalPages =
-                  (chapter.archivePath ?? '').trim().isNotEmpty;
-              if (!sourceExist &&
-                  !(manga.isLocalArchive ?? false) &&
-                  !downloaded &&
-                  !hasLocalPages) {
-                await promptMissingExtension(
-                  context: context,
-                  ref: ref,
-                  manga: manga,
-                );
-                return;
-              }
-              if (chapter.mangaId == manga.id) {
-                chapter.manga.value = manga;
-              }
-              _handleInteraction(ref, context);
-            },
-            title: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (chapter.thumbnailUrl != null)
-                  _thumbnailPreview(context, chapter.thumbnailUrl),
-                chapter.isBookmarked!
-                    ? Icon(
-                        Broken.bookmark,
-                        size: 16,
-                        color: context.primaryColor,
-                      )
-                    : SizedBox.shrink(),
-                chapter.description != null
-                    ? Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildTitle(chapter.name!, context),
-                            Text(
-                              chapter.description!,
-                              style: const TextStyle(fontSize: 11),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      )
-                    : Flexible(child: _buildTitle(chapter.name!, context)),
-              ],
-            ),
-            subtitle: _buildSubtitle(context, ref, l10n),
-            trailing:
-                !sourceExist || (manga.isLocalArchive ?? false)
-                ? null
-                : ChapterPageDownload(chapter: chapter, manga: manga),
           ),
         ),
       ),
@@ -371,6 +382,53 @@ class ChapterListTileWidget extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Gives the row its own focus node so the D-pad can move out of the tile,
+/// and makes LEFT land on the download action nested in the trailing slot.
+class _ChapterFocusRow extends StatefulWidget {
+  const _ChapterFocusRow({required this.builder});
+
+  final Widget Function(FocusNode rowFocus, FocusNode downloadFocus) builder;
+
+  @override
+  State<_ChapterFocusRow> createState() => _ChapterFocusRowState();
+}
+
+class _ChapterFocusRowState extends State<_ChapterFocusRow> {
+  final FocusNode _rowFocus = FocusNode(debugLabel: 'chapter-row');
+  final FocusNode _downloadFocus = FocusNode(
+    debugLabel: 'chapter-download',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  @override
+  void dispose() {
+    _rowFocus.dispose();
+    _downloadFocus.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+      if (TvFocusMover.focusFirstWithin(_downloadFocus)) {
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: _onKey,
+      child: widget.builder(_rowFocus, _downloadFocus),
     );
   }
 }

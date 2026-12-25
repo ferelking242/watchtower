@@ -81,6 +81,7 @@ class _AdaptiveOverlayMenuButtonState
   final _layerLink = LayerLink();
   final _anchorKey = GlobalKey();
   final _scope = FocusScopeNode(debugLabel: 'overlay-menu');
+  final _focusNode = FocusNode(debugLabel: 'overlay-menu-trigger');
   OverlayEntry? _entry;
   late final AnimationController _ctrl;
 
@@ -97,6 +98,7 @@ class _AdaptiveOverlayMenuButtonState
   void dispose() {
     _closeImmediate();
     _scope.dispose();
+    _focusNode.dispose();
     _ctrl.dispose();
     super.dispose();
   }
@@ -163,26 +165,54 @@ class _AdaptiveOverlayMenuButtonState
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
+  void _activate() {
+    if (!widget.enabled) return;
+    _focusNode.requestFocus();
+    if (widget.openMenuOnLongPress) {
+      widget.onTap?.call();
+    } else if (widget.onTap != null) {
+      widget.onTap!();
+    } else {
+      _toggle();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return CompositedTransformTarget(
       link: _layerLink,
       child: KeyedSubtree(
         key: _anchorKey,
-        child: GestureDetector(
-          onTap: () {
-            if (!widget.enabled) return;
-            if (widget.openMenuOnLongPress) {
-              widget.onTap?.call();
-            } else if (widget.onTap != null) {
-              widget.onTap!();
-            } else {
-              _toggle();
-            }
-          },
-          onLongPress: widget.openMenuOnLongPress ? _toggle : null,
-          behavior: HitTestBehavior.opaque,
-          child: widget.trigger,
+        child: Semantics(
+          button: widget.enabled,
+          child: FocusableActionDetector(
+            focusNode: _focusNode,
+            enabled: widget.enabled,
+            shortcuts: const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            },
+            actions: <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (_) {
+                  _activate();
+                  return null;
+                },
+              ),
+            },
+            // The gold ring is painted once, by TvFocusRing. This trigger used
+            // to be a bare GestureDetector, so the D-pad skipped it and the
+            // filter / three-dot icons were unreachable.
+            child: GestureDetector(
+              onTap: _activate,
+              onLongPress: widget.openMenuOnLongPress ? _toggle : null,
+              behavior: HitTestBehavior.opaque,
+              child: widget.trigger,
+            ),
+          ),
         ),
       ),
     );

@@ -1,6 +1,10 @@
 import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:watchtower/providers/l10n_providers.dart';
+import 'package:watchtower/utils/tv.dart';
 
 typedef StringCallback = void Function(String value);
 
@@ -90,6 +94,7 @@ class ExpandableTextState extends State<ExpandableText>
 
   List<TextSegment> _textSegments = [];
   final List<TapGestureRecognizer> _textSegmentsTapGestureRecognizers = [];
+  final FocusNode _toggleFocus = FocusNode(debugLabel: 'read-more-toggle');
 
   @override
   void initState() {
@@ -121,6 +126,7 @@ class ExpandableTextState extends State<ExpandableText>
     for (var recognizer in _textSegmentsTapGestureRecognizers) {
       recognizer.dispose();
     }
+    _toggleFocus.dispose();
     super.dispose();
   }
 
@@ -141,8 +147,41 @@ class ExpandableTextState extends State<ExpandableText>
     widget.onPrefixTap?.call();
   }
 
+  /// The expand/collapse affordance is a real focus target on TV. It used to
+  /// be a bare GestureDetector, so the D-pad could never land on the chevron.
+  Widget _toggleButton({required String label, required Widget child}) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: FocusableActionDetector(
+        focusNode: _toggleFocus,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _linkTapped();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          onTap: _linkTapped,
+          behavior: HitTestBehavior.opaque,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tv = isTvUi(context);
+    final l10n = context.l10n;
     final DefaultTextStyle defaultTextStyle = DefaultTextStyle.of(context);
     var effectiveTextStyle = widget.style;
     if (widget.style == null || widget.style!.inherit) {
@@ -283,7 +322,9 @@ class ExpandableTextState extends State<ExpandableText>
           onTap: _linkTapped,
         );
 
-        Widget textWidget = selectableText;
+        // SelectableText owns a focus node and would swallow the D-pad before
+        // the chevron below it. Selection is not useful with a remote.
+        Widget textWidget = tv ? ExcludeFocus(child: selectableText) : selectableText;
 
         if (widget.animation) {
           textWidget = AnimatedSize(
@@ -312,8 +353,8 @@ class ExpandableTextState extends State<ExpandableText>
                       bottom: 0,
                       left: 0,
                       right: 0,
-                      child: GestureDetector(
-                        onTap: _linkTapped,
+                      child: _toggleButton(
+                        label: l10n.media_expand,
                         child: Container(
                           height: widget.gradientOverlayHeight,
                           decoration: BoxDecoration(
@@ -345,8 +386,8 @@ class ExpandableTextState extends State<ExpandableText>
               if (widget.showExpandCollapseIcon &&
                   _expanded &&
                   hasExceededMaxLines)
-                GestureDetector(
-                  onTap: _linkTapped,
+                _toggleButton(
+                  label: l10n.media_collapse,
                   child: SizedBox(
                     height: 20,
                     child: Icon(

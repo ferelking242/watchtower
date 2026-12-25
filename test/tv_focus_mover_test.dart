@@ -69,4 +69,52 @@ void main() {
     await tester.pump();
     expect(first.hasFocus, isTrue);
   });
+
+  testWidgets('move walks out of a nested FocusScope to reach the play FAB',
+      (tester) async {
+    final row = FocusNode(debugLabel: 'row');
+    final fab = FocusNode(debugLabel: 'fab');
+    final nested = FocusScopeNode(debugLabel: 'nested');
+    addTearDown(() {
+      row.dispose();
+      fab.dispose();
+      nested.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          floatingActionButton: FloatingActionButton.extended(
+            focusNode: fab,
+            onPressed: () {},
+            icon: const Icon(Icons.play_arrow),
+            label: const Text('Lire'),
+          ),
+          body: FocusScope(
+            node: nested,
+            child: ListView(
+              children: [
+                Focus(
+                  focusNode: row,
+                  child: const SizedBox(
+                    height: 80,
+                    child: Center(child: Text('Chapitre 1')),
+                  ),
+                ),
+                const SizedBox(height: 800),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    row.requestFocus();
+    await tester.pump();
+    expect(row.hasFocus, isTrue);
+
+    expect(TvFocusMover.move(row, TraversalDirection.down), isTrue);
+    await tester.pump();
+    expect(fab.hasFocus, isTrue);
+  });
 }

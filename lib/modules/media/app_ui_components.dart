@@ -342,8 +342,16 @@ class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel>
               Positioned(
                 right: 18,
                 bottom: 16,
-                child: IgnorePointer(
-                  child: _CarouselDots(count: widget.itemCount, index: _index),
+                child: _CarouselDots(
+                  count: widget.itemCount,
+                  index: _index,
+                  onStep: (direction) {
+                    _advance(direction);
+                    _restartTimer();
+                  },
+                  onActivate: widget.onItemTap == null
+                      ? null
+                      : () => widget.onItemTap!(_index),
                 ),
               ),
           ],
@@ -353,45 +361,106 @@ class _AppCrossfadeCarouselState extends State<AppCrossfadeCarousel>
   }
 }
 
-class _CarouselDots extends StatelessWidget {
-  const _CarouselDots({required this.count, required this.index});
+class _CarouselDots extends StatefulWidget {
+  const _CarouselDots({
+    required this.count,
+    required this.index,
+    required this.onStep,
+    this.onActivate,
+  });
 
   final int count;
   final int index;
+  final ValueChanged<int> onStep;
+  final VoidCallback? onActivate;
+
+  @override
+  State<_CarouselDots> createState() => _CarouselDotsState();
+}
+
+class _CarouselDotsState extends State<_CarouselDots> {
+  final FocusNode _focus = FocusNode(debugLabel: 'carousel-dots');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final visibleCount = count.clamp(1, 7).toInt();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: .42),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha: .18)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var dot = 0; dot < visibleCount; dot++)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOut,
-                margin: EdgeInsets.only(right: dot == visibleCount - 1 ? 0 : 5),
-                width: dot == index % visibleCount ? 16 : 5,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: dot == index % visibleCount
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: .42),
-                  borderRadius: BorderRadius.circular(5),
-                ),
+    final visibleCount = widget.count.clamp(1, 7).toInt();
+    return Semantics(
+      button: true,
+      label: 'Carrousel',
+      child: FocusableActionDetector(
+        focusNode: _focus,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.arrowLeft): _CarouselStepIntent(-1),
+          SingleActivator(LogicalKeyboardKey.arrowRight): _CarouselStepIntent(1),
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          _CarouselStepIntent: CallbackAction<_CarouselStepIntent>(
+            onInvoke: (intent) {
+              widget.onStep(intent.direction);
+              return null;
+            },
+          ),
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onActivate?.call();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          onTap: () => widget.onStep(1),
+          behavior: HitTestBehavior.opaque,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: .42),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: .18)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var dot = 0; dot < visibleCount; dot++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      margin: EdgeInsets.only(
+                        right: dot == visibleCount - 1 ? 0 : 5,
+                      ),
+                      width: dot == widget.index % visibleCount ? 16 : 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: dot == widget.index % visibleCount
+                            ? Colors.white
+                            : Colors.white.withValues(alpha: .42),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+class _CarouselStepIntent extends Intent {
+  const _CarouselStepIntent(this.direction);
+
+  final int direction;
 }
 
 class AppFeedOverlayHeader extends StatelessWidget {
@@ -539,7 +608,9 @@ class AppSectionHeader extends StatelessWidget {
               ],
             ),
           ),
-          if (actionLabel != null)
+          // A label with no callback used to render a visible but disabled
+          // "Tout >" that the TV D-pad could never focus.
+          if (actionLabel != null && onAction != null)
             TextButton(
               onPressed: onAction,
               style: TextButton.styleFrom(
@@ -615,7 +686,7 @@ class AppHeroPlayButton extends StatelessWidget {
 ///
 /// Never trust a circular overlay again: the spotlight must lead with this
 /// button and the title stays prominent next to it.
-class AppHeroPlayPill extends StatelessWidget {
+class AppHeroPlayPill extends StatefulWidget {
   const AppHeroPlayPill({
     required this.onTap,
     this.compact = false,
@@ -628,33 +699,76 @@ class AppHeroPlayPill extends StatelessWidget {
   final bool compact;
 
   @override
+  State<AppHeroPlayPill> createState() => _AppHeroPlayPillState();
+}
+
+class _AppHeroPlayPillState extends State<AppHeroPlayPill> {
+  final FocusNode _focus = FocusNode(debugLabel: 'hero-play-pill');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final iconSize = compact ? 18.0 : 22.0;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(compact ? 8 : 10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(compact ? 8 : 10),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: compact ? 12 : 18,
-            vertical: compact ? 7 : 11,
+    final iconSize = widget.compact ? 18.0 : 22.0;
+    final radius = BorderRadius.circular(widget.compact ? 8 : 10);
+    return Semantics(
+      button: true,
+      label: 'Play',
+      child: FocusableActionDetector(
+        focusNode: _focus,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.numpadEnter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.gameButtonA): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onTap();
+              return null;
+            },
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_arrow_rounded, color: Colors.black, size: iconSize),
-              const SizedBox(width: 6),
-              const Text(
-                'Play',
-                style: TextStyle(
-                  color: Colors.black,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: .3,
-                ),
+        },
+        child: Material(
+          color: Colors.white,
+          borderRadius: radius,
+          child: InkWell(
+            onTap: widget.onTap,
+            canRequestFocus: false,
+            focusColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            borderRadius: radius,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.compact ? 12 : 18,
+                vertical: widget.compact ? 7 : 11,
               ),
-            ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.black,
+                    size: iconSize,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Play',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: .3,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -1853,7 +1967,6 @@ class _TvPressableState extends State<TvPressable> {
   Widget build(BuildContext context) {
     final onTap = widget.onTap;
     if (onTap == null) return widget.child;
-    final accent = Theme.of(context).colorScheme.primary;
     return GestureDetector(
       onTap: onTap,
       child: Focus(
@@ -1862,29 +1975,13 @@ class _TvPressableState extends State<TvPressable> {
         child: Builder(
           builder: (context) {
             final focused = Focus.of(context).hasFocus;
+            // The app-level gold TvFocusRing is the only cursor. A local
+            // accent border here painted a second, blue ring around every
+            // poster the moment it received focus.
             return AnimatedScale(
               duration: const Duration(milliseconds: 140),
               scale: focused ? widget.focusScale : 1.0,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(widget.borderRadius),
-                  border: Border.all(
-                    color: focused ? accent : Colors.transparent,
-                    width: 2.5,
-                  ),
-                  boxShadow: focused
-                      ? [
-                          BoxShadow(
-                            color: accent.withValues(alpha: .40),
-                            blurRadius: 20,
-                            spreadRadius: 2,
-                          ),
-                        ]
-                      : const [],
-                ),
-                child: widget.child,
-              ),
+              child: widget.child,
             );
           },
         ),

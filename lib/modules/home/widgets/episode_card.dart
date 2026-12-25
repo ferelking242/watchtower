@@ -1,6 +1,8 @@
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 
+import 'package:watchtower/modules/media/app_ui_components.dart';
+
 class EpisodeProgress {
   final double value;
   final String? timeLeft;
@@ -54,8 +56,9 @@ class _EpisodeCardState extends State<EpisodeCard> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovering = true),
       onExit: (_) => setState(() => _hovering = false),
-      child: GestureDetector(
+      child: TvPressable(
         onTap: widget.onTap,
+        borderRadius: 12,
         child: SizedBox(
           width: widget.width,
           child: Column(

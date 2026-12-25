@@ -20,6 +20,9 @@ import 'package:watchtower/modules/media/overlay_filter_menu.dart';
 import 'package:watchtower/modules/media/widgets/catalog_bulk_download_sheet.dart';
 import 'package:watchtower/modules/manga/home/widgets/manga_home_card_adapter.dart';
 import 'package:watchtower/modules/search/shared_search_chrome.dart';
+import 'package:watchtower/modules/search/title_suggestions.dart';
+import 'package:watchtower/modules/search/tv_search_keyboard.dart';
+import 'package:watchtower/tv/tv_focus_ring.dart';
 import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/modules/search/extension_search_preview.dart';
 import 'package:watchtower/modules/watch/home/extension_home_empty_state.dart';
@@ -65,7 +68,11 @@ class ExtensionSearchScreen extends ConsumerStatefulWidget {
 class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
     with TickerProviderStateMixin {
   late final TextEditingController _controller;
-  final FocusNode _focus = FocusNode();
+  final FocusNode _focus = FocusNode(debugLabel: 'extension-search');
+
+  /// TV on-screen T9 keypad, same docked widget as global search.
+  bool _tvKeyboardOpen = false;
+  int _tvKeyboardEpoch = 0;
 
   List<String> _recent = [];
   String _query = '';
@@ -116,9 +123,67 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
     _loadFilterList();
     _tabs = TabController(length: 1, vsync: this);
     if (widget.source.id != null) _layoutFuture = _loadLayout();
-    if (initial.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _runSearch(initial));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Open on the keypad on a television: the platform IME never appears
+      // for a read-only field, and waiting for Enter left the page dead.
+      if (isTvUi(context)) _openTvKeyboard();
+      if (initial.isNotEmpty) _runSearch(initial);
+    });
+  }
+
+  bool get _isTv => isTvUi(context);
+
+  void _openTvKeyboard() {
+    if (!mounted) return;
+    setState(() {
+      _tvKeyboardOpen = true;
+      _tvKeyboardEpoch++;
+    });
+  }
+
+  void _closeTvKeyboard() {
+    if (!mounted) return;
+    setState(() => _tvKeyboardOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  void _toggleTvKeyboard() {
+    if (_tvKeyboardOpen) {
+      _closeTvKeyboard();
+    } else {
+      _openTvKeyboard();
     }
+  }
+
+  void _handleSearchBack() {
+    if (_isTv && _tvKeyboardOpen) {
+      _closeTvKeyboard();
+      return;
+    }
+    _onBack();
+  }
+
+  void _submitTvSearch(String value) {
+    setState(() => _tvKeyboardOpen = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+    unawaited(_runSearch(value));
+  }
+
+  Widget _buildTvKeyboard({bool sidePanel = false}) {
+    return TvSearchKeyboard(
+      key: ValueKey(_tvKeyboardEpoch),
+      controller: _controller,
+      sidePanel: sidePanel,
+      autocorrect: true,
+      completion: TitleSuggestions.completion,
+      onSubmit: () => _submitTvSearch(_controller.text),
+      onClose: _closeTvKeyboard,
+    );
   }
 
   void _loadFilterList() {
@@ -363,7 +428,7 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
     _controller
       ..text = query
       ..selection = TextSelection.collapsed(offset: query.length);
-    _focus.unfocus();
+    if (!isTvUi(context)) _focus.unfocus();
     await saveRecentSearch(_recentKey, query);
     final recent = await loadRecentSearches(_recentKey);
     if (!mounted || requestVersion != _searchRequestVersion) return;
@@ -892,7 +957,7 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _onBack();
+        _handleSearchBack();
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0B0B11),
@@ -906,16 +971,34 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
                   Expanded(
                     child: SharedSearchHeader(
                       controller: _controller,
-                      focusNode: _focus,
                       hint: context.l10n.discover_search_in(
                         widget.source.name ?? '',
                       ),
-                      onBack: _onBack,
+                      focusNode: _focus,
+                      autofocus: !_isTv,
+                      readOnly: _isTv,
+                      onBack: _handleSearchBack,
                       onMic: _startVoiceSearch,
-                      onSubmit: _runSearch,
+                      onSubmit: _isTv ? _submitTvSearch : _runSearch,
                       onChanged: _onTextChanged,
+                      onTvActivate: _isTv ? _openTvKeyboard : null,
                     ),
                   ),
+                  if (_isTv)
+                    IconButton(
+                      tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
+                      onPressed: _toggleTvKeyboard,
+                      style: IconButton.styleFrom(
+                        focusColor: Colors.transparent,
+                        hoverColor: Colors.transparent,
+                      ),
+                      icon: Icon(
+                        _tvKeyboardOpen
+                            ? Broken.search_normal_1
+                            : Broken.keyboard,
+                        size: 20,
+                      ),
+                    ),
                   // Filtre d'extension : hors de la box, à côté des 3 points,
                   // via le composant partagé de la Librairie. Présent pour
                   // toutes les extensions, même sans filtre déclaré.
@@ -934,7 +1017,63 @@ class _ExtensionSearchScreenState extends ConsumerState<ExtensionSearchScreen>
               // Séparateur léger sous la barre de recherche.
               Container(height: 1, color: Colors.white.withValues(alpha: 0.06)),
               Expanded(
-                child: _submitted
+                child: _isTv
+                    ? LayoutBuilder(
+                        builder: (context, constraints) {
+                          final sidePanel = constraints.maxWidth >= 900;
+                          final content = _submitted
+                              ? _resultsArea()
+                              : Column(
+                                  children: [
+                                    ExtensionSearchPreview(
+                                      enabled: _searchPreviewEnabled,
+                                      query: _controller.text,
+                                      loading: _previewLoading,
+                                      items: _previewResults,
+                                      errorMessage: _previewError == null
+                                          ? null
+                                          : extensionRequestFailureMessage(
+                                                  _previewError,
+                                                  context.l10n,
+                                                ) ??
+                                                context.l10n
+                                                    .watch_home_preview_search_unavailable,
+                                      onRetry: _retrySearchPreview,
+                                      onOpen: widget.onOpen,
+                                    ),
+                                    Expanded(child: _emptyArea()),
+                                  ],
+                                );
+                          if (!_tvKeyboardOpen) return content;
+                          if (sidePanel) {
+                            final keyboardWidth =
+                                (constraints.maxWidth * 0.52)
+                                    .clamp(500.0, 620.0)
+                                    .toDouble();
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: content),
+                                SizedBox(
+                                  width: keyboardWidth,
+                                  child: TvFocusTextEntry(
+                                    child: _buildTvKeyboard(sidePanel: true),
+                                  ),
+                                ),
+                              ],
+                            );
+                          }
+                          return Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: TvFocusTextEntry(
+                                child: _buildTvKeyboard(),
+                              ),
+                            ),
+                          );
+                        },
+                      )
+                    : _submitted
                     ? _resultsArea()
                     : Column(
                         children: [
