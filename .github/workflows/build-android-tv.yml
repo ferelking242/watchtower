@@ -116,8 +116,6 @@ jobs:
             --target-platform ${{ matrix.flutter_target }} \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             --dart-define=TV_BUILD_SHA=${{ github.sha }} \
-            --dart-define=WT_DIAG_REPO=ferelking242/watchtower-diagnostics \
-            --dart-define=WT_DIAG_TOKEN=${{ secrets.WT_DIAG_TOKEN }} \
             --tree-shake-icons
           test -f build/app/outputs/flutter-apk/app-release.apk \
             || { echo 'APK was not produced'; exit 1; }
