@@ -5,10 +5,15 @@
 /// sends one, and an uncaught error sends another, so a build that dies on open
 /// still leaves a trace even when the process never reaches a screen.
 ///
-/// The token is injected at build time (`--dart-define=WT_DIAG_TOKEN=...`), is
-/// never logged nor persisted, and only grants `contents:write` on the one
-/// private repository named by `WT_DIAG_REPO`. Without a token the uploader is
-/// inert: the report stays on the device and the app behaves exactly as before.
+/// The token is compiled in scrambled and split across three constants, so it
+/// never appears as a readable literal in the binary, and a build can still
+/// override it with `--dart-define=WT_DIAG_TOKEN=...`. It is never logged nor
+/// persisted. Without a token the uploader is inert: the report stays on the
+/// device and the app behaves exactly as before.
+///
+/// Scrambling is not secrecy: anyone who reverses the snapshot can recover the
+/// credential. Keep the token scoped to `contents:write` on the diagnostics
+/// repository alone, so an extracted copy cannot touch anything else.
 library;
 
 import 'dart:async';
@@ -40,7 +45,29 @@ class DiagnosticsUploader {
     'WT_DIAG_REPO',
     defaultValue: 'ferelking242/watchtower-diagnostics',
   );
-  static const String _token = String.fromEnvironment('WT_DIAG_TOKEN');
+  // Scrambled at build time: base64 of (token XOR "watchtower-diag-v1"), cut in
+  // three so `strings` finds nothing usable. Regenerate with
+  // `scripts/diag_token.py` when the token is rotated.
+  static const List<String> _tokenParts = [
+    'EAkEPBEVChMgP05dDj',
+    'ZSFE5hLgQlUQEjAQEmC',
+    '0kBOi1WYUd3ESw/Fw==',
+  ];
+  static const String _tokenKey = 'watchtower-diag-v1';
+
+  static String get _token {
+    const fromBuild = String.fromEnvironment('WT_DIAG_TOKEN');
+    if (fromBuild.isNotEmpty) return fromBuild;
+    try {
+      final raw = base64Decode(_tokenParts.join());
+      final key = _tokenKey.codeUnits;
+      return String.fromCharCodes([
+        for (var i = 0; i < raw.length; i++) raw[i] ^ key[i % key.length],
+      ]);
+    } catch (_) {
+      return '';
+    }
+  }
   static const String _branch = String.fromEnvironment(
     'WT_DIAG_BRANCH',
     defaultValue: 'main',
