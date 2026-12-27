@@ -47,6 +47,7 @@ import 'package:watchtower/modules/music/provider/audio_player/audio_player.dart
 import 'package:watchtower/tv/seanime_sidebar.dart';
 import 'package:watchtower/tv/remote_action.dart';
 import 'package:watchtower/tv/tv_key_router.dart';
+import 'package:watchtower/tv/dock_surface.dart';
 import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 import 'package:watchtower/tv/tv_focus_guard.dart';
 import 'package:watchtower/utils/tv.dart';
@@ -524,7 +525,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                         : MediaQuery(
                             data: MediaQuery.of(context).copyWith(
                               padding: MediaQuery.of(context).padding.copyWith(
-                                bottom: _kDockContentGap,
+                                bottom: kDockContentGap,
                               ),
                             ),
                             child: widget.child,
@@ -1243,38 +1244,6 @@ class _SideBanners extends StatelessWidget {
 /// screen, so in dark mode it keeps no border at all — a 1 px hairline over the
 /// carousel is exactly the line the user kept seeing — and a fill low enough
 /// that the artwork stays visible through the blur.
-/// How far the page keeps clear of the floating dock. The dock overlays the
-/// content, so this is a breath, not the dock's height.
-const double _kDockContentGap = 18;
-
-BoxDecoration _dockPillDecoration(BuildContext context, {required bool isGlass}) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final cs = Theme.of(context).colorScheme;
-  return BoxDecoration(
-    color: isDark
-        ? cs.surfaceContainerHigh.withValues(alpha: isGlass ? .16 : .28)
-        : cs.surface.withValues(alpha: .92),
-    borderRadius: BorderRadius.circular(26),
-    border: isDark
-        ? null
-        : Border.all(color: Colors.black.withValues(alpha: .14)),
-    boxShadow: [
-      BoxShadow(
-        color: Colors.black.withValues(alpha: isDark ? .38 : .16),
-        blurRadius: 30,
-        spreadRadius: -6,
-        offset: const Offset(0, 8),
-      ),
-      BoxShadow(
-        color: Colors.black.withValues(alpha: isDark ? .14 : .06),
-        blurRadius: 6,
-        spreadRadius: 0,
-        offset: const Offset(0, 2),
-      ),
-    ],
-  );
-}
-
 class _TabletLayout extends StatefulWidget {
   const _TabletLayout({
     required this.isLongPressed,
@@ -2477,7 +2446,7 @@ class _DockPill extends StatelessWidget {
             ),
           );
 
-    final decoration = _dockPillDecoration(context, isGlass: isGlass);
+    final decoration = dockPillDecoration(context, isGlass: isGlass);
 
     Widget pill = Container(
       decoration: decoration,
@@ -2488,18 +2457,8 @@ class _DockPill extends StatelessWidget {
       ),
     );
 
-    if (isGlass || Theme.of(context).brightness == Brightness.dark) {
-      // The low-alpha fill only reads as glass because the artwork behind it
-      // is blurred; without this the pill would look like a flat grey slab.
-      pill = ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: pill,
-        ),
-      );
-    }
-
+    // No BackdropFilter: a 24 px blur is itself a visible frosted band over the
+    // artwork. The dock is a scrim and its icons, nothing else.
     return pill;
   }
 }
@@ -2542,7 +2501,7 @@ class _UnifiedSubDockPill extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
 
-    final decoration = _dockPillDecoration(context, isGlass: isGlass);
+    final decoration = dockPillDecoration(context, isGlass: isGlass);
 
     // Thin vertical divider between zones
     Widget divider() => Container(
@@ -2680,16 +2639,8 @@ class _UnifiedSubDockPill extends StatelessWidget {
       ),
     );
 
-    if (isGlass) {
-      pill = ClipRRect(
-        borderRadius: BorderRadius.circular(26),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: pill,
-        ),
-      );
-    }
-
+    // No BackdropFilter: a 24 px blur is itself a visible frosted band over the
+    // artwork. The dock is a scrim and its icons, nothing else.
     return pill;
   }
 }
