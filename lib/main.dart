@@ -1053,14 +1053,21 @@ Future<void> _postLaunchInit(
     // startup when the user may not download anything in this session.
     DownloadIsolatePool.configure(poolSize: poolSize);
     // The reader's border-crop isolate is not needed before the first frame:
-    // `ImageCropIsolate.process()` awaits `start()` on first use. Kick it off
-    // here so the isolate (and its second RustLib.init) is warm by the time a
-    // reader page asks for a crop, without paying for it during the splash.
-    unawaited(
-      imgCropIsolate.start().catchError((Object e) {
-        debugPrint('[startup] crop isolate start failed: $e');
-      }),
-    );
+    // `ImageCropIsolate.process()` awaits `start()` on first use. Warm it late
+    // and never on a 1 GB television — a second RustLib.init on a low-RAM set
+    // is the kind of native abort that leaves no Dart trace and takes the
+    // process down seconds after the first frame (the `last heartbeat: none`
+    // crash loop in the diagnostics reports).
+    if (DeviceCapabilities.ramTier != 'low') {
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 6), () {
+          imgCropIsolate.start().catchError((Object e) {
+            debugPrint('[startup] crop isolate start failed: $e');
+          });
+          return null;
+        }),
+      );
+    }
   }
   // Hive is already initialized + nav_display opened in main() before runApp.
   // Nothing more to do here for Hive setup.

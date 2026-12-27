@@ -432,6 +432,13 @@ class _MangaChapterPageGalleryState
       viewportSize: () => _viewportSize,
       scrollAxis: () => _continuousScrollAxis,
     );
+    // Seed the reader mode before the first build: `_initCurrentIndex` only
+    // publishes it after an `await`, and the gallery reads the provider with
+    // `ref.watch(...)!`. Every reader open therefore threw a null check on its
+    // first frame and painted the error box over the pages.
+    ref
+        .read(_currentReaderMode.notifier)
+        .setMode(_readerController.getReaderMode());
     _initCurrentIndex();
     discordRpc?.showChapterDetails(ref, chapter);
     WidgetsBinding.instance.addObserver(this);
@@ -1206,7 +1213,9 @@ class _MangaChapterPageGalleryState
                                 !_tvCinemaActive &&
                                 (isHorizontalContinuaous ||
                                     _tvHorizontalActive),
-                            readerMode: ref.watch(_currentReaderMode)!,
+                            readerMode:
+                                ref.watch(_currentReaderMode) ??
+                                ReaderMode.vertical,
                             photoViewController: _photoViewController,
                             photoViewScaleStateController:
                                 _photoViewScaleStateController,
