@@ -450,7 +450,7 @@ class SharedSearchEmptyAnimation extends StatelessWidget {
                 width: size,
                 height: size,
                 fit: BoxFit.contain,
-                repeat: true,
+                repeat: !isTvUi(context),
                 animate: true,
               ),
             ),

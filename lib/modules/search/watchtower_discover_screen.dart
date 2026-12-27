@@ -1850,7 +1850,10 @@ query ($type: MediaType, $sort: [MediaSort], $isAdult: Boolean, $search: String,
             SizedBox(
               width: 180,
               height: 180,
-              child: Lottie.asset('assets/animations/empty.json', repeat: true),
+              child: Lottie.asset(
+                'assets/animations/empty.json',
+                repeat: !isTvUi(context),
+              ),
             ),
             const SizedBox(height: 8),
             Text(

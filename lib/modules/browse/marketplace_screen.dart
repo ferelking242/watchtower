@@ -47,9 +47,11 @@ import 'package:watchtower/modules/search/title_suggestion_list.dart';
 import 'package:watchtower/modules/search/title_suggestions.dart';
 import 'package:watchtower/modules/search/tv_search_keyboard.dart';
 import 'package:watchtower/modules/search/tv_search_widgets.dart';
+import 'package:watchtower/tv/tv_focus_guard.dart';
 import 'package:watchtower/tv/tv_focus_ring.dart';
 import 'package:watchtower/tv/tv_ambient_backdrop.dart';
 import 'package:watchtower/tv/tv_ten_foot.dart';
+import 'package:watchtower/utils/adaptive_overlay_menu.dart';
 import 'package:watchtower/utils/tv.dart';
 import 'package:watchtower/utils/cached_network.dart';
 import 'package:watchtower/modules/more/settings/browse/extension_repositories_screen.dart';
@@ -5402,6 +5404,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   /// results list starts right under the field.
   bool _searchSubmitted = false;
   bool _searchFocused = false;
+
+  /// Wraps the television results so the cursor can be handed to the grid
+  /// once the query is submitted.
+  final _tvResultsFocus = FocusNode(debugLabel: 'tv-marketplace-results');
   final List<String> _recentSearches = [];
 
   /// Result ordering and visibility, mirroring the catalogue tabs' filter menu.
@@ -5536,6 +5542,7 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     _searchFocus.removeListener(_handleSearchFocus);
     _searchController.dispose();
     _searchFocus.dispose();
+    _tvResultsFocus.dispose();
     super.dispose();
   }
 
@@ -6281,7 +6288,9 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
                 width: 190,
                 height: 190,
                 fit: BoxFit.contain,
-                repeat: true,
+                // A looping Lottie redraws forever, which a cheap TV box turns
+                // into dropped frames while the user reads "no result".
+                repeat: !isTvUi(context),
               ),
             ),
             SizedBox(height: 8),
@@ -6447,110 +6456,234 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
 
   // ── Television search ─────────────────────────────────────────────────────
 
-  /// Search page of the television build.
+  /// Search page of the television build, in YouTube's shape.
   ///
-  /// Same shape as the Discovery global search: the shared header on top, the
-  /// completion column on the left and the 10-foot keypad on the right. On a
-  /// 720p set the two share one pane and the header switches between them.
-    Widget _buildTvSearchPage(BuildContext context) {
+  /// While the query is being composed the completion column takes the left
+  /// and the 10-foot keypad the right; the catalogue results are not shown
+  /// yet, because a half-typed query ranks worse than the completions it is
+  /// about to produce. Submitting (Enter, SEARCH, or a completion) drops both
+  /// the keypad and the completions so the results can scroll across the whole
+  /// width. On a 720p set one pane is on screen at a time and the header
+  /// button switches between the keypad and the completions.
+  Widget _buildTvSearchPage(BuildContext context) {
+    // One measure for the whole page: the header's keypad button and the pane
+    // split have to agree, or a set whose page is narrower than 900 dp would
+    // split into a keypad with no way back to the completions.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sidePanel = constraints.maxWidth >= 900;
+        return Column(
+          children: [
+            _buildTvSearchHeader(context, sidePanel: sidePanel),
+            Expanded(
+              child: !_tvComposing
+                  ? _buildTvSearchResults()
+                  : sidePanel
+                  ? _buildTvSearchPanes(constraints.maxWidth)
+                  : _buildTvSearchSinglePane(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildTvSearchHeader(
+    BuildContext context, {
+    required bool sidePanel,
+  }) {
     final l10n = context.l10n;
     final palette = MarketplacePalette.of(context);
     final filtersActive =
         _sort != MarketplaceSearchSort.relevance ||
         _installedOnly ||
         _withUpdatesOnly;
-    return Column(
+    // The keypad and the completions share one pane on a 720p set, so the
+    // header owns the switch between them; while the results are up the same
+    // button brings the composer back instead of doing nothing.
+    final showSwitch = !sidePanel || !_tvComposing;
+    final switchShowsResults = _tvComposing && _tvKeyboardOpen;
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: SharedSearchHeader(
-                controller: _searchController,
-                readOnly: true,
-                autofocus: false,
-                hint: l10n.marketplace_search_hint,
-                foregroundColor: palette.text,
-                outlineColor: palette.border,
-                onBack: _closeSearch,
-                onChanged: _setSearch,
-                onSubmit: _tvSubmit,
-              ),
-            ),
-            if (MediaQuery.sizeOf(context).width < 900)
-              IconButton(
-                tooltip: _tvKeyboardOpen ? 'Résultats' : 'Clavier',
-                onPressed: () =>
-                    setState(() => _tvKeyboardOpen = !_tvKeyboardOpen),
-                icon: Icon(
-                  _tvKeyboardOpen ? Broken.search_normal_1 : Broken.keyboard,
-                  size: 22,
-                  color: palette.muted,
-                ),
-              ),
-            TvAutocorrectPill(
-              active: _tvAutocorrect,
-              onChanged: _setTvAutocorrect,
-            ),
-            if (_tvQuery.isNotEmpty)
-              IconButton(
-                tooltip: l10n.marketplace_search_clear,
-                onPressed: () => setState(() {
-                  _searchController.clear();
-                  _searchSubmitted = false;
-                }),
-                icon: Icon(Broken.edit_2, size: 22, color: palette.muted),
-              ),
-            _MarketplaceFilterButton(
-              active: filtersActive,
-              onTap: _showSearchFilterMenu,
-            ),
-            const SizedBox(width: 10),
-          ],
-        ),
         Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final sidePanel = constraints.maxWidth >= 900;
-              final pane = _tvQuery.isEmpty && !_filtersNarrow
-                  ? _buildTvSearchSuggestions()
-                  : _buildTvSearchResults();
-              if (sidePanel) {
-                final keyboardWidth =
-                    (constraints.maxWidth * 0.5).clamp(480.0, 620.0).toDouble();
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: pane),
-                    SizedBox(
-                      width: keyboardWidth,
-                      child: TvFocusTextEntry(
-                        child: _buildTvKeyboard(sidePanel: true),
-                      ),
-                    ),
-                  ],
-                );
-              }
-              return _tvKeyboardOpen
-                  ? Center(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: TvFocusTextEntry(child: _buildTvKeyboard()),
-                      ),
-                    )
-                  : pane;
-            },
+          child: SharedSearchHeader(
+            controller: _searchController,
+            readOnly: true,
+            autofocus: false,
+            hint: l10n.marketplace_search_hint,
+            foregroundColor: palette.text,
+            outlineColor: palette.border,
+            onBack: _closeSearch,
+            onChanged: _setSearch,
+            onSubmit: _tvSubmit,
+            onTvActivate: _tvComposing ? null : _openTvComposer,
           ),
+        ),
+        if (showSwitch)
+          IconButton(
+            tooltip: switchShowsResults ? 'Résultats' : 'Clavier',
+            onPressed: _tvComposing
+                ? () => setState(() => _tvKeyboardOpen = !_tvKeyboardOpen)
+                : _openTvComposer,
+            icon: Icon(
+              !_tvComposing
+                  ? Broken.keyboard
+                  : _tvKeyboardOpen
+                  ? Broken.search_normal_1
+                  : Broken.keyboard,
+              size: 22,
+              color: palette.muted,
+            ),
+          ),
+        TvAutocorrectPill(
+          active: _tvAutocorrect,
+          onChanged: _setTvAutocorrect,
+        ),
+        if (_tvQuery.isNotEmpty)
+          IconButton(
+            tooltip: l10n.marketplace_search_clear,
+            onPressed: () => setState(() {
+              _searchController.clear();
+              _searchSubmitted = false;
+            }),
+            icon: Icon(Broken.edit_2, size: 22, color: palette.muted),
+          ),
+        if (isTvUi(context))
+          _tvFilterMenu(context, filtersActive)
+        else
+          _MarketplaceFilterButton(
+            active: filtersActive,
+            onTap: _showSearchFilterMenu,
+          ),
+        const SizedBox(width: 10),
+      ],
+    );
+  }
+
+  /// Sort and visibility, as the floating overlay every other ten-foot screen
+  /// uses. A modal bottom sheet is a phone component: from the sofa it covers
+  /// the catalogue and its rows are awkward to reach with a D-pad.
+  Widget _tvFilterMenu(BuildContext context, bool active) {
+    final l10n = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    return AdaptiveOverlayMenuButton(
+      menuWidth: 300,
+      trigger: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Icon(
+          Broken.filter,
+          size: 19,
+          color: active ? cs.primary : cs.onSurface.withValues(alpha: 0.45),
+        ),
+      ),
+      contentBuilder: (close) {
+        void apply(VoidCallback change) {
+          setState(change);
+          close();
+          // A filter narrows the results, so asking for one means asking to
+          // see them: the composer steps aside instead of hiding the outcome.
+          // With nothing typed there is no list to narrow yet, and the filter
+          // is simply waiting for the next search.
+          if (_searchController.text.trim().isNotEmpty) {
+            _tvSubmit(_searchController.text);
+          }
+        }
+
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 460),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AdaptiveOverlaySection(title: l10n.marketplace_search_sort),
+                for (final option in <(MarketplaceSearchSort, String, IconData)>[
+                  (
+                    MarketplaceSearchSort.relevance,
+                    l10n.marketplace_search_recommended,
+                    Icons.recommend_rounded,
+                  ),
+                  (
+                    MarketplaceSearchSort.recent,
+                    l10n.marketplace_sort_recent,
+                    Icons.new_releases_rounded,
+                  ),
+                  (
+                    MarketplaceSearchSort.installed,
+                    l10n.marketplace_sort_installed,
+                    Icons.download_done_rounded,
+                  ),
+                ])
+                  AdaptiveOverlayItem(
+                    icon: option.$3,
+                    label: option.$2,
+                    selected: _sort == option.$1,
+                    onTap: () => apply(() => _sort = option.$1),
+                  ),
+                const AdaptiveOverlayDivider(),
+                AdaptiveOverlayItem(
+                  icon: Broken.bookmark,
+                  label: l10n.marketplace_installed_only,
+                  selected: _installedOnly,
+                  onTap: () => apply(() {
+                    _installedOnly = !_installedOnly;
+                    if (_installedOnly) _withUpdatesOnly = false;
+                  }),
+                ),
+                AdaptiveOverlayItem(
+                  icon: Broken.refresh_2,
+                  label: l10n.marketplace_updates_available,
+                  selected: _withUpdatesOnly,
+                  onTap: () => apply(() {
+                    _withUpdatesOnly = !_withUpdatesOnly;
+                    if (_withUpdatesOnly) _installedOnly = false;
+                  }),
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Completions on the left, 10-foot keypad on the right.
+  Widget _buildTvSearchPanes(double maxWidth) {
+    final keyboardWidth = (maxWidth * 0.5).clamp(480.0, 620.0).toDouble();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: _buildTvSearchSuggestions()),
+        SizedBox(
+          width: keyboardWidth,
+          child: TvFocusTextEntry(child: _buildTvKeyboard(sidePanel: true)),
         ),
       ],
     );
   }
 
+  /// Composing on a 720p set: the keypad and the completions swap places.
+  Widget _buildTvSearchSinglePane() {
+    if (_tvKeyboardOpen) {
+      return Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: TvFocusTextEntry(child: _buildTvKeyboard()),
+        ),
+      );
+    }
+    return Center(
+      child: TvFocusTextEntry(child: _buildTvSearchSuggestions()),
+    );
+  }
+
   String get _tvQuery => _searchController.text.trim();
 
-  bool get _filtersNarrow =>
-      _installedOnly ||
-      _withUpdatesOnly ||
-      _sort != MarketplaceSearchSort.relevance;
+  /// True while the query is being composed: completions and keypad are on
+  /// screen and the results wait. Submitting flips it, and so does clearing the
+  /// field from the header.
+  bool get _tvComposing => !_searchSubmitted;
 
   Widget _buildTvKeyboard({bool sidePanel = false}) {
     return TvSearchKeyboard(
@@ -6563,8 +6696,35 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   }
 
   void _tvSubmit(String value) {
-    _recordSearch(value);
-    setState(() => _searchSubmitted = true);
+    final query = value.trim();
+    if (query.isNotEmpty) _recordSearch(query);
+    setState(() {
+      _searchSubmitted = true;
+      _tvKeyboardOpen = false;
+    });
+    _focusTvResults();
+  }
+
+  /// Back to the completions and the keypad, with the query kept: the header's
+  /// button and tapping the field both land here once results are up.
+  void _openTvComposer() {
+    if (!mounted || _tvComposing) return;
+    setState(() {
+      _searchSubmitted = false;
+      _tvKeyboardOpen = true;
+    });
+    // The keypad autofocuses its first key when it comes back.
+  }
+
+  /// Puts the remote's cursor on the first result, so OK opens it without the
+  /// user hunting for the grid with the D-pad.
+  void _focusTvResults() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final scope = _tvResultsFocus;
+      if (scope.hasFocus || scope.nearestScope?.hasFocus == true) return;
+      TvFocusMover.focusFirstWithin(scope);
+    });
   }
 
   /// Best name completion for what the keypad has typed. Space applies it.
@@ -6595,18 +6755,27 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
   Widget _buildTvSearchResults() {
     final l10n = context.l10n;
     final results = _searchResults;
-    if (results.isEmpty) return _buildEmptyCatalog();
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: _buildSectionTitle(
-            l10n.marketplace_search_results,
-            trailing: l10n.marketplace_search_results_count(results.length),
-          ),
-        ),
-        _buildRows(results),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+    return Focus(
+      key: const ValueKey('tv-search-results'),
+      focusNode: _tvResultsFocus,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: results.isEmpty
+          ? _buildEmptyCatalog()
+          : CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _buildSectionTitle(
+                    l10n.marketplace_search_results,
+                    trailing: l10n.marketplace_search_results_count(
+                      results.length,
+                    ),
+                  ),
+                ),
+                _buildRows(results),
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
+            ),
     );
   }
 
@@ -7452,10 +7621,10 @@ class _PlayStoreMarketplaceViewState extends State<_PlayStoreMarketplaceView> {
     setState(() {
       _searching = true;
       _searchSubmitted = true;
+      _tvKeyboardOpen = false;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _searchFocus.requestFocus();
-    });
+    // The keypad and the completions step aside; the cursor goes to the grid.
+    _focusTvResults();
   }
 
   List<Widget> _buildPluginsSlivers() => const [
