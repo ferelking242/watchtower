@@ -564,7 +564,9 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
     // player surface (bottom toast) rather than as a page-level SnackBar.
     _player.onLoadFailed = () {
       if (!mounted) return;
-      _showPlayerToast(context.l10n.player_load_failed);
+      _showPlayerToast(
+        _player.lastLoadError ?? context.l10n.player_load_failed,
+      );
       setState(() {});
     };
     _player.onResumed = (position) {
@@ -754,7 +756,7 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
         // refusal is handled in the "Cloudflare" tab, never over the video.
         if (_player.loadFailed)
           _PlayerFailureOverlay(
-            message: context.l10n.player_load_failed,
+            message: _player.lastLoadError ?? context.l10n.player_load_failed,
             retryLabel: context.l10n.player_retry,
             onRetry: () => _retryLoadedEpisode(chapters),
             onChallenge: _challengeTabVisible ? () => _selectTab(_challengeTabIndex) : null,
@@ -805,7 +807,7 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
         // centered on the player surface.
         if (_player.loadFailed && !_player.hasVideoUrl)
           _PlayerFailureOverlay(
-            message: context.l10n.player_load_failed,
+            message: _player.lastLoadError ?? context.l10n.player_load_failed,
             retryLabel: context.l10n.player_retry,
             onRetry: () => _retryLoadedEpisode(chapters),
             onChallenge: _challengeTabVisible ? () => _selectTab(_challengeTabIndex) : null,

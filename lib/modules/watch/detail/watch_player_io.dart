@@ -353,6 +353,11 @@ class WatchInlinePlayer {
   String title = '';
   bool hasVideoUrl = false;
   bool loadFailed = false;
+
+  /// Message from the extension when the source lookup blew up ("Seule la
+  /// bande-annonce est disponible…"). The overlay shows it instead of the
+  /// generic "échec du chargement", which told the user nothing.
+  String? lastLoadError;
   int? loadedChapterId;
   List<wt.Video> loadedVideos = [];
   String? selectedQuality;
@@ -1263,6 +1268,7 @@ class WatchInlinePlayer {
   Future<void> load({required WidgetRef ref, required Chapter chapter}) async {
     _ref = ref;
     loadFailed = false;
+    lastLoadError = null;
     hasVideoUrl = false;
     _startProgressSaveTimer();
     final previousDuration = _player.state.duration;
@@ -1288,6 +1294,11 @@ class WatchInlinePlayer {
         );
         onlineVideos = data.$1;
       } catch (error) {
+        lastLoadError = error
+            .toString()
+            .replaceFirst(RegExp(r'^(Exception|Error|JsException):\s*'), '')
+            .trim();
+        if (lastLoadError!.isEmpty) lastLoadError = null;
         AppLogger.log(
           '[PLAYER] network source lookup failed; checking local quality files',
           logLevel: LogLevel.warning,

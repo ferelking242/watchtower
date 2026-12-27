@@ -12,6 +12,7 @@ import 'package:watchtower/models/chapter.dart';
 class WatchInlinePlayer {
   bool hasVideoUrl = false;
   bool loadFailed = false;
+  String? lastLoadError;
   int? loadedChapterId;
   String title = '';
   String? coverUrl;

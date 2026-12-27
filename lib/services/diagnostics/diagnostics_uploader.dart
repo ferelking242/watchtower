@@ -131,8 +131,15 @@ class DiagnosticsUploader {
     }
     try {
       await _loadState();
-    } catch (_) {
-      return;
+    } catch (error) {
+      // A missing or read-only app dir must not switch diagnostics off: the
+      // install id falls back to a per-launch value and the report still goes
+      // out with whatever the logger holds.
+      AppLogger.log(
+        'Diagnostics state unavailable ($error) — reporting with defaults',
+        logLevel: LogLevel.warning,
+        tag: LogTag.ui,
+      );
     }
     AppLogger.log(
       'Automatic diagnostics → $_repo (install $_installId, '
@@ -186,7 +193,11 @@ class DiagnosticsUploader {
     });
   }
 
-  Future<bool> _upload({required String kind, String? reason}) async {
+  Future<bool> _upload({
+    required String kind,
+    String? reason,
+    bool isRetry = false,
+  }) async {
     try {
       final body = await _compose(kind: kind, reason: reason);
       final bytes = utf8.encode(body);
@@ -237,6 +248,16 @@ class DiagnosticsUploader {
       }
       return ok;
     } catch (error) {
+      // One retry: a television that has just come out of standby drops the
+      // first TLS connection often enough to lose every report.
+      if (!isRetry) {
+        final retried = await _upload(
+          kind: kind,
+          reason: reason,
+          isRetry: true,
+        );
+        if (retried) return true;
+      }
       _lastStatus = 'hors ligne';
       AppLogger.log(
         'Diagnostics $kind upload failed: $error',
