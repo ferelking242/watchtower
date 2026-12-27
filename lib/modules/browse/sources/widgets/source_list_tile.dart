@@ -14,6 +14,7 @@ import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/modules/browse/widgets/custom_sections_sheet.dart';
 import 'package:watchtower/utils/language.dart';
 import 'package:watchtower/utils/log/logger.dart';
+import 'package:watchtower/utils/tv.dart';
 
 class SourceListTile extends StatelessWidget {
   final ItemType itemType;
@@ -35,7 +36,10 @@ class SourceListTile extends StatelessWidget {
 
     return Consumer(
       builder: (context, ref, child) => ListTile(
-        focusColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+        focusColor: tvFocusWash(
+          context,
+          Theme.of(context).colorScheme.primary.withValues(alpha: 0.14),
+        ),
         onTap: () {
           if (!isLocal) {
             // The Browse → Short surface is authoritative: a short source

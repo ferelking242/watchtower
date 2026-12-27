@@ -17,6 +17,7 @@ import 'package:watchtower/modules/profile/profile_onboarding_screen.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/utils/cached_network.dart';
+import 'package:watchtower/utils/tv.dart';
 
 const String _onboardingMarkerFileName = '.onboarding_complete';
 
@@ -1165,7 +1166,10 @@ class _LanguageRow extends StatelessWidget {
         autofocus: autofocus,
       selected: selected,
       selectedTileColor: accent.withValues(alpha: 0.10),
-      focusColor: Colors.white.withValues(alpha: 0.08),
+      focusColor: tvFocusWash(
+        context,
+        Colors.white.withValues(alpha: 0.08),
+      ),
       minVerticalPadding: 12,
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
       leading: Text(

@@ -47,6 +47,13 @@ double tvChromeScale(BuildContext context, double configuredScale) {
   return configuredScale.clamp(1.0, 1.75).toDouble();
 }
 
+/// Material paints a wash on a focused [InkWell], [ListTile] or button. On a
+/// television the gold `TvFocusRing` is the only cursor, so explicit focus
+/// colours must not add a second highlight. Phones and tablets keep [color].
+Color tvFocusWash(BuildContext context, Color color) {
+  return isTvUi(context) ? Colors.transparent : color;
+}
+
 /// Whether the app runs somewhere a two-pane settings hub makes sense: a
 /// television or a desktop computer.
 ///

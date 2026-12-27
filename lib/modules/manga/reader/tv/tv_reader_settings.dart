@@ -7,6 +7,7 @@ import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/manga/reader/tv/tv_reader_prefs.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_prefs_provider.dart';
 import 'package:watchtower/modules/more/settings/reader/providers/reader_state_provider.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Reader settings for Android TV, shown as a centred card.
 ///
@@ -420,7 +421,10 @@ class _TvReaderSettingsScreenState
         padding: const EdgeInsets.only(bottom: 6),
         child: ListTile(
           focusNode: node,
-          focusColor: cs.primary.withValues(alpha: 0.22),
+          focusColor: tvFocusWash(
+            context,
+            cs.primary.withValues(alpha: 0.22),
+          ),
           selected: selected,
           selectedTileColor: cs.primary.withValues(alpha: 0.10),
           shape: RoundedRectangleBorder(

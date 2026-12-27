@@ -2955,7 +2955,10 @@ class _DockItemWidget extends StatelessWidget {
       type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
-        focusColor: const Color(0xFFFFC857).withValues(alpha: 0.22),
+        focusColor: tvFocusWash(
+          context,
+          const Color(0xFFFFC857).withValues(alpha: 0.22),
+        ),
         borderRadius: BorderRadius.circular(14),
         onLongPress: editMode
           ? null

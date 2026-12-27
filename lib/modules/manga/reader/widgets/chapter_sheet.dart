@@ -19,6 +19,7 @@ import 'package:watchtower/utils/chapter_progress.dart';
 import 'package:watchtower/utils/date.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
 import 'package:watchtower/utils/extensions/string_extensions.dart';
+import 'package:watchtower/utils/tv.dart';
 
 /// Opens the in-reader chapter browser.
 ///
@@ -520,7 +521,10 @@ class _ChapterTile extends ConsumerWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
-          focusColor: context.primaryColor.withValues(alpha: 0.18),
+          focusColor: tvFocusWash(
+            context,
+            context.primaryColor.withValues(alpha: 0.18),
+          ),
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
