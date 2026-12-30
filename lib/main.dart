@@ -82,6 +82,7 @@ import 'package:path/path.dart' as p;
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:watchtower/modules/onboarding/onboarding_screen.dart';
 import 'package:watchtower/modules/onboarding/onboarding_state.dart';
+import 'package:watchtower/core/auth/auth_service.dart';
 import 'package:watchtower/modules/profile/account_store.dart';
 import 'package:watchtower/utils/window_geometry.dart';
 import 'package:watchtower/services/anti_bot/browser_bridge.dart';
@@ -691,6 +692,12 @@ void main(List<String> args) async {
         await nfile_network.NetworkConnectionsService.init();
         await nfile_recycle.RecycleBinService.init();
       }, timeout: const Duration(seconds: 5));
+
+      await _startupStage(
+        'supabase auth',
+        AuthService.instance.initialize,
+        timeout: const Duration(seconds: 12),
+      );
 
       await _startupStage(
         'account profile',

@@ -52,12 +52,33 @@ class AccountAvatar extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: bytes != null
           ? Image.memory(bytes, fit: BoxFit.cover)
-          : Center(
-              child: Text(
-                account.avatarEmoji.isEmpty ? '🐰' : account.avatarEmoji,
-                style: TextStyle(fontSize: size * 0.5, height: 1),
+          : (account.avatarUrl?.isNotEmpty ?? false)
+          ? Image.network(
+              account.avatarUrl!,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _EmojiAvatar(
+                emoji: account.avatarEmoji,
+                size: size,
               ),
-            ),
+            )
+          : _EmojiAvatar(emoji: account.avatarEmoji, size: size),
+    );
+  }
+}
+
+class _EmojiAvatar extends StatelessWidget {
+  const _EmojiAvatar({required this.emoji, required this.size});
+
+  final String emoji;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        emoji.isEmpty ? '🐰' : emoji,
+        style: TextStyle(fontSize: size * 0.5, height: 1),
+      ),
     );
   }
 }

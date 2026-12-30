@@ -88,6 +88,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="watchtower" android:host="add-button" />
             </intent-filter>
+            <intent-filter android:label="Watchtower sign-in">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="watchtower" android:host="login-callback" />
+            </intent-filter>
         </activity>
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:simple_icons/simple_icons.dart';
 
+import 'package:watchtower/core/auth/auth_service.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/profile/account_store.dart';
 import 'package:watchtower/modules/profile/profile_onboarding_screen.dart';
@@ -20,33 +21,52 @@ Future<void> showLoginSheet(BuildContext context) {
   );
 }
 
-class _LoginSheet extends StatelessWidget {
+class _LoginSheet extends StatefulWidget {
   const _LoginSheet();
 
-  Future<void> _provider(BuildContext context, String provider) async {
+  @override
+  State<_LoginSheet> createState() => _LoginSheetState();
+}
+
+class _LoginSheetState extends State<_LoginSheet> {
+  late final Future<AuthProviderAvailability> _availability =
+      AuthService.instance.availability();
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _provider(AuthProviderId provider) async {
+    if (_busy) return;
     final navigator = Navigator.of(context, rootNavigator: true);
     final rootContext = navigator.context;
-    Navigator.of(context).pop();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     showDialog<void>(
       context: rootContext,
       barrierDismissible: false,
-      builder: (_) => _ProviderLoading(provider: provider),
+      builder: (_) => _ProviderLoading(provider: provider.label),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    await AccountStore.instance.signInProvider(provider);
+
+    final ok = await AccountStore.instance.signInProvider(provider.label);
     navigator.pop();
-    if (rootContext.mounted) {
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = ok ? null : AccountStore.instance.lastAuthError;
+    });
+    if (ok && rootContext.mounted) {
       _openOnboarding(rootContext);
     }
   }
 
-  void _email(BuildContext context, {bool signUp = false}) {
+  void _email({bool signUp = false}) {
     final rootContext = Navigator.of(context, rootNavigator: true).context;
     Navigator.of(context).pop();
     showEmailAuthSheet(rootContext, signUp: signUp);
   }
 
-  void _legal(BuildContext context, String title) {
+  void _legal(String title) {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -60,6 +80,55 @@ class _LoginSheet extends StatelessWidget {
             child: const Text('Fermer'),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _providerIcon(AuthProviderId provider, ColorScheme cs) {
+    return switch (provider) {
+      AuthProviderId.google => const _GoogleG(),
+      AuthProviderId.discord => const Icon(
+        SimpleIcons.discord,
+        color: Colors.white,
+        size: 22,
+      ),
+      AuthProviderId.github => Icon(
+        SimpleIcons.github,
+        color: cs.onSurface,
+        size: 22,
+      ),
+      AuthProviderId.apple => Icon(
+        SimpleIcons.apple,
+        color: cs.onSurface,
+        size: 23,
+      ),
+      AuthProviderId.microsoft => Icon(
+        Icons.window_rounded,
+        color: cs.onSurface,
+        size: 21,
+      ),
+      AuthProviderId.facebook => const Icon(
+        SimpleIcons.facebook,
+        color: Color(0xFF1877F2),
+        size: 22,
+      ),
+    };
+  }
+
+  Widget _providerButton(
+    BuildContext context,
+    AuthProviderId provider,
+    ColorScheme cs,
+  ) {
+    final isGoogle = provider == AuthProviderId.google;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _AuthButton(
+        background: isGoogle ? Colors.white : cs.surfaceContainerHigh,
+        foreground: isGoogle ? Colors.black87 : cs.onSurface,
+        icon: _providerIcon(provider, cs),
+        label: 'Continuer avec ${provider.label}',
+        onTap: _busy ? () {} : () => _provider(provider),
       ),
     );
   }
@@ -128,45 +197,60 @@ class _LoginSheet extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 22),
-                _AuthButton(
-                  background: Colors.white,
-                  foreground: Colors.black87,
-                  icon: const _GoogleG(),
-                  label: 'Continuer avec Google',
-                  onTap: () => _provider(context, 'Google'),
+                FutureBuilder<AuthProviderAvailability>(
+                  future: _availability,
+                  builder: (context, snapshot) {
+                    final availability = snapshot.data;
+                    if (snapshot.connectionState == ConnectionState.waiting) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 18),
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    if (availability == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final provider in const [
+                          AuthProviderId.google,
+                          AuthProviderId.discord,
+                          AuthProviderId.github,
+                          AuthProviderId.apple,
+                          AuthProviderId.microsoft,
+                          AuthProviderId.facebook,
+                        ])
+                          if (availability.oauth.contains(provider))
+                            _providerButton(context, provider, cs),
+                        if (availability.email)
+                          _AuthButton(
+                            background: cs.surfaceContainerHigh,
+                            foreground: cs.onSurface,
+                            icon: Icon(
+                              Icons.mail_outline_rounded,
+                              color: cs.onSurface,
+                              size: 23,
+                            ),
+                            label: 'Continuer avec votre email',
+                            onTap: _busy ? () {} : () => _email(),
+                          ),
+                      ],
+                    );
+                  },
                 ),
-                const SizedBox(height: 12),
-                _AuthButton(
-                  background: cs.surfaceContainerHigh,
-                  foreground: cs.onSurface,
-                  icon: const Icon(
-                    SimpleIcons.discord,
-                    color: Colors.white,
-                    size: 22,
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: cs.error,
+                    ),
                   ),
-                  label: 'Continuer avec Discord',
-                  onTap: () => _provider(context, 'Discord'),
-                ),
-                const SizedBox(height: 12),
-                _AuthButton(
-                  background: cs.surfaceContainerHigh,
-                  foreground: cs.onSurface,
-                  icon: const _AniListMark(),
-                  label: 'Connecter AniList',
-                  onTap: () => _provider(context, 'AniList'),
-                ),
-                const SizedBox(height: 12),
-                _AuthButton(
-                  background: cs.surfaceContainerHigh,
-                  foreground: cs.onSurface,
-                  icon: Icon(
-                    Icons.mail_outline_rounded,
-                    color: cs.onSurface,
-                    size: 23,
-                  ),
-                  label: 'Continuez avec votre email',
-                  onTap: () => _email(context),
-                ),
+                ],
                 const SizedBox(height: 18),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -179,7 +263,7 @@ class _LoginSheet extends StatelessWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => _email(context, signUp: true),
+                      onPressed: _busy ? null : () => _email(signUp: true),
                       style: TextButton.styleFrom(
                         padding: EdgeInsets.zero,
                         minimumSize: Size.zero,
@@ -213,7 +297,7 @@ class _LoginSheet extends StatelessWidget {
                           color: cs.onSurface.withValues(alpha: 0.65),
                         ),
                         recognizer: TapGestureRecognizer()
-                          ..onTap = () => _legal(context, 'Conditions'),
+                          ..onTap = () => _legal('Conditions'),
                       ),
                       const TextSpan(text: " et la "),
                       TextSpan(
@@ -223,7 +307,7 @@ class _LoginSheet extends StatelessWidget {
                           color: cs.onSurface.withValues(alpha: 0.65),
                         ),
                         recognizer: TapGestureRecognizer()
-                          ..onTap = () => _legal(context, 'Confidentialité'),
+                          ..onTap = () => _legal('Confidentialité'),
                       ),
                       const TextSpan(text: '.'),
                     ],
@@ -305,19 +389,6 @@ class _GoogleG extends StatelessWidget {
         size: 22,
         color: Colors.white,
       ),
-    );
-  }
-}
-
-class _AniListMark extends StatelessWidget {
-  const _AniListMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Icon(
-      SimpleIcons.anilist,
-      size: 22,
-      color: Color(0xFF02A9FF),
     );
   }
 }
@@ -421,15 +492,11 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
       create: _signUp,
     );
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (!ok) {
-      setState(
-        () => _error = _signUp
-            ? 'Impossible de créer le compte.'
-            : 'Email ou mot de passe incorrect.',
-      );
-      return;
-    }
+    setState(() {
+      _busy = false;
+      _error = ok ? null : AccountStore.instance.lastAuthError;
+    });
+    if (!ok) return;
     final navigator = Navigator.of(context, rootNavigator: true);
     Navigator.of(context).pop();
     if (!AccountStore.instance.profile.onboardingDone) {
@@ -437,6 +504,52 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
     } else {
       ScaffoldMessenger.of(navigator.context).showSnackBar(
         const SnackBar(content: Text('Content de te revoir !')),
+      );
+    }
+  }
+
+  Future<void> _sendMagicLink() async {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Entre une adresse email valide.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final outcome = await AuthService.instance.sendMagicLink(email);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = outcome.success ? null : outcome.message;
+    });
+    if (outcome.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(outcome.message ?? 'Lien envoyé.')),
+      );
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _error = 'Entre une adresse email valide.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final outcome = await AuthService.instance.resetPassword(email);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = outcome.success ? null : outcome.message;
+    });
+    if (outcome.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(outcome.message ?? 'Email envoyé.')),
       );
     }
   }
@@ -595,30 +708,29 @@ class _EmailAuthSheetState extends State<_EmailAuthSheet> {
                 if (!_signUp)
                   Center(
                     child: TextButton(
-                      onPressed: () {
-                        showDialog<void>(
-                          context: context,
-                          builder: (dialogContext) => AlertDialog(
-                            title: const Text('Mot de passe oublié'),
-                            content: const Text(
-                              'La récupération par email arrivera avec le '
-                              'service de compte en ligne.',
-                            ),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialogContext),
-                                child: const Text('Fermer'),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
+                      onPressed: _busy ? null : _forgotPassword,
                       child: Text(
                         'Mot de passe oublié ?',
                         style: TextStyle(
                           fontSize: 13,
                           color: cs.onSurface.withValues(alpha: 0.55),
                         ),
+                      ),
+                    ),
+                  ),
+                if (!_signUp)
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _busy ? null : _sendMagicLink,
+                      icon: Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: cs.primary,
+                      ),
+                      label: const Text('Recevoir un lien magique'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: cs.primary,
+                        textStyle: const TextStyle(fontSize: 13),
                       ),
                     ),
                   ),

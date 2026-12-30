@@ -102,6 +102,7 @@ class ProfileScreen extends StatelessWidget {
                                   ? '@membre'
                                   : profile.displayHandle)
                             : 'Sans compte',
+                        email: profile.email,
                         signedIn: profile.signedIn,
                         onLogin: () => showLoginSheet(context),
                         onEdit: () => Navigator.of(context).push(
@@ -139,6 +140,12 @@ class ProfileScreen extends StatelessWidget {
                             label: 'Apparence',
                             onTap: () => context.push('/appearance'),
                           ),
+                          if (profile.signedIn)
+                            _ActionRow(
+                              icon: Broken.lock,
+                              label: 'Mot de passe',
+                              onTap: () => context.push('/account/password'),
+                            ),
                           _ActionRow(
                             icon: Broken.folder_open,
                             label: 'Stockage',
@@ -232,6 +239,7 @@ class _ProfileHero extends StatelessWidget {
   const _ProfileHero({
     required this.name,
     required this.handle,
+    required this.email,
     required this.signedIn,
     required this.onLogin,
     required this.onEdit,
@@ -239,6 +247,7 @@ class _ProfileHero extends StatelessWidget {
 
   final String name;
   final String handle;
+  final String email;
   final bool signedIn;
   final VoidCallback onLogin;
   final VoidCallback onEdit;
@@ -284,6 +293,16 @@ class _ProfileHero extends StatelessWidget {
               color: cs.onSurface.withValues(alpha: 0.55),
             ),
           ),
+          if (signedIn && email.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              email,
+              style: TextStyle(
+                fontSize: 12,
+                color: cs.onSurface.withValues(alpha: 0.4),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           if (signedIn)
             TextButton.icon(

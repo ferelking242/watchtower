@@ -10,6 +10,7 @@ import 'package:watchtower/models/track.dart';
 import 'package:watchtower/models/track_preference.dart';
 import 'package:watchtower/models/track_search.dart';
 import 'package:watchtower/modules/anti_bot/cloudflare_challenge_screen.dart';
+import 'package:watchtower/modules/auth/auth_callback_screen.dart';
 import 'package:watchtower/modules/anime/anime_player_view.dart';
 import 'package:watchtower/modules/anime/anime_discovery_screen.dart';
 import 'package:watchtower/modules/anime/anime_directory_screen.dart';
@@ -99,6 +100,7 @@ import 'package:watchtower/modules/more/about/about_screen.dart';
 import 'package:watchtower/modules/more/about/log_viewer_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/app_language_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/appearance_screen.dart';
+import 'package:watchtower/modules/profile/change_password_screen.dart';
 import 'package:watchtower/modules/profile/profile_screen.dart';
 import 'package:watchtower/modules/more/settings/appearance/ui_settings_screen.dart';
 import 'package:watchtower/modules/more/settings/browse/browse_screen.dart';
@@ -241,6 +243,11 @@ class RouterNotifier extends ChangeNotifier {
       builder: (context, state, child) => MainScreen(child: child),
       routes: [
         _genericRoute(name: "Library", child: const MainLibraryScreen()),
+        _genericRoute(
+          name: "authCallback",
+          path: "/auth/callback",
+          child: const AuthCallbackScreen(),
+        ),
         _genericRoute(
           name: "componentGallery",
           path: "/componentGallery",
@@ -491,6 +498,11 @@ class RouterNotifier extends ChangeNotifier {
       builder: (itemType) => ExtensionsLang(itemType: itemType),
     ),
     _genericRoute(name: "profile", child: const ProfileScreen()),
+    _genericRoute(
+      name: "changePassword",
+      path: "/account/password",
+      child: const ChangePasswordScreen(),
+    ),
     _genericRoute(name: "settings", child: const SettingsScreen()),
     _genericRoute(name: "appearance", child: const AppearanceScreen()),
     _genericRoute(name: "appLanguage", child: const AppLanguageScreen()),

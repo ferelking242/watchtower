@@ -1,20 +1,24 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
-/// Local account and progression state for the re:otaku-style profile flow.
+import 'package:watchtower/core/auth/auth_service.dart';
+import 'package:watchtower/core/auth/user_profile.dart';
+
+/// Local cache of the signed-in profile.
 ///
-/// The app has no account backend, so this store keeps the signed-in profile
-/// and its XP on the device. Passwords are only kept as a salted SHA-256 hash;
-/// the OAuth buttons create a local placeholder profile that the onboarding
-/// screen lets the user rename.
+/// Authentication itself lives in [AuthService]; this class keeps the existing
+/// profile UI reactive and caches the non-sensitive profile fields for offline
+/// rendering. Tokens are never written here.
 class AccountProfile {
   const AccountProfile({
     required this.name,
     required this.handle,
     this.email = '',
+    this.avatarUrl,
     this.avatarEmoji = '🐰',
     this.avatarBase64,
     this.avatarFrame = 'none',
@@ -25,7 +29,6 @@ class AccountProfile {
     this.genres = const [],
     this.rhythm = '',
     this.chaptersRead = 0,
-    this.passwordHash = '',
     this.lastVisit = '',
   });
 
@@ -42,6 +45,7 @@ class AccountProfile {
           : 'Invité',
       handle: json['handle'] as String? ?? '',
       email: json['email'] as String? ?? '',
+      avatarUrl: json['avatarUrl'] as String?,
       avatarEmoji: json['avatarEmoji'] as String? ?? '🐰',
       avatarBase64: json['avatarBase64'] as String?,
       avatarFrame: json['avatarFrame'] as String? ?? 'none',
@@ -52,7 +56,6 @@ class AccountProfile {
       genres: (json['genres'] as List?)?.whereType<String>().toList() ?? const [],
       rhythm: json['rhythm'] as String? ?? '',
       chaptersRead: (json['chaptersRead'] as num?)?.toInt() ?? 0,
-      passwordHash: json['passwordHash'] as String? ?? '',
       lastVisit: json['lastVisit'] as String? ?? '',
     );
   }
@@ -60,6 +63,7 @@ class AccountProfile {
   final String name;
   final String handle;
   final String email;
+  final String? avatarUrl;
   final String avatarEmoji;
   final String? avatarBase64;
   final String avatarFrame;
@@ -70,7 +74,6 @@ class AccountProfile {
   final List<String> genres;
   final String rhythm;
   final int chaptersRead;
-  final String passwordHash;
   final String lastVisit;
 
   String get displayHandle => handle.isEmpty ? '' : '@$handle';
@@ -79,6 +82,7 @@ class AccountProfile {
     String? name,
     String? handle,
     String? email,
+    String? avatarUrl,
     String? avatarEmoji,
     String? avatarBase64,
     String? avatarFrame,
@@ -89,7 +93,6 @@ class AccountProfile {
     List<String>? genres,
     String? rhythm,
     int? chaptersRead,
-    String? passwordHash,
     String? lastVisit,
     bool clearAvatarBase64 = false,
   }) {
@@ -97,6 +100,7 @@ class AccountProfile {
       name: name ?? this.name,
       handle: handle ?? this.handle,
       email: email ?? this.email,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
       avatarEmoji: avatarEmoji ?? this.avatarEmoji,
       avatarBase64: clearAvatarBase64
           ? null
@@ -109,7 +113,6 @@ class AccountProfile {
       genres: genres ?? this.genres,
       rhythm: rhythm ?? this.rhythm,
       chaptersRead: chaptersRead ?? this.chaptersRead,
-      passwordHash: passwordHash ?? this.passwordHash,
       lastVisit: lastVisit ?? this.lastVisit,
     );
   }
@@ -118,6 +121,7 @@ class AccountProfile {
     'name': name,
     'handle': handle,
     'email': email,
+    'avatarUrl': avatarUrl,
     'avatarEmoji': avatarEmoji,
     'avatarBase64': avatarBase64,
     'avatarFrame': avatarFrame,
@@ -128,7 +132,6 @@ class AccountProfile {
     'genres': genres,
     'rhythm': rhythm,
     'chaptersRead': chaptersRead,
-    'passwordHash': passwordHash,
     'lastVisit': lastVisit,
   };
 }
@@ -143,13 +146,19 @@ class AccountStore extends ChangeNotifier {
   AccountProfile _profile = AccountProfile.guest();
   bool _loaded = false;
   int? _lastLevelUp;
+  String? _lastAuthError;
+  bool _lastAuthNeedsConfirmation = false;
+  StreamSubscription<sb.AuthState>? _authSubscription;
 
   AccountProfile get profile => _profile;
   bool get loaded => _loaded;
   int? get lastLevelUp => _lastLevelUp;
+  String? get lastAuthError => _lastAuthError;
+  bool get lastAuthNeedsConfirmation => _lastAuthNeedsConfirmation;
 
   Future<void> load() async {
     try {
+      await AuthService.instance.initialize();
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty) {
@@ -157,12 +166,66 @@ class AccountStore extends ChangeNotifier {
           jsonDecode(raw) as Map<String, dynamic>,
         );
       }
+
+      final session = AuthService.instance.currentSession;
+      if (session == null) {
+        // Never trust a locally "signed in" profile from the old fake flow.
+        if (_profile.signedIn) _profile = AccountProfile.guest();
+      } else {
+        await _loadCloudProfile(session.user);
+      }
+      _subscribeToAuth();
     } catch (error) {
       debugPrint('AccountStore.load failed: $error');
     } finally {
       _loaded = true;
       notifyListeners();
     }
+  }
+
+  void _subscribeToAuth() {
+    _authSubscription ??= AuthService.instance.authStateChanges.listen((
+      event,
+    ) async {
+      if (event.event == sb.AuthChangeEvent.signedOut) {
+        _profile = AccountProfile.guest();
+        _lastLevelUp = null;
+        notifyListeners();
+        await _persist();
+        return;
+      }
+      final user = event.session?.user;
+      if (user != null) await _loadCloudProfile(user);
+    });
+  }
+
+  Future<void> _loadCloudProfile(sb.User user) async {
+    final cloud =
+        await AuthService.instance.fetchProfile() ?? UserProfile.fromUser(user);
+    final name =
+        (cloud.displayName?.trim().isNotEmpty ?? false)
+        ? cloud.displayName!.trim()
+        : (user.email?.split('@').first ?? 'Membre');
+    _profile = AccountProfile(
+      name: name,
+      handle: cloud.username ?? _handleFromName(name),
+      email: user.email ?? '',
+      avatarUrl: cloud.avatarUrl,
+      avatarEmoji: cloud.avatarEmoji,
+      avatarBase64: _profile.avatarBase64,
+      avatarFrame: cloud.avatarFrame,
+      profileColor: cloud.profileColor,
+      totalXp: cloud.totalXp,
+      signedIn: true,
+      onboardingDone: cloud.onboardingDone,
+      genres: cloud.genres,
+      rhythm: cloud.rhythm,
+      chaptersRead: cloud.chaptersRead,
+      lastVisit: _profile.lastVisit,
+    );
+    _lastLevelUp = null;
+    notifyListeners();
+    await _persist();
   }
 
   Future<void> _persist() async {
@@ -172,6 +235,28 @@ class AccountStore extends ChangeNotifier {
     } catch (error) {
       debugPrint('AccountStore.persist failed: $error');
     }
+  }
+
+  Future<void> _syncCloud() async {
+    final user = AuthService.instance.currentUser;
+    final profiles = AuthService.instance.profiles;
+    if (user == null || profiles == null || !_profile.signedIn) return;
+    await profiles.updateProfile(
+      UserProfile(
+        id: user.id,
+        username: _profile.handle.isEmpty ? null : _profile.handle,
+        displayName: _profile.name,
+        avatarUrl: _profile.avatarUrl,
+        avatarEmoji: _profile.avatarEmoji,
+        avatarFrame: _profile.avatarFrame,
+        profileColor: _profile.profileColor,
+        totalXp: _profile.totalXp,
+        genres: _profile.genres,
+        rhythm: _profile.rhythm,
+        chaptersRead: _profile.chaptersRead,
+        onboardingDone: _profile.onboardingDone,
+      ),
+    );
   }
 
   static String _normalizeHandle(String value) {
@@ -190,64 +275,81 @@ class AccountStore extends ChangeNotifier {
     return _normalizeHandle(cleaned);
   }
 
-  static String _hashPassword(String email, String password) {
-    return sha256.convert(utf8.encode('$email::$password')).toString();
-  }
-
   Future<bool> signInLocal({
     required String email,
     required String password,
     String? name,
     bool create = false,
   }) async {
-    final normalizedEmail = email.trim().toLowerCase();
-    if (normalizedEmail.isEmpty || password.length < 6) return false;
-    final hash = _hashPassword(normalizedEmail, password);
+    _lastAuthError = null;
+    _lastAuthNeedsConfirmation = false;
 
-    if (!create) {
-      if (_profile.email.toLowerCase() != normalizedEmail) return false;
-      if (_profile.passwordHash != hash) return false;
-      _profile = _profile.copyWith(signedIn: true);
-      _lastLevelUp = null;
-      notifyListeners();
-      await _persist();
-      return true;
+    final outcome = create
+        ? await AuthService.instance.signUpWithEmail(
+            email: email,
+            password: password,
+            displayName: name,
+          )
+        : await AuthService.instance.signInWithEmail(
+            email: email,
+            password: password,
+          );
+
+    if (!outcome.success) {
+      _lastAuthError = outcome.message;
+      return false;
+    }
+    if (outcome.needsEmailConfirmation) {
+      _lastAuthError = outcome.message;
+      _lastAuthNeedsConfirmation = true;
+      return false;
     }
 
-    final displayName = (name ?? normalizedEmail.split('@').first).trim();
-    final safeName = displayName.isEmpty ? 'Membre' : displayName;
-    _profile = AccountProfile(
-      name: safeName,
-      handle: _handleFromName(safeName),
-      email: normalizedEmail,
-      avatarEmoji: '🐰',
-      signedIn: true,
-      passwordHash: hash,
-      lastVisit: _today(),
-    );
-    _lastLevelUp = null;
-    notifyListeners();
-    await _persist();
+    final user = outcome.user ?? AuthService.instance.currentUser;
+    if (user == null) {
+      _lastAuthError = 'Connexion impossible. Réessaie dans un instant.';
+      return false;
+    }
+    await _loadCloudProfile(user);
     return true;
   }
 
-  Future<void> signInProvider(String provider) async {
-    final label = provider.trim().isEmpty ? 'Membre' : 'Membre $provider';
-    _profile = AccountProfile(
-      name: label,
-      handle: _handleFromName(label),
-      avatarEmoji: provider == 'Discord' ? '🎮' : '🐰',
-      signedIn: true,
-      lastVisit: _today(),
-    );
-    _lastLevelUp = null;
-    notifyListeners();
-    await _persist();
+  Future<bool> signInProvider(String provider) async {
+    _lastAuthError = null;
+    _lastAuthNeedsConfirmation = false;
+    final id = switch (provider.toLowerCase()) {
+      'google' => AuthProviderId.google,
+      'discord' => AuthProviderId.discord,
+      'github' => AuthProviderId.github,
+      'apple' => AuthProviderId.apple,
+      'microsoft' || 'azure' => AuthProviderId.microsoft,
+      'facebook' => AuthProviderId.facebook,
+      _ => null,
+    };
+    if (id == null) {
+      _lastAuthError = 'Fournisseur de connexion inconnu.';
+      return false;
+    }
+
+    final outcome = await AuthService.instance.signInWithOAuth(id);
+    if (!outcome.success) {
+      _lastAuthError = outcome.message;
+      return false;
+    }
+    final user = outcome.user ?? AuthService.instance.currentUser;
+    if (user == null) {
+      _lastAuthError = 'Connexion impossible. Réessaie dans un instant.';
+      return false;
+    }
+    await _loadCloudProfile(user);
+    return true;
   }
 
   Future<void> signOut() async {
-    _profile = _profile.copyWith(signedIn: false);
+    await AuthService.instance.signOut();
+    _profile = AccountProfile.guest();
     _lastLevelUp = null;
+    _lastAuthError = null;
     notifyListeners();
     await _persist();
   }
@@ -275,6 +377,7 @@ class AccountStore extends ChangeNotifier {
     );
     notifyListeners();
     await _persist();
+    await _syncCloud();
   }
 
   Future<void> completeOnboarding({
@@ -291,12 +394,14 @@ class AccountStore extends ChangeNotifier {
     _lastLevelUp = level > before ? level : null;
     notifyListeners();
     await _persist();
+    await _syncCloud();
   }
 
   Future<void> skipOnboarding() async {
     _profile = _profile.copyWith(onboardingDone: true);
     notifyListeners();
     await _persist();
+    await _syncCloud();
   }
 
   Future<void> recordChapterOpened() async {
@@ -318,6 +423,7 @@ class AccountStore extends ChangeNotifier {
     _lastLevelUp = level > before ? level : null;
     notifyListeners();
     await _persist();
+    await _syncCloud();
   }
 
   void clearLevelUp() {
