@@ -232,7 +232,9 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
               setState(() => _hovered = false);
               _syncCard();
             },
-            child: InkWell(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
               onTap: item.onTap,
               focusColor: Colors.transparent,
               borderRadius: BorderRadius.circular(16),
@@ -281,6 +283,7 @@ class _SeanimeSidebarEntryState extends State<SeanimeSidebarEntry> {
                     ),
                   ),
                 ),
+              ),
               ),
             ),
           ),

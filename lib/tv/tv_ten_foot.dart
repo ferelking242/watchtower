@@ -269,13 +269,20 @@ class _TvTapRowState extends State<TvTapRow> {
         },
         // The gold ring is painted once, by the app-level TvFocusRing. A second
         // border here made two cursors move together.
-        child: InkWell(
-          onTap: widget.onTap,
-          canRequestFocus: false,
-          focusColor: Colors.transparent,
-          hoverColor: Colors.transparent,
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-          child: widget.child,
+        // The ink surface needs a Material ancestor: these rows sit inside
+        // shelves and overlays that do not always have one, and the missing
+        // ancestor threw "Null check operator used on a null value" from
+        // Material.of on every hover and tap (62 in one device report).
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: widget.onTap,
+            canRequestFocus: false,
+            focusColor: Colors.transparent,
+            hoverColor: Colors.transparent,
+            borderRadius: BorderRadius.circular(widget.borderRadius),
+            child: widget.child,
+          ),
         ),
       ),
     );

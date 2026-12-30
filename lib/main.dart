@@ -951,20 +951,36 @@ Future<void> _postLaunchInit(
   // three is a prerequisite for painting the home screen.
   if (!kIsWeb) {
     unawaited(
-      Future<void>.delayed(const Duration(seconds: 2), () {
-        try {
-          _ensureLocalSources();
-          _repairShortSourceTypes();
-          _repairInstalledSourceFlags();
-        } catch (e, st) {
-          // Only reachable when initDB failed and the `isar` global is unset;
-          // it must not stop the rest of the deferred init from running.
-          AppLogger.log(
-            'startup source maintenance failed: $e',
-            logLevel: LogLevel.error,
-            error: e,
-            stackTrace: st,
-          );
+      Future<void>.delayed(const Duration(seconds: 2), () async {
+        // Each repair opens its own sync write transaction, and Isar refuses
+        // one while an async write is in flight on the same isolate — the
+        // device reports carried "An async write transaction is already in
+        // progress in this isolate" as a startup ERROR. Retry instead: the
+        // async transaction clears within milliseconds.
+        for (final repair in <(String, void Function())>[
+          ('local sources', _ensureLocalSources),
+          ('short source types', _repairShortSourceTypes),
+          ('installed source flags', _repairInstalledSourceFlags),
+        ]) {
+          for (var attempt = 0; attempt < 3; attempt++) {
+            try {
+              repair.$2();
+              break;
+            } catch (e, st) {
+              if (attempt == 2) {
+                AppLogger.log(
+                  'startup source maintenance (${repair.$1}) failed: $e',
+                  logLevel: LogLevel.warning,
+                  error: e,
+                  stackTrace: st,
+                );
+              } else {
+                await Future<void>.delayed(
+                  const Duration(milliseconds: 400),
+                );
+              }
+            }
+          }
         }
       }),
     );

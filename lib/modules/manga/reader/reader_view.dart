@@ -1190,11 +1190,13 @@ class _MangaChapterPageGalleryState
                             physics: const ClampingScrollPhysics(),
                             onLongPressData: (data) {
                               if (!ref.read(longPressActionsProvider)) return;
+                              final manga = widget.chapter.manga.value;
+                              if (manga == null) return;
                               ImageActionsDialog.show(
                                 context: context,
                                 data: data,
-                                manga: widget.chapter.manga.value!,
-                                chapterName: widget.chapter.name!,
+                                manga: manga,
+                                chapterName: widget.chapter.name ?? '',
                               );
                             },
                             onFailedToLoadImage: (value) {
