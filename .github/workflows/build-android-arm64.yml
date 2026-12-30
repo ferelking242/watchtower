@@ -1,0 +1,218 @@
+name: Build Android APK (arm64-v8a)
+
+on:
+  # Every push to main publishes a fresh 64-bit APK: phones and 64-bit
+  # televisions pick it up from the rolling `android-arm64-latest` release.
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64:
+    name: Build Android APK (${{ matrix.tag }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            tag: arm64
+            flutter_target: android-arm64
+            go_target: android/arm64
+            rust_target: aarch64-linux-android
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 50
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.47.2
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+          cache: false
+          pub-cache: true
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ matrix.tag }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', '**/pubspec.lock', 'android/gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ matrix.tag }}-
+            gradle-${{ runner.os }}-
+
+      - name: Cache Rust (${{ matrix.tag }})
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/rust_lib_watchtower
+          key: rust-android-${{ matrix.tag }}-${{ runner.os }}-${{ hashFiles('rust/**', '**/Cargo.toml', '**/Cargo.lock') }}
+          restore-keys: rust-android-${{ matrix.tag }}-${{ runner.os }}-
+
+      - name: Install Rust Android target (${{ matrix.tag }})
+        run: |
+          rustup target add ${{ matrix.rust_target }}
+          rustup target list --installed | grep ${{ matrix.rust_target }}
+
+      - name: Get packages
+        run: flutter pub get
+
+      # Release builds are signed with the stable keystore stored in the
+      # KEYSTORE_B64 secret (same convention as the TV workflow).
+      - name: Decode keystore from secret
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/watchtower-debug.keystore
+          echo "Keystore size: $(wc -c < android/app/watchtower-debug.keystore) bytes"
+
+      - name: Build Go sidecar (torrent + Telegram, ${{ matrix.tag }})
+        uses: ./.github/actions/build-go-aar
+        with:
+          targets: ${{ matrix.go_target }}
+
+      # `watchtowerCiAbi` is what makes Gradle keep only the requested ABI and
+      # strip every other from the native libraries, so the APK is a real
+      # single-architecture artifact rather than a multi-ABI one.
+      - name: Build APK (${{ matrix.abi }})
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
+          ORG_GRADLE_PROJECT_watchtowerCiAbi: ${{ matrix.abi }}
+        run: |
+          rm -f build/app/outputs/flutter-apk/app-release.apk
+          flutter build apk \
+            --release \
+            --target-platform ${{ matrix.flutter_target }} \
+            --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
+            --tree-shake-icons
+          test -f build/app/outputs/flutter-apk/app-release.apk \
+            || { echo 'APK was not produced'; exit 1; }
+          mkdir -p build/android
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            build/android/watchtower-android-${{ matrix.tag }}.apk
+
+      # An APK that ships without its native libraries installs but crashes on
+      # launch, so the artifact is checked for the ABI it claims to carry.
+      - name: Verify APK (${{ matrix.abi }})
+        run: |
+          set -euo pipefail
+          ls -lh build/android
+          APK=build/android/watchtower-android-${{ matrix.tag }}.apk
+          if ! unzip -l "$APK" | grep -q "lib/${{ matrix.abi }}/libflutter.so"; then
+            echo "ERROR: $APK has no lib/${{ matrix.abi }}/libflutter.so"
+            unzip -l "$APK" | grep 'lib/' | head -20 || true
+            exit 1
+          fi
+          for other in arm64-v8a armeabi-v7a x86_64; do
+            if [ "$other" != "${{ matrix.abi }}" ] && unzip -l "$APK" | grep -q "lib/$other/"; then
+              echo "ERROR: $APK still contains lib/$other"
+              exit 1
+            fi
+          done
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools/ | sort -V | tail -1)/apksigner verify --print-certs "$APK" | head -3
+
+      - name: Upload APK (${{ matrix.tag }})
+        uses: actions/upload-artifact@v5
+        with:
+          name: watchtower-android-${{ matrix.tag }}
+          path: build/android/watchtower-android-${{ matrix.tag }}.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish android-arm64-latest
+    needs: build-arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Collect APKs
+        uses: actions/download-artifact@v5
+        with:
+          pattern: watchtower-android-*
+          path: dist
+          merge-multiple: true
+
+      - name: Prepare assets
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          cd dist
+          for apk in *.apk; do
+            sha256sum "$apk" > "$apk.sha256"
+            echo "$apk: $(stat -c %s "$apk") octets"
+          done
+
+      # Rolling release: refreshed on every green build. The TV app reads its
+      # own `android-tv-latest` tag, so this one is the phone / 64-bit feed.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PREV_BODY=$(mktemp)
+          gh release view android-arm64-latest --json body --jq '.body' \
+            > "$PREV_BODY" 2>/dev/null || true
+          PREV_SHA=$(sed -n 's/^SHA: //p' "$PREV_BODY" | head -1 || true)
+          CHANGELOG=$(python3 .github/scripts/release_notes.py \
+            --from "${PREV_SHA:-}" --to "$GITHUB_SHA" \
+            --previous-body "$PREV_BODY")
+          NOTES=$(mktemp)
+          {
+            echo "## Watchtower Android (arm64-v8a) — $(date -u '+%d/%m/%Y %H:%M UTC')"
+            echo
+            echo "APK signé 64 bits, compilé depuis \`main\` (commit \`${GITHUB_SHA:0:7}\`)."
+            echo
+            echo "$CHANGELOG"
+            echo
+            echo "### Téléchargements"
+            echo
+            echo "| Fichier | Taille | SHA-256 |"
+            echo "| --- | --- | --- |"
+            for apk in dist/*.apk; do
+              name=$(basename "$apk")
+              bytes=$(stat -c %s "$apk")
+              mib=$(awk -v b="$bytes" 'BEGIN { printf "%.0f", b / 1048576 }')
+              sha=$(cut -d' ' -f1 "dist/$name.sha256")
+              echo "| \`$name\` | ${mib} Mo | \`$sha\` |"
+            done
+            echo
+            echo "Build 64 bits (\`arm64-v8a\`) : téléphones et TV 64 bits."
+            echo "Les TV 32 bits gardent \`android-tv-latest\` (\`armv7a\`)."
+            echo
+            echo "SHA: ${GITHUB_SHA}"
+          } > "$NOTES"
+          gh release delete android-arm64-latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create android-arm64-latest \
+            dist/*.apk dist/*.apk.sha256 \
+            --title "Watchtower Android (latest, arm64-v8a)" \
+            --notes-file "$NOTES" \
+            --latest
+          gh release view android-arm64-latest --json url,isLatest --jq '.url, .isLatest'
