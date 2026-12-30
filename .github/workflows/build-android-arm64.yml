@@ -215,4 +215,4 @@ jobs:
             --title "Watchtower Android (latest, arm64-v8a)" \
             --notes-file "$NOTES" \
             --latest
-          gh release view android-arm64-latest --json url,isLatest --jq '.url, .isLatest'
+          gh release view android-arm64-latest --json url,isPrerelease --jq '.url, .isPrerelease'
