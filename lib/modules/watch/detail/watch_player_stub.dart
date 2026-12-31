@@ -16,6 +16,12 @@ class WatchInlinePlayer {
   int? loadedChapterId;
   String title = '';
   String? coverUrl;
+
+  /// Extension serving the stream + its picker callback. The HTML5 stub has no
+  /// player chrome, so both are inert here.
+  String? providerLabel;
+  VoidCallback? onProviderTap;
+
   List<Video> loadedVideos = [];
   String? selectedQuality;
   Duration? startPosition;
@@ -136,7 +142,7 @@ class WatchInlinePlayer {
     );
   }
 
-  Widget buildFullscreenPlayer() {
+  Widget buildFullscreenPlayer({bool showBackButton = false}) {
     if (!hasVideoUrl || _viewType == null) {
       return const Scaffold(
         backgroundColor: Colors.black,

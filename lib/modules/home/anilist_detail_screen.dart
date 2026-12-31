@@ -3500,7 +3500,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _showStreamSheet(context),
+          onTap: () => _playEpisode(context),
           child: Container(
             decoration: BoxDecoration(
               border: Border.all(
@@ -3634,7 +3634,7 @@ class _EpisodeRowState extends State<_EpisodeRow> {
                           label: context.l10n.anilist_watch,
                           cs: cs,
                           fullWidth: true,
-                          onTap: () => _showStreamSheet(context),
+                          onTap: () => _playEpisode(context),
                         ),
                       ],
                     ),
@@ -3648,19 +3648,14 @@ class _EpisodeRowState extends State<_EpisodeRow> {
     );
   }
 
-  void _showStreamSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _StreamSheet(
-        episode: widget.episode,
-        media: widget.media,
-        cs: widget.cs,
-      ),
+  void _playEpisode(BuildContext context) {
+    // Straight into the player: the instant player locks landscape, shows the
+    // artwork and resolves the episode across the installed extensions while it
+    // opens. No source picker in between — the provider is chosen by the engine
+    // and can be swapped from the player's own chip.
+    context.push(
+      '/animeInstantPlayer',
+      extra: (widget.media, widget.episode),
     );
   }
 }
@@ -3723,276 +3718,6 @@ class _EpisodePlaceholder extends StatelessWidget {
           .withValues(alpha: 0.45),
       child: const Icon(Icons.videocam_outlined,
           color: Colors.white24, size: 28),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Stream Source Sheet — Local · Online (Extensions) · Manual URL
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _StreamSheet extends ConsumerStatefulWidget {
-  final AniZipEpisode episode;
-  final AnilistMedia media;
-  final ColorScheme cs;
-  const _StreamSheet({
-    required this.episode,
-    required this.media,
-    required this.cs,
-  });
-
-  @override
-  ConsumerState<_StreamSheet> createState() => _StreamSheetState();
-}
-
-class _StreamSheetState extends ConsumerState<_StreamSheet> {
-  final _urlCtrl = TextEditingController();
-  bool _showUrl = false;
-
-  @override
-  void dispose() {
-    _urlCtrl.dispose();
-    super.dispose();
-  }
-
-  // ── Local: look up Isar for a matching anime Manga ──────────────────────────
-  void _playLocal(BuildContext context) {
-    Navigator.pop(context);
-    final names = <String>{
-      if (widget.media.titleRomaji != null) widget.media.titleRomaji!,
-      if (widget.media.titleEnglish != null) widget.media.titleEnglish!,
-      if (widget.media.titleNative != null) widget.media.titleNative!,
-    };
-    Manga? found;
-    for (final name in names) {
-      found = isar.mangas
-          .filter()
-          .itemTypeEqualTo(ItemType.anime)
-          .nameContains(name, caseSensitive: false)
-          .findFirstSync();
-      if (found != null) break;
-    }
-    if (found != null && context.mounted) {
-      context.push('/manga-reader/detail', extra: found.id!);
-    } else if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This anime is not in your library yet. '
-            'Find it via "Extensions" first.',
-          ),
-          duration: Duration(seconds: 4),
-        ),
-      );
-    }
-  }
-
-  // ── Extensions: resolve this exact AniList episode across sources ───────────
-  void _searchExtension(BuildContext context) {
-    final router = GoRouter.of(context);
-    final request = (widget.media, widget.episode);
-    Navigator.pop(context);
-    router.push('/animeEpisodeResolver', extra: request);
-  }
-
-  // ── Manual URL: open in webview ─────────────────────────────────────────────
-  void _playManualUrl(BuildContext context) {
-    final url = _urlCtrl.text.trim();
-    if (url.isEmpty) return;
-    Navigator.pop(context);
-    context.push('/mangawebview', extra: {
-      'url': url,
-      'title':
-          'EP ${widget.episode.episodeNumber} · ${widget.episode.displayTitle}',
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ep = widget.episode;
-    final cs = widget.cs;
-
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Handle bar
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cs.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-
-          // Episode label
-          Text(
-            widget.media.displayTitle,
-            style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.5),
-                fontWeight: FontWeight.w500),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 3),
-          Text(
-            context.l10n.anime_episode_label(
-              ep.episodeNumber,
-              ep.displayTitle,
-            ),
-            style: const TextStyle(
-                fontSize: 17, fontWeight: FontWeight.w700, height: 1.2),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 22),
-
-          // ── Local library ─────────────────────────────────────────────────
-          _StreamOption(
-            icon: Icons.folder_outlined,
-            label: context.l10n.anilist_local_library,
-            subtitle: context.l10n.anilist_local_library_hint,
-            cs: cs,
-            onTap: () => _playLocal(context),
-          ),
-          const SizedBox(height: 10),
-
-          // ── Extensions (online) ────────────────────────────────────────────
-          _StreamOption(
-            icon: Icons.extension_outlined,
-            label: context.l10n.anilist_extensions_online,
-            subtitle: context.l10n.anilist_extensions_online_hint,
-            cs: cs,
-            onTap: () => _searchExtension(context),
-          ),
-          const SizedBox(height: 10),
-
-          // ── Manual URL ────────────────────────────────────────────────────
-          _StreamOption(
-            icon: Icons.link_rounded,
-            label: context.l10n.anilist_manual_url,
-            subtitle: context.l10n.anilist_manual_url_hint,
-            cs: cs,
-            onTap: () => setState(() => _showUrl = !_showUrl),
-            trailing: Icon(
-              _showUrl ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-              color: cs.onSurface.withValues(alpha: 0.35),
-            ),
-          ),
-
-          if (_showUrl) ...[
-            const SizedBox(height: 12),
-            TextField(
-              controller: _urlCtrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: 'https://...',
-                filled: true,
-                fillColor:
-                    cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-                suffixIcon: IconButton(
-                  icon: Icon(Icons.play_circle_filled_rounded,
-                      color: cs.primary, size: 26),
-                  onPressed: () => _playManualUrl(context),
-                ),
-              ),
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _playManualUrl(context),
-            ),
-          ],
-          const SizedBox(height: 4),
-        ],
-      ),
-    );
-  }
-}
-
-class _StreamOption extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String subtitle;
-  final ColorScheme cs;
-  final VoidCallback onTap;
-  final Widget? trailing;
-  const _StreamOption({
-    required this.icon,
-    required this.label,
-    required this.subtitle,
-    required this.cs,
-    required this.onTap,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          decoration: BoxDecoration(
-            border: Border.all(
-                color: cs.outlineVariant.withValues(alpha: 0.2)),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: cs.primary.withValues(alpha: 0.13),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 20, color: cs.primary),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 14)),
-                    const SizedBox(height: 1),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withValues(alpha: 0.52),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              trailing ??
-                  Icon(Icons.chevron_right_rounded,
-                      color: cs.onSurface.withValues(alpha: 0.3)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

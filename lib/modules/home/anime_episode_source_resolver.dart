@@ -1,28 +1,24 @@
-import 'dart:math' as math;
+import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:isar_community/isar.dart';
-import 'package:watchtower/eval/model/m_chapter.dart';
-import 'package:watchtower/eval/model/m_manga.dart';
 import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
-import 'package:watchtower/models/history.dart';
 import 'package:watchtower/models/manga.dart';
-import 'package:watchtower/models/source.dart';
 import 'package:watchtower/models/video.dart';
-import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
-import 'package:watchtower/modules/home/services/anime_source_matcher.dart';
-import 'package:watchtower/modules/more/settings/browse/providers/browse_state_provider.dart';
-import 'package:watchtower/remote/remote_client.dart';
-import 'package:watchtower/services/get_detail.dart';
-import 'package:watchtower/services/isolate_service.dart';
-import 'package:watchtower/services/search.dart';
+import 'package:watchtower/modules/home/services/anime_stream_engine.dart';
+import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/language.dart';
 
+/// Lists every extension that can serve one AniList episode, with the stream
+/// list each of them returned, and plays the one the user picks.
+///
+/// The search itself lives in [AnimeStreamEngine] — the same engine the instant
+/// player uses — so both surfaces agree on the ranking, the auto-install and the
+/// stream verification.
 class AnimeEpisodeSourceResolver extends ConsumerStatefulWidget {
   final AnilistMedia media;
   final AniZipEpisode episode;
@@ -43,13 +39,13 @@ class _AnimeEpisodeSourceResolverState
     with SingleTickerProviderStateMixin {
   late final AnimationController _scanController;
   late final Animation<double> _pulse;
-  final List<_ResolvedSource> _matches = [];
-  int _scanned = 0;
-  int _sourceCount = 0;
-  int _failedSources = 0;
-  bool _loading = true;
+  late final AnimeStreamEngine _engine;
+  StreamSubscription<AnimeStreamSnapshot>? _engineSub;
+
+  AnimeStreamSnapshot _snapshot = const AnimeStreamSnapshot(
+    phase: 'Préparation…',
+  );
   bool _launchingPlayer = false;
-  String _phase = '';
 
   @override
   void initState() {
@@ -62,341 +58,55 @@ class _AnimeEpisodeSourceResolverState
       parent: _scanController,
       curve: Curves.easeInOut,
     );
-  }
-
-  bool _resolveStarted = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // The resolver reads l10n, which is only reachable once the localizations
-    // are installed, i.e. after initState.
-    if (!_resolveStarted) {
-      _resolveStarted = true;
-      _phase = context.l10n.anime_resolve_preparing;
-      _resolve();
-    }
+    _engine = AnimeStreamEngine(
+      ref: ref,
+      media: widget.media,
+      episode: widget.episode,
+    );
+    _engineSub = _engine.updates.listen((_) => _applySnapshot());
+    unawaited(_resolve());
   }
 
   @override
   void dispose() {
+    _engineSub?.cancel();
+    _engine.dispose();
     _scanController.dispose();
     super.dispose();
   }
 
-  List<Source> _eligibleSources() {
-    final pinnedOnly = ref.read(onlyIncludePinnedSourceStateProvider);
-    final showNsfw = ref.read(showNSFWStateProvider);
-    return isar.sources
-        .filter()
-        .itemTypeEqualTo(ItemType.anime)
-        .findAllSync()
-        .where(
-          (source) =>
-              (pinnedOnly ? source.isPinned == true : source.isAdded == true) &&
-              source.isActive != false &&
-              source.sourceCodeLanguage != SourceCodeLanguage.unsupported &&
-              (showNsfw || source.isNsfw != true) &&
-              (source.name?.trim().isNotEmpty ?? false),
-        )
-        .toList(growable: false);
-  }
-
-  Future<void> _resolve() async {
-    final l10n = context.l10n;
-    setState(() {
-      _loading = true;
-      _scanned = 0;
-      _sourceCount = 0;
-      _failedSources = 0;
-      _matches.clear();
-      _phase = l10n.anime_resolve_reading;
-    });
-
-    AnilistMediaDetail? metadata;
-    try {
-      metadata = await ref
-          .read(anilistMediaDetailProvider(widget.media.id).future)
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      // The selected AniList title is still usable if its expanded metadata
-      // cannot be refreshed; date and relation checks then remain optional.
-    }
+  void _applySnapshot() {
     if (!mounted) return;
-
-    final sources = _eligibleSources();
-    setState(() {
-      _sourceCount = sources.length;
-      _phase = sources.isEmpty
-          ? l10n.anime_resolve_no_active_extension
-          : l10n.anime_resolve_searching(sources.length);
-    });
-    if (sources.isEmpty) {
-      setState(() => _loading = false);
-      return;
-    }
-
-    var nextSource = 0;
-    final workerCount = math.min(4, sources.length);
-    await Future.wait(
-      List.generate(workerCount, (_) async {
-        while (mounted) {
-          final index = nextSource++;
-          if (index >= sources.length) return;
-          final source = sources[index];
-          try {
-            final found = await _resolveSource(source, metadata).timeout(
-              const Duration(seconds: 42),
-              onTimeout: () => <_ResolvedSource>[],
-            );
-            if (mounted && found.isNotEmpty) {
-              setState(() {
-                _matches.addAll(found);
-                _sortMatches();
-                _phase = l10n.anime_resolve_checking_streams;
-              });
-            }
-          } catch (_) {
-            if (mounted) setState(() => _failedSources++);
-          } finally {
-            if (mounted) {
-              setState(() {
-                _scanned++;
-                if (_scanned >= _sourceCount) {
-                  _loading = false;
-                  _phase = _matches.isEmpty
-                      ? l10n.anime_resolve_no_reliable_source
-                      : l10n.anime_resolve_sources_verified(_matches.length);
-                }
-              });
-            }
-          }
-        }
-      }),
-    );
-    if (mounted) {
-      setState(() {
-        _loading = false;
-        if (_sourceCount > 0 && _scanned < _sourceCount) {
-          _phase = _matches.isEmpty
-              ? 'Recherche interrompue'
-              : '${_matches.length} source(s) vérifiée(s)';
-        }
-      });
-    }
+    setState(() => _snapshot = _engine.snapshot);
   }
 
-  Future<List<_ResolvedSource>> _resolveSource(
-    Source source,
-    AnilistMediaDetail? metadata,
-  ) async {
-    final queries = _searchTitles(source, metadata);
-    final candidates = <String, MManga>{};
-
-    for (final query in queries.take(3)) {
-      if (!mounted) return [];
-      try {
-        final pages = await ref
-            .read(
-              searchProvider(
-                source: source,
-                query: query,
-                page: 1,
-                filterList: const [],
-              ).future,
-            )
-            .timeout(const Duration(seconds: 7));
-
-        for (final candidate in pages?.list ?? const <MManga>[]) {
-          final link = candidate.link?.trim() ?? '';
-          if (link.isEmpty) continue;
-          final score = AnimeSourceMatcher.scoreSeries(
-            media: widget.media,
-            metadata: metadata,
-            candidateName: candidate.name,
-          );
-          if (!score.rejected && score.score >= 65) {
-            candidates.putIfAbsent('${source.id}|$link', () => candidate);
-          }
-        }
-
-        final hasExactCandidate = candidates.values.any((candidate) {
-          final score = AnimeSourceMatcher.scoreSeries(
-            media: widget.media,
-            metadata: metadata,
-            candidateName: candidate.name,
-          );
-          return !score.rejected && score.score >= 95;
-        });
-        if (hasExactCandidate) break;
-      } catch (_) {
-        // Continue with the next AniList spelling when this query fails.
-      }
-    }
-
-    final ordered = candidates.values.toList()
-      ..sort((a, b) {
-        final aScore = AnimeSourceMatcher.scoreSeries(
-          media: widget.media,
-          metadata: metadata,
-          candidateName: a.name,
-        ).score;
-        final bScore = AnimeSourceMatcher.scoreSeries(
-          media: widget.media,
-          metadata: metadata,
-          candidateName: b.name,
-        ).score;
-        return bScore.compareTo(aScore);
-      });
-
-    final resolved = <_ResolvedSource>[];
-    for (final searchResult in ordered.take(1)) {
-      if (!mounted) break;
-      final resultLink = searchResult.link?.trim() ?? '';
-      if (resultLink.isEmpty) continue;
-
-      MManga details = searchResult;
-      if (searchResult.chapters?.isNotEmpty != true) {
-        try {
-          details = await ref
-              .read(getDetailProvider(url: resultLink, source: source).future)
-              .timeout(const Duration(seconds: 9));
-        } catch (_) {
-          continue;
-        }
-      }
-
-      final verifiedName = details.name?.trim().isNotEmpty == true
-          ? details.name
-          : searchResult.name;
-      final titleMatch = AnimeSourceMatcher.scoreSeries(
-        media: widget.media,
-        metadata: metadata,
-        candidateName: verifiedName,
-      );
-      if (titleMatch.rejected || titleMatch.score < 75) continue;
-
-      final chapters = details.chapters?.isNotEmpty == true
-          ? details.chapters!
-          : searchResult.chapters ?? const <MChapter>[];
-      final episode = AnimeSourceMatcher.matchEpisode(
-        requested: widget.episode,
-        chapters: chapters,
-        mediaFormat: widget.media.format,
-      );
-      if (episode == null || (episode.url?.trim().isEmpty ?? true)) continue;
-
-      List<Video> videos = [];
-      try {
-        videos = await _loadVideos(source, episode.url!.trim()).timeout(
-          const Duration(seconds: 10),
-        );
-      } catch (_) {
-        // Keep the exact episode match visible with an explicit unavailable
-        // state instead of hiding a source whose video resolver is slow.
-      }
-
-      resolved.add(
-        _ResolvedSource(
-          source: source,
-          searchResult: searchResult,
-          details: details,
-          episode: episode,
-          confidence: titleMatch.score,
-          matchedYear: titleMatch.candidateYear,
-          videos: videos,
-        ),
-      );
-    }
-    return resolved;
+  Future<void> _resolve({bool force = true}) async {
+    if (force) _engine.invalidateCache();
+    await _engine.start(force: force);
+    _applySnapshot();
   }
 
-  List<String> _searchTitles(
-    Source source,
-    AnilistMediaDetail? metadata,
-  ) {
-    final isJapaneseExtension =
-        (source.lang ?? '').toLowerCase().startsWith('ja');
-    final titles = <String>[
-      if (isJapaneseExtension) widget.media.titleNative ?? '',
-      if (isJapaneseExtension) widget.media.titleRomaji ?? '',
-      if (!isJapaneseExtension) widget.media.displayTitle,
-      widget.media.titleEnglish ?? '',
-      widget.media.titleRomaji ?? '',
-      widget.media.titleNative ?? '',
-      ...widget.media.synonyms,
-      ...?metadata?.base.synonyms,
-    ];
-    final unique = <String>{};
-    for (final title in titles) {
-      final trimmed = title.trim();
-      if (trimmed.isNotEmpty) unique.add(trimmed);
-      if (unique.length == 4) break;
-    }
-    return unique.toList(growable: false);
-  }
-
-  Future<List<Video>> _loadVideos(Source source, String episodeUrl) async {
-    if (kIsWeb) {
-      if (source.id == null || !RemoteClient.instance.isConfigured) {
-        return [];
-      }
-      final data = await RemoteClient.instance.get(
-        '/api/sources/${source.id}/videos',
-        params: {'url': episodeUrl},
-      );
-      final rawVideos = (data['videos'] as List?)
-          ?.whereType<Map>()
-          .map((video) => Video.fromJson(video.cast<String, dynamic>()))
-          .toList(growable: false);
-      return (rawVideos ?? [])
-          .where((video) => video.url.trim().isNotEmpty)
-          .toList(growable: false);
-    }
-    final videos = await getIsolateService.get<List<Video>>(
-      url: episodeUrl,
-      source: source,
-      serviceType: 'getVideoList',
-    );
-    return videos
-        .where((video) => video.url.trim().isNotEmpty)
-        .toList(growable: false);
-  }
-
-  static int _boolRank(bool value) => value ? 1 : 0;
-
-  void _sortMatches() {
-    _matches.sort((a, b) {
-      final confidence = b.confidence.compareTo(a.confidence);
-      if (confidence != 0) return confidence;
-      final playable = _boolRank(b.videos.isNotEmpty)
-          .compareTo(_boolRank(a.videos.isNotEmpty));
-      if (playable != 0) return playable;
-      return (a.source.name ?? '').compareTo(b.source.name ?? '');
-    });
-  }
-
-  Future<void> _play(_ResolvedSource match) async {
-    if (_launchingPlayer || match.videos.isEmpty) return;
+  Future<void> _play(AnimeStreamMatch match) async {
+    if (_launchingPlayer || !match.playable) return;
     setState(() => _launchingPlayer = true);
 
     Id? mangaId;
     Id? chapterId;
     try {
-      final sourceName = match.source.name ?? '';
       final series = match.details;
       final manga = Manga(
-        source: sourceName,
+        source: match.source.name ?? '',
         sourceId: match.source.id,
         lang: match.source.lang ?? '',
-        name: (series.name?.trim().isNotEmpty ?? false)
-            ? series.name
-            : (match.searchResult.name?.trim().isNotEmpty ?? false)
-            ? match.searchResult.name
-            : widget.media.displayTitle,
+        name: match.seriesName,
         link: series.link ?? match.searchResult.link ?? '',
-        imageUrl: series.imageUrl ?? match.searchResult.imageUrl,
-        description: series.description ?? match.searchResult.description ?? '',
+        imageUrl: series.imageUrl ??
+            match.searchResult.imageUrl ??
+            widget.media.bestCover,
+        description: series.description ??
+            match.searchResult.description ??
+            widget.media.description ??
+            '',
         author: series.author ?? match.searchResult.author,
         artist: series.artist ?? match.searchResult.artist,
         genre: series.genre ?? match.searchResult.genre ?? const [],
@@ -406,21 +116,21 @@ class _AnimeEpisodeSourceResolverState
         itemType: ItemType.anime,
         dateAdded: DateTime.now().millisecondsSinceEpoch,
       );
-      final sourceChapter = match.episode;
+      final sourceEpisode = match.episode;
 
       await isar.writeTxn(() async {
         mangaId = await isar.mangas.put(manga);
         final chapter = Chapter(
           mangaId: mangaId,
-          name: sourceChapter.name ?? 'EP ${widget.episode.episodeNumber}',
-          url: sourceChapter.url ?? '',
-          dateUpload: sourceChapter.dateUpload ?? '',
-          scanlator: sourceChapter.scanlator ?? '',
-          isFiller: sourceChapter.isFiller ?? false,
-          thumbnailUrl: sourceChapter.thumbnailUrl,
-          description: sourceChapter.description,
-          downloadSize: sourceChapter.downloadSize,
-          duration: sourceChapter.duration,
+          name: sourceEpisode.name ?? 'EP ${widget.episode.episodeNumber}',
+          url: sourceEpisode.url ?? '',
+          dateUpload: sourceEpisode.dateUpload ?? '',
+          scanlator: sourceEpisode.scanlator ?? '',
+          isFiller: sourceEpisode.isFiller ?? false,
+          thumbnailUrl: sourceEpisode.thumbnailUrl,
+          description: sourceEpisode.description,
+          downloadSize: sourceEpisode.downloadSize,
+          duration: sourceEpisode.duration,
         );
         chapterId = await isar.chapters.put(chapter);
         chapter.manga.value = manga;
@@ -448,9 +158,8 @@ class _AnimeEpisodeSourceResolverState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final progress = _sourceCount == 0
-        ? null
-        : (_scanned / _sourceCount).clamp(0.0, 1.0).toDouble();
+    final matches = _snapshot.matches;
+    final searching = !_snapshot.done;
 
     return Scaffold(
       appBar: AppBar(
@@ -486,7 +195,7 @@ class _AnimeEpisodeSourceResolverState
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          if (_loading)
+                          if (searching)
                             SizedBox(
                               width: 76,
                               height: 76,
@@ -498,9 +207,9 @@ class _AnimeEpisodeSourceResolverState
                               ),
                             ),
                           Icon(
-                            _loading
+                            searching
                                 ? Icons.travel_explore_rounded
-                                : _matches.isEmpty
+                                : matches.isEmpty
                                 ? Icons.search_off_rounded
                                 : Icons.play_circle_outline_rounded,
                             size: 34,
@@ -533,8 +242,8 @@ class _AnimeEpisodeSourceResolverState
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 220),
                     child: Text(
-                      _phase,
-                      key: ValueKey(_phase),
+                      _snapshot.phase,
+                      key: ValueKey(_snapshot.phase),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: cs.onSurface.withValues(alpha: 0.7),
@@ -545,17 +254,17 @@ class _AnimeEpisodeSourceResolverState
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: LinearProgressIndicator(
-                      value: _loading ? progress : 1,
+                      value: searching ? _snapshot.progress : 1,
                       minHeight: 4,
                     ),
                   ),
-                  if (_sourceCount > 0) ...[
+                  if (_snapshot.total > 0) ...[
                     const SizedBox(height: 7),
                     Text(
                       context.l10n.anime_resolve_confirmed_progress(
-                        _scanned,
-                        _sourceCount,
-                        _matches.length,
+                        _snapshot.scanned,
+                        _snapshot.total,
+                        matches.length,
                       ),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: cs.onSurface.withValues(alpha: 0.52),
@@ -565,7 +274,7 @@ class _AnimeEpisodeSourceResolverState
                 ],
               ),
             ),
-            if (_matches.isNotEmpty)
+            if (matches.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
                 child: Row(
@@ -587,18 +296,18 @@ class _AnimeEpisodeSourceResolverState
                 ),
               ),
             Expanded(
-              child: _matches.isNotEmpty
+              child: matches.isNotEmpty
                   ? ListView.separated(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                      itemCount: _matches.length,
+                      itemCount: matches.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) => _SourceMatchCard(
-                        match: _matches[index],
+                        match: matches[index],
                         launching: _launchingPlayer,
-                        onPlay: () => _play(_matches[index]),
+                        onPlay: () => _play(matches[index]),
                       ),
                     )
-                  : _buildEmptyState(cs, theme),
+                  : _buildEmptyState(cs, theme, searching),
             ),
           ],
         ),
@@ -606,8 +315,8 @@ class _AnimeEpisodeSourceResolverState
     );
   }
 
-  Widget _buildEmptyState(ColorScheme cs, ThemeData theme) {
-    if (_loading) {
+  Widget _buildEmptyState(ColorScheme cs, ThemeData theme, bool searching) {
+    if (searching) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -630,7 +339,7 @@ class _AnimeEpisodeSourceResolverState
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              _sourceCount == 0
+              _snapshot.total == 0
                   ? Icons.extension_off_rounded
                   : Icons.search_off_rounded,
               size: 38,
@@ -638,7 +347,7 @@ class _AnimeEpisodeSourceResolverState
             ),
             const SizedBox(height: 12),
             Text(
-              _sourceCount == 0
+              _snapshot.total == 0
                   ? context.l10n.anime_resolve_none_active
                   : context.l10n.anime_resolve_none_reliable,
               textAlign: TextAlign.center,
@@ -648,10 +357,10 @@ class _AnimeEpisodeSourceResolverState
             ),
             const SizedBox(height: 6),
             Text(
-              _sourceCount == 0
+              _snapshot.total == 0
                   ? context.l10n.anime_resolve_install_hint
-                  : _failedSources > 0
-                  ? context.l10n.anime_resolve_failed_sources(_failedSources)
+                  : _snapshot.failed > 0
+                  ? context.l10n.anime_resolve_failed_sources(_snapshot.failed)
                   : context.l10n.anime_resolve_no_match,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -659,10 +368,10 @@ class _AnimeEpisodeSourceResolverState
                 height: 1.45,
               ),
             ),
-            if (_sourceCount > 0) ...[
+            if (_snapshot.total > 0) ...[
               const SizedBox(height: 16),
               OutlinedButton.icon(
-                onPressed: _loading ? null : _resolve,
+                onPressed: () => unawaited(_resolve()),
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: const Text('Réessayer'),
               ),
@@ -674,28 +383,8 @@ class _AnimeEpisodeSourceResolverState
   }
 }
 
-class _ResolvedSource {
-  final Source source;
-  final MManga searchResult;
-  final MManga details;
-  final MChapter episode;
-  final int confidence;
-  final int? matchedYear;
-  final List<Video> videos;
-
-  const _ResolvedSource({
-    required this.source,
-    required this.searchResult,
-    required this.details,
-    required this.episode,
-    required this.confidence,
-    required this.matchedYear,
-    required this.videos,
-  });
-}
-
 class _SourceMatchCard extends StatelessWidget {
-  final _ResolvedSource match;
+  final AnimeStreamMatch match;
   final bool launching;
   final VoidCallback onPlay;
 
@@ -712,7 +401,7 @@ class _SourceMatchCard extends StatelessWidget {
     final langName = sourceLang.isEmpty
         ? 'Langue non indiquée'
         : completeLanguageName(sourceLang);
-    final hasVideos = match.videos.isNotEmpty;
+    final hasVideos = match.playable;
 
     return Container(
       decoration: BoxDecoration(
@@ -742,14 +431,13 @@ class _SourceMatchCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        match.source.name ?? context.l10n.browse_extension_word,
+                        match.sourceName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        '$langName · '
-                        '${match.details.name ?? match.searchResult.name ?? ''}',
+                        '$langName · ${match.seriesName}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -785,7 +473,7 @@ class _SourceMatchCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              match.episode.name ?? context.l10n.anime_resolve_episode_confirmed,
+              match.episodeName,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
@@ -828,7 +516,9 @@ class _SourceMatchCard extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.play_arrow_rounded, size: 19),
-                label: Text(hasVideos ? 'Lire avec cette extension' : 'Flux indisponible'),
+                label: Text(
+                  hasVideos ? 'Lire avec cette extension' : 'Flux indisponible',
+                ),
               ),
             ),
           ],
@@ -876,7 +566,8 @@ class _VideoMetadataLine extends StatelessWidget {
             ),
           ),
           Text(
-            'Sous-titres : ${subtitles.isEmpty ? 'aucun indiqué' : subtitles.join(', ')}',
+            'Sous-titres : '
+            '${subtitles.isEmpty ? 'aucun indiqué' : subtitles.join(', ')}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

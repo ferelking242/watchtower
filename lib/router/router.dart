@@ -11,6 +11,7 @@ import 'package:watchtower/models/track_preference.dart';
 import 'package:watchtower/models/track_search.dart';
 import 'package:watchtower/modules/anti_bot/cloudflare_challenge_screen.dart';
 import 'package:watchtower/modules/auth/auth_callback_screen.dart';
+import 'package:watchtower/modules/anime/anime_instant_player_screen.dart';
 import 'package:watchtower/modules/anime/anime_player_view.dart';
 import 'package:watchtower/modules/anime/anime_discovery_screen.dart';
 import 'package:watchtower/modules/anime/anime_directory_screen.dart';
@@ -485,6 +486,15 @@ class RouterNotifier extends ChangeNotifier {
     _genericRoute<(AnilistMedia, AniZipEpisode)>(
       name: "animeEpisodeResolver",
       builder: (request) => AnimeEpisodeSourceResolver(
+        media: request.$1,
+        episode: request.$2,
+      ),
+    ),
+    // Direct playback of a hub episode: the route is the player, and the
+    // extension search runs behind the artwork while it opens.
+    _genericRoute<(AnilistMedia, AniZipEpisode)>(
+      name: "animeInstantPlayer",
+      builder: (request) => AnimeInstantPlayerScreen(
         media: request.$1,
         episode: request.$2,
       ),

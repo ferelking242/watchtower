@@ -499,6 +499,12 @@ class WatchInlinePlayer {
   /// propre miniature dans le panneau d'épisodes.
   String? coverUrl;
 
+  /// Extension currently serving the stream (the "provider") and the callback
+  /// that opens its picker. Rendered as a chip in the fullscreen top bar so a
+  /// dead or wrong catalogue can be swapped without leaving the video.
+  String? providerLabel;
+  VoidCallback? onProviderTap;
+
   WatchInlinePlayer() {
     _player = Player();
     _controller = VideoController(_player);
@@ -1916,7 +1922,11 @@ class WatchInlinePlayer {
   }
 
   // Fullscreen video + controls (used when device auto-rotates to landscape)
-  Widget buildFullscreenPlayer() {
+  //
+  // [showBackButton] is for callers that push this surface as a whole route
+  // (the instant anime player): the overlay then owns the back arrow instead of
+  // the host drawing a second one over the title bar.
+  Widget buildFullscreenPlayer({bool showBackButton = false}) {
     return Stack(
       children: [
         SizedBox.expand(
@@ -1934,7 +1944,7 @@ class WatchInlinePlayer {
             player: _player,
             controller: _controller,
             title: title,
-            showBackButton: false,
+            showBackButton: showBackButton,
             fitNotifier: fitNotifier,
             loadedVideos: loadedVideos,
             onSwitchQuality: switchQuality,
@@ -1947,6 +1957,8 @@ class WatchInlinePlayer {
             onEpisodeTap: onEpisodeTap,
             fallbackCoverUrl: coverUrl,
             partialPlan: partialPlan,
+            providerLabel: providerLabel,
+            onProviderTap: onProviderTap,
           ),
         ),
       ],
@@ -2129,6 +2141,12 @@ class _FullscreenControlsOverlay extends ConsumerStatefulWidget {
   /// Non-null while a partially-downloaded episode is playing.
   final PartialPlaybackPlan? partialPlan;
 
+  /// Extension serving the stream, shown as a chip in the top bar.
+  final String? providerLabel;
+
+  /// Opens the provider picker. Null hides the chip.
+  final VoidCallback? onProviderTap;
+
   const _FullscreenControlsOverlay({
     required this.player,
     required this.controller,
@@ -2146,6 +2164,8 @@ class _FullscreenControlsOverlay extends ConsumerStatefulWidget {
     this.onEpisodeTap,
     this.fallbackCoverUrl,
     this.partialPlan,
+    this.providerLabel,
+    this.onProviderTap,
   });
 
   @override
@@ -4175,6 +4195,57 @@ class _FullscreenControlsOverlayState
               overflow: TextOverflow.ellipsis,
             ),
           ),
+          // Provider chip — the extension currently feeding the stream. Tapping
+          // it opens the provider picker, so a slow or wrong catalogue is one
+          // tap away from another one, without leaving playback.
+          if ((widget.providerLabel ?? '').isNotEmpty &&
+              widget.onProviderTap != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: GestureDetector(
+                onTap: () {
+                  widget.onProviderTap!.call();
+                  _resetHideTimer();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Broken.ranking,
+                        color: Colors.white,
+                        size: 14,
+                      ),
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 130),
+                        child: Text(
+                          widget.providerLabel!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           IconButton(
             icon: const Icon(Broken.subtitle, color: Colors.white70, size: 20),
             onPressed: () {
