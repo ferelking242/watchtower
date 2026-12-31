@@ -63,5 +63,9 @@ class AuthRepository {
     return auth.updateUser(sb.UserAttributes(password: password));
   }
 
+  Future<sb.AuthSessionUrlResponse> exchangeCodeForSession(String code) {
+    return auth.exchangeCodeForSession(code);
+  }
+
   Future<void> signOut() => auth.signOut();
 }

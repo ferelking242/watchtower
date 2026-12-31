@@ -29,5 +29,13 @@ class SupabaseConfig {
     'SUPABASE_WEB_REDIRECT_URL',
   );
 
+  /// Supabase's default Site URL. Native builds start a short-lived server on
+  /// this loopback port so an OAuth redirect to the Site URL still returns to
+  /// the app when the deep link is not allow-listed yet.
+  static const int loopbackPort = int.fromEnvironment(
+    'SUPABASE_LOOPBACK_PORT',
+    defaultValue: 3000,
+  );
+
   static bool get isConfigured => url.isNotEmpty && anonKey.isNotEmpty;
 }

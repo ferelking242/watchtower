@@ -345,6 +345,23 @@ class AccountStore extends ChangeNotifier {
     return true;
   }
 
+  Future<bool> completeOAuthCode(String input) async {
+    _lastAuthError = null;
+    _lastAuthNeedsConfirmation = false;
+    final outcome = await AuthService.instance.completeOAuthCode(input);
+    if (!outcome.success) {
+      _lastAuthError = outcome.message;
+      return false;
+    }
+    final user = outcome.user ?? AuthService.instance.currentUser;
+    if (user == null) {
+      _lastAuthError = 'Connexion impossible. Réessaie dans un instant.';
+      return false;
+    }
+    await _loadCloudProfile(user);
+    return true;
+  }
+
   Future<void> signOut() async {
     await AuthService.instance.signOut();
     _profile = AccountProfile.guest();

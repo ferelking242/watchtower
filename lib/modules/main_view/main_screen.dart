@@ -2957,7 +2957,7 @@ class _DockItemWidget extends StatelessWidget {
         onTap: onTap,
         focusColor: tvFocusWash(
           context,
-          const Color(0xFFFFC857).withValues(alpha: 0.22),
+          cs.primary.withValues(alpha: 0.22),
         ),
         borderRadius: BorderRadius.circular(14),
         onLongPress: editMode

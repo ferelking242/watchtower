@@ -48,7 +48,7 @@ double tvChromeScale(BuildContext context, double configuredScale) {
 }
 
 /// Material paints a wash on a focused [InkWell], [ListTile] or button. On a
-/// television the gold `TvFocusRing` is the only cursor, so explicit focus
+/// television the accent `TvFocusRing` is the only cursor, so explicit focus
 /// colours must not add a second highlight. Phones and tablets keep [color].
 Color tvFocusWash(BuildContext context, Color color) {
   return isTvUi(context) ? Colors.transparent : color;

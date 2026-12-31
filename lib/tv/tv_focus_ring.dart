@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:watchtower/tv/tv_dock_shortcuts.dart';
 
-/// The gold used by the TV focus cursor.
-const Color kTvFocusGold = Color(0xFFFFC857);
-
-/// Draws the single animated gold cursor around whatever currently owns focus.
+/// Draws the single animated accent cursor around whatever currently owns focus.
 ///
 /// Every TV screen already has its own focused widget, but a lot of them only
 /// paint a faint grey fill. Rebuilding each widget to add a border is both
@@ -123,7 +120,7 @@ class _TvFocusRingState extends State<TvFocusRing>
   ///
   /// Without this the ring stayed at the coordinates it was measured at, so a
   /// rail that scrolls its focused tile into view left the cursor behind — the
-  /// report that the gold "does not reach" some icons.
+  /// report that the accent "does not reach" some icons.
   void _attachScroll(FocusNode focus) {
     final context = focus.context;
     final position = context == null
@@ -341,6 +338,7 @@ class _TvFocusRingState extends State<TvFocusRing>
     final rect = _rect;
     final disableAnimations =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final focusColor = Theme.of(context).colorScheme.primary;
     return IgnorePointer(
       child: Stack(
         key: _overlayKey,
@@ -381,14 +379,14 @@ class _TvFocusRingState extends State<TvFocusRing>
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(animatedRadius),
                         border: Border.all(
-                          color: kTvFocusGold.withValues(
+                          color: focusColor.withValues(
                             alpha: 0.85 + 0.15 * t,
                           ),
                           width: stroke,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: kTvFocusGold.withValues(alpha: glow * 0.55),
+                            color: focusColor.withValues(alpha: glow * 0.55),
                             blurRadius:
                                 (side * 0.35).clamp(8.0, 20.0) + 6 * t,
                             spreadRadius: 1.0 + 2 * t,

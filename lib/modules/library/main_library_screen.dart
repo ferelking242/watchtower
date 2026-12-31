@@ -147,7 +147,7 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
   ) {
     final type = _selectedType;
     final settings = _cachedSettings;
-    Widget title = Text(
+    final titleText = Text(
       l10n.library_title,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -159,11 +159,12 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
         color: cs.onSurface,
       ),
     );
+    Widget title = titleText;
     if (type != null && settings != null) {
       title = AdaptiveOverlayMenuButton(
         openMenuOnLongPress: true,
         menuWidth: 268,
-        trigger: title,
+        trigger: titleText,
         contentBuilder: (close) => LibraryFilterSortMenu(
           itemType: type,
           settings: settings,

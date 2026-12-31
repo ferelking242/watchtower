@@ -7,15 +7,18 @@ import 'package:watchtower/tv/tv_focus_ring.dart';
 /// painted shape rather than the hit area, and it must follow the tile when
 /// the list scrolls it.
 void main() {
-  /// Every gold ring currently painted, outermost first.
+  /// Every accent ring currently painted, outermost first.
   List<({Rect rect, double radius})> rings(WidgetTester tester) {
     final found = <({Rect rect, double radius})>[];
+    final focusColor = Theme.of(
+      tester.element(find.byType(TvFocusRing).first),
+    ).colorScheme.primary;
     for (final element in find.byType(DecoratedBox).evaluate()) {
       final widget = element.widget as DecoratedBox;
       final decoration = widget.decoration;
       if (decoration is! BoxDecoration) continue;
       final border = decoration.border;
-      if (border is! Border || border.top.color != kTvFocusGold) continue;
+      if (border is! Border || border.top.color != focusColor) continue;
       final box = element.renderObject as RenderBox?;
       if (box == null || !box.hasSize) continue;
       final topLeft = box.localToGlobal(Offset.zero);

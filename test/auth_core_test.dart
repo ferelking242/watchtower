@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:watchtower/core/auth/auth_callback_handler.dart';
 import 'package:watchtower/core/auth/auth_error_mapper.dart';
+import 'package:watchtower/core/auth/loopback_auth_server.dart';
 
 void main() {
   group('AuthCallbackHandler', () {
@@ -39,6 +42,51 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    test('reads the code from the localhost fallback URL', () {
+      final payload = AuthCallbackHandler.parse(
+        'http://localhost:3000/?code=af57e321-6530-437d-90e8-9c5674785276',
+      );
+      expect(payload.code, 'af57e321-6530-437d-90e8-9c5674785276');
+      expect(payload.hasError, isFalse);
+    });
+
+    test('accepts the bare code a user can copy', () {
+      final payload = AuthCallbackHandler.parse(
+        'af57e321-6530-437d-90e8-9c5674785276',
+      );
+      expect(payload.code, 'af57e321-6530-437d-90e8-9c5674785276');
+    });
+
+    test('reads an OAuth error from the callback', () {
+      final payload = AuthCallbackHandler.parse(
+        'watchtower://login-callback?error=access_denied',
+      );
+      expect(payload.hasCode, isFalse);
+      expect(payload.message, 'Connexion annulée.');
+    });
+
+    test('ignores unrelated text', () {
+      expect(AuthCallbackHandler.parse('bonjour').code, isNull);
+    });
+  });
+
+  group('LoopbackAuthServer', () {
+    test('captures the code sent to localhost', () async {
+      final server = await LoopbackAuthServer.start(port: 0);
+      expect(server, isNotNull);
+      final loopback = server!;
+      addTearDown(loopback.close);
+
+      final request = await HttpClient().getUrl(
+        Uri.parse('${loopback.redirectUrl}?code=af57e321-6530-437d-90e8-9c5674785276'),
+      );
+      final response = await request.close();
+      expect(response.statusCode, HttpStatus.ok);
+
+      final callback = await loopback.callback;
+      expect(callback.queryParameters['code'], 'af57e321-6530-437d-90e8-9c5674785276');
     });
   });
 

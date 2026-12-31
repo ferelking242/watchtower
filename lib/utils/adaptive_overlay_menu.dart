@@ -169,7 +169,15 @@ class _AdaptiveOverlayMenuButtonState
     if (!widget.enabled) return;
     _focusNode.requestFocus();
     if (widget.openMenuOnLongPress) {
-      widget.onTap?.call();
+      // Long press opens the panel; a plain tap / D-pad OK does the same when
+      // the trigger has no other primary action, otherwise a television could
+      // never reach the category list.
+      final onTap = widget.onTap;
+      if (onTap != null) {
+        onTap();
+      } else {
+        _toggle();
+      }
     } else if (widget.onTap != null) {
       widget.onTap!();
     } else {
@@ -203,7 +211,7 @@ class _AdaptiveOverlayMenuButtonState
                 },
               ),
             },
-            // The gold ring is painted once, by TvFocusRing. This trigger used
+            // The accent ring is painted once, by TvFocusRing. This trigger used
             // to be a bare GestureDetector, so the D-pad skipped it and the
             // filter / three-dot icons were unreachable.
             child: GestureDetector(

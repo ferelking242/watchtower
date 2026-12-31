@@ -293,4 +293,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(columns, 1);
   });
+
+  testWidgets('long-press triggers also open from a plain tap', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: AdaptiveOverlayMenuButton(
+            openMenuOnLongPress: true,
+            trigger: const Text('Ma liste'),
+            contentBuilder: (close) =>
+                const SizedBox(height: 80, child: Text('Catégories')),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Ma liste'));
+    await tester.pumpAndSettle();
+
+    // A D-pad OK arrives as a tap; without this the TV could never reach the
+    // category list hidden behind the long press.
+    expect(find.text('Catégories'), findsOneWidget);
+  });
 }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:watchtower/tv/tv_focus_guard.dart';
-import 'package:watchtower/tv/tv_focus_ring.dart';
 import 'package:watchtower/utils/tv.dart';
 
 /// A [WidgetStateProperty] that paints nothing in any state, used to strip
@@ -10,14 +9,14 @@ import 'package:watchtower/utils/tv.dart';
 final WidgetStateProperty<Color?> _noOverlay =
     WidgetStateProperty.resolveWith((_) => Colors.transparent);
 
-/// The app's own field border, in gold: a focused field on a television must
-/// not switch to a blue outline that competes with the cursor.
-InputBorder _goldFocusedBorder(InputBorder? base) {
-  const side = BorderSide(color: kTvFocusGold, width: 2);
+/// The app's own field border: a focused field on a television must not switch
+/// to a blue outline that competes with the cursor.
+InputBorder _accentFocusedBorder(InputBorder? base, Color color) {
+  final side = BorderSide(color: color, width: 2);
   return switch (base) {
     final OutlineInputBorder border => border.copyWith(borderSide: side),
     final UnderlineInputBorder border => border.copyWith(borderSide: side),
-    _ => const OutlineInputBorder(
+    _ => OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
       borderSide: side,
     ),
@@ -53,10 +52,10 @@ class TvTenFootTheme extends StatelessWidget {
 
     return Theme(
       data: base.copyWith(
-        // One cursor on a television: the gold `TvFocusRing`. Material's own
+        // One cursor on a television: the accent `TvFocusRing`. Material's own
         // focus wash resolves to `colorScheme.primary` — Material blue — on
         // every button, icon button and ink well, so a focused control painted
-        // both: a blue pill inside the gold ring. Both the theme-level washes
+        // both: a blue pill inside the accent ring. Both the theme-level washes
         // and the per-button overlays are silenced here; the ring is the only
         // focus affordance, and nothing on a ten-foot screen shows a ripple.
         focusColor: Colors.transparent,
@@ -87,7 +86,10 @@ class TvTenFootTheme extends StatelessWidget {
         checkboxTheme: base.checkboxTheme.copyWith(overlayColor: _noOverlay),
         radioTheme: base.radioTheme.copyWith(overlayColor: _noOverlay),
         inputDecorationTheme: base.inputDecorationTheme.copyWith(
-          focusedBorder: _goldFocusedBorder(base.inputDecorationTheme.border),
+          focusedBorder: _accentFocusedBorder(
+            base.inputDecorationTheme.border,
+            cs.primary,
+          ),
         ),
         dialogTheme: DialogThemeData(
           backgroundColor: cs.surfaceContainerHigh,
@@ -223,7 +225,7 @@ class _TvSheetFocusState extends State<TvSheetFocus> {
 /// The shared boxes (account, notifications) were built from `GestureDetector`
 /// rows, which are pointer-only: on a television nothing could be selected.
 /// This keeps the same look — no ink splash unless a theme asks for one — and
-/// gives the row a focus node, so the gold focus ring and the OK button work.
+/// gives the row a focus node, so the accent focus ring and the OK button work.
 class TvTapRow extends StatefulWidget {
   const TvTapRow({
     super.key,
@@ -267,7 +269,7 @@ class _TvTapRowState extends State<TvTapRow> {
             },
           ),
         },
-        // The gold ring is painted once, by the app-level TvFocusRing. A second
+        // The accent ring is painted once, by the app-level TvFocusRing. A second
         // border here made two cursors move together.
         // The ink surface needs a Material ancestor: these rows sit inside
         // shelves and overlays that do not always have one, and the missing

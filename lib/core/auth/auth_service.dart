@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 import 'auth_callback_handler.dart';
 import 'auth_error_mapper.dart';
 import 'auth_repository.dart';
+import 'loopback_auth_server_stub.dart'
+    if (dart.library.io) 'loopback_auth_server.dart';
 import 'profile_repository.dart';
 import 'secure_session_storage.dart';
 import 'supabase_config.dart';
@@ -97,6 +99,8 @@ class AuthService {
   AuthProviderAvailability? _availability;
   bool _initialized = false;
   bool _available = false;
+  int _oauthAttempt = 0;
+  Completer<void>? _oauthCancel;
 
   bool get isAvailable => _available;
   bool get isInitialized => _initialized;
@@ -153,10 +157,12 @@ class AuthService {
       email: true,
     );
     try {
-      final response = await http.get(
-        Uri.parse('${SupabaseConfig.url}/auth/v1/settings'),
-        headers: {'apikey': SupabaseConfig.anonKey},
-      );
+      final response = await http
+          .get(
+            Uri.parse('${SupabaseConfig.url}/auth/v1/settings'),
+            headers: {'apikey': SupabaseConfig.anonKey},
+          )
+          .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         final external =
@@ -186,10 +192,12 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
     try {
-      final response = await _repository!.signInWithPassword(
-        email: email.trim(),
-        password: password,
-      );
+      final response = await _repository!
+          .signInWithPassword(
+            email: email.trim(),
+            password: password,
+          )
+          .timeout(const Duration(seconds: 25));
       return AuthOutcome.success(user: response.user);
     } catch (error) {
       return AuthOutcome.failure(authErrorMessage(error));
@@ -205,12 +213,14 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
     try {
-      final response = await _repository!.signUp(
-        email: email.trim(),
-        password: password,
-        redirectTo: redirectUrl,
-        displayName: displayName,
-      );
+      final response = await _repository!
+          .signUp(
+            email: email.trim(),
+            password: password,
+            redirectTo: redirectUrl,
+            displayName: displayName,
+          )
+          .timeout(const Duration(seconds: 25));
       if (response.session == null) {
         return AuthOutcome.success(
           needsEmailConfirmation: true,
@@ -229,19 +239,33 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
 
-    final completer = Completer<sb.Session?>();
+    final attempt = ++_oauthAttempt;
+    final cancel = Completer<void>();
+    _oauthCancel = cancel;
+    final signedIn = Completer<sb.Session?>();
     final subscription = _repository!.authEvents.listen((state) {
       if (state.event == sb.AuthChangeEvent.signedIn &&
           state.session != null &&
-          !completer.isCompleted) {
-        completer.complete(state.session);
+          !signedIn.isCompleted) {
+        signedIn.complete(state.session);
       }
     });
+
+    LoopbackAuthServer? loopback;
+    if (!kIsWeb) {
+      try {
+        loopback = await LoopbackAuthServer.start(
+          port: SupabaseConfig.loopbackPort,
+        );
+      } catch (error) {
+        debugPrint('[auth] loopback server unavailable: $error');
+      }
+    }
 
     try {
       final launched = await _repository!.signInWithOAuth(
         provider.provider,
-        redirectTo: redirectUrl,
+        redirectTo: loopback?.redirectUrl ?? redirectUrl,
         launchMode: kIsWeb
             ? sb.LaunchMode.platformDefault
             : sb.LaunchMode.externalApplication,
@@ -249,19 +273,79 @@ class AuthService {
       if (!launched) {
         return AuthOutcome.failure('Impossible d’ouvrir la page de connexion.');
       }
-      final session = await completer.future.timeout(
-        const Duration(minutes: 2),
-      );
-      if (session == null) {
-        return AuthOutcome.failure('La connexion a été annulée.');
+
+      final Object? result = await Future.any<Object?>([
+        signedIn.future,
+        if (loopback != null) loopback.callback,
+        cancel.future.then((_) => null),
+      ]).timeout(const Duration(minutes: 2));
+
+      if (attempt != _oauthAttempt) {
+        return AuthOutcome.failure('Connexion annulée.');
       }
-      return AuthOutcome.success(user: session.user);
+      if (result == null) {
+        return AuthOutcome.failure('Connexion annulée.');
+      }
+      if (result is sb.Session) {
+        return AuthOutcome.success(user: result.user);
+      }
+      if (result is Uri) {
+        return await _completeCallback(result);
+      }
+      return AuthOutcome.failure('Connexion impossible. Réessaie.');
     } on TimeoutException {
-      return AuthOutcome.failure('La connexion a été annulée.');
+      return AuthOutcome.failure(
+        'Délai dépassé. Colle le lien de retour ou réessaie la connexion.',
+      );
     } catch (error) {
       return AuthOutcome.failure(authErrorMessage(error));
     } finally {
+      if (identical(_oauthCancel, cancel)) _oauthCancel = null;
       await subscription.cancel();
+      await loopback?.close();
+    }
+  }
+
+  /// Cancels the waiting OAuth flow without touching a session that has
+  /// already been created by the provider.
+  void cancelPendingOAuth() {
+    _oauthAttempt++;
+    final cancel = _oauthCancel;
+    _oauthCancel = null;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+  }
+
+  /// Exchanges a pasted return URL or bare `code` from the browser.
+  Future<AuthOutcome> completeOAuthCode(String raw) async {
+    if (!_available || _repository == null) {
+      return AuthOutcome.failure('L’authentification n’est pas configurée.');
+    }
+    final payload = AuthCallbackHandler.parse(raw);
+    if (payload.hasError) return AuthOutcome.failure(payload.message);
+    if (!payload.hasCode) {
+      return AuthOutcome.failure(
+        'Lien invalide. Copie l’adresse complète ou le code après « code= ».',
+      );
+    }
+    try {
+      final response = await _repository!.exchangeCodeForSession(payload.code!);
+      return AuthOutcome.success(user: response.session.user);
+    } catch (error) {
+      return AuthOutcome.failure(authErrorMessage(error));
+    }
+  }
+
+  Future<AuthOutcome> _completeCallback(Uri uri) async {
+    final payload = AuthCallbackHandler.parse(uri.toString());
+    if (payload.hasError) return AuthOutcome.failure(payload.message);
+    if (!payload.hasCode) {
+      return AuthOutcome.failure('La connexion a été interrompue.');
+    }
+    try {
+      final response = await _repository!.exchangeCodeForSession(payload.code!);
+      return AuthOutcome.success(user: response.session.user);
+    } catch (error) {
+      return AuthOutcome.failure(authErrorMessage(error));
     }
   }
 
@@ -270,10 +354,12 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
     try {
-      await _repository!.sendMagicLink(
-        email: email.trim(),
-        redirectTo: redirectUrl,
-      );
+      await _repository!
+          .sendMagicLink(
+            email: email.trim(),
+            redirectTo: redirectUrl,
+          )
+          .timeout(const Duration(seconds: 25));
       return AuthOutcome.success(
         message: 'Lien envoyé. Ouvre ta boîte mail pour te connecter.',
       );
@@ -287,10 +373,12 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
     try {
-      await _repository!.resetPassword(
-        email: email.trim(),
-        redirectTo: redirectUrl,
-      );
+      await _repository!
+          .resetPassword(
+            email: email.trim(),
+            redirectTo: redirectUrl,
+          )
+          .timeout(const Duration(seconds: 25));
       return AuthOutcome.success(
         message: 'Email envoyé. Suis le lien pour choisir un nouveau mot de passe.',
       );
@@ -304,7 +392,9 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
     try {
-      await _repository!.updatePassword(password);
+      await _repository!
+          .updatePassword(password)
+          .timeout(const Duration(seconds: 25));
       return AuthOutcome.success(message: 'Mot de passe mis à jour.');
     } catch (error) {
       return AuthOutcome.failure(authErrorMessage(error));
