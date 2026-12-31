@@ -2,7 +2,7 @@ name: Build Android APK (arm64-v8a)
 
 on:
   # Every push to main publishes a fresh 64-bit APK: phones and 64-bit
-  # televisions pick it up from the rolling `android-arm64-latest` release.
+  # televisions pick it up from the rolling `android-latest` release.
   push:
     branches: [main]
   workflow_dispatch:
@@ -101,9 +101,19 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
           ORG_GRADLE_PROJECT_watchtowerCiAbi: ${{ matrix.abi }}
         run: |
+          # Android refuses to install a lower versionCode ("rétrogradation"),
+          # so the build number is the commit count: it only ever grows, and it
+          # is well past the 1177 the previously published APK carried.
+          VERSION_NAME=$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
+          BUILD_NUMBER=$(git rev-list --count HEAD)
+          echo "Building $VERSION_NAME ($BUILD_NUMBER)"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           rm -f build/app/outputs/flutter-apk/app-release.apk
           flutter build apk \
             --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
             --target-platform ${{ matrix.flutter_target }} \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             --tree-shake-icons
@@ -142,7 +152,7 @@ jobs:
           retention-days: 14
 
   publish:
-    name: Publish android-arm64-latest
+    name: Publish android-latest
     needs: build-arm64
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -163,12 +173,26 @@ jobs:
       - name: Prepare assets
         run: |
           set -euo pipefail
-          ls -lh dist
+          # Asset names follow the feed contract the in-app updater parses:
+          # `Watchtower-<version>-b<build>-<abi>-release.apk`. The tag must
+          # carry no digits — `android-arm64-latest` was read as version "64",
+          # which outranked every real version and was announced as an update
+          # forever. The build number is the commit count, so a new APK always
+          # has a versionCode above the installed one (Android refuses a
+          # downgrade: "La rétrogradation a échoué").
+          VERSION_NAME=$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
+          BUILD_NUMBER=$(git rev-list --count HEAD)
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          APK="Watchtower-${VERSION_NAME}-b${BUILD_NUMBER}-arm64-release.apk"
+          echo "APK=$APK" >> "$GITHUB_ENV"
           cd dist
           for apk in *.apk; do
-            sha256sum "$apk" > "$apk.sha256"
-            echo "$apk: $(stat -c %s "$apk") octets"
+            mv "$apk" "$APK"
           done
+          sha256sum "$APK" > "$APK.sha256"
+          ls -lh
+          echo "$APK: $(stat -c %s "$APK") octets"
 
       # Rolling release: refreshed on every green build. The TV app reads its
       # own `android-tv-latest` tag, so this one is the phone / 64-bit feed.
@@ -178,7 +202,7 @@ jobs:
         run: |
           set -euo pipefail
           PREV_BODY=$(mktemp)
-          gh release view android-arm64-latest --json body --jq '.body' \
+          gh release view android-latest --json body --jq '.body' \
             > "$PREV_BODY" 2>/dev/null || true
           PREV_SHA=$(sed -n 's/^SHA: //p' "$PREV_BODY" | head -1 || true)
           CHANGELOG=$(python3 .github/scripts/release_notes.py \
@@ -189,6 +213,8 @@ jobs:
             echo "## Watchtower Android (arm64-v8a) — $(date -u '+%d/%m/%Y %H:%M UTC')"
             echo
             echo "APK signé 64 bits, compilé depuis \`main\` (commit \`${GITHUB_SHA:0:7}\`)."
+            echo
+            echo "Version: ${VERSION_NAME} (${BUILD_NUMBER})"
             echo
             echo "$CHANGELOG"
             echo
@@ -209,10 +235,23 @@ jobs:
             echo
             echo "SHA: ${GITHUB_SHA}"
           } > "$NOTES"
-          gh release delete android-arm64-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create android-arm64-latest \
-            dist/*.apk dist/*.apk.sha256 \
+          # `app-update.json` carries the same version/ABI/sha256 the updater
+          # reads from the asset name, for clients that fetch the descriptor.
+          python3 .github/scripts/app_update_json.py \
+            --apk "dist/${APK}" \
+            --version "$VERSION_NAME" \
+            --build-number "$BUILD_NUMBER" \
+            --abi arm64-v8a \
+            --tag android-latest \
+            --notes-file "$NOTES" \
+            --out dist/app-update.json
+          gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
+          # Prerelease, like every previous `android-latest`: the release feed
+          # the updater reads is asked for prereleases too, and a prerelease
+          # never becomes the repository's "latest".
+          gh release create android-latest \
+            dist/*.apk dist/*.apk.sha256 dist/app-update.json \
             --title "Watchtower Android (latest, arm64-v8a)" \
             --notes-file "$NOTES" \
-            --latest
-          gh release view android-arm64-latest --json url,isPrerelease --jq '.url, .isPrerelease'
+            --prerelease
+          gh release view android-latest --json url,isPrerelease --jq '.url, .isPrerelease'

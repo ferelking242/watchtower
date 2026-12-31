@@ -110,9 +110,16 @@ jobs:
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=512m -XX:+UseParallelGC -Dmaven.wagon.http.retryHandler.count=3"
           ORG_GRADLE_PROJECT_watchtowerCiAbi: ${{ matrix.abi }}
         run: |
+          # Android refuses a lower versionCode ("rétrogradation"), so the
+          # build number is the commit count: it only ever grows.
+          VERSION_NAME=$(sed -n 's/^version: *//p' pubspec.yaml | cut -d+ -f1)
+          BUILD_NUMBER=$(git rev-list --count HEAD)
+          echo "Building $VERSION_NAME ($BUILD_NUMBER)"
           rm -f build/app/outputs/flutter-apk/app-release.apk
           flutter build apk \
             --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$BUILD_NUMBER" \
             --target-platform ${{ matrix.flutter_target }} \
             --dart-define=TMDB_READ_TOKEN=${{ secrets.TMDB_READ_TOKEN }} \
             --dart-define=TV_BUILD_SHA=${{ github.sha }} \

@@ -157,6 +157,22 @@ class _TvUpdateService {
     }
   }
 
+  /// ABI of the running build, spelled the way the updater matches asset
+  /// names (`watchtower-android-8.2.0-arm64.apk`). Without it every asset
+  /// matched, so a 32-bit device was offered the 64-bit APK and vice versa.
+  static String get deviceAbi {
+    switch (Abi.current()) {
+      case Abi.androidArm64:
+        return 'arm64-v8a';
+      case Abi.androidArm:
+        return 'armeabi-v7a';
+      case Abi.androidX64:
+        return 'x86_64';
+      default:
+        return '';
+    }
+  }
+
   /// Preferred file names, best match first. The feed now ships `armv7a` only,
   /// so the older names are kept for releases that still carried them and the
   /// 32-bit file serves every television that runs a 64-bit userspace.
@@ -670,7 +686,7 @@ class AppUpdateService {
           GitHubArtifactsSource(
             owner: _owner,
             repo: _repo,
-            workflow: 'build-release.yml',
+            workflow: 'build-android-arm64.yml',
             branch: 'main',
             token: _token,
           ),
@@ -687,14 +703,20 @@ class AppUpdateService {
       installer: WatchtowerUpdateInstaller(),
       preferencesPrefix: 'watchtower',
       workDirProvider: () => StorageProvider().updateDirectory(),
-      options: const AutoUpdateOptions(
+      options: AutoUpdateOptions(
         enabledByDefault: false,
-        interval: Duration(hours: 6),
+        interval: const Duration(hours: 6),
         // A check only announces the build; the download starts when the user
         // taps "Télécharger" in the app or on the notification.
         downloadOnLaunch: false,
         installWhenReady: false,
         channel: 'stable',
+        // Only offer the APK built for this device's ABI: an armv7 phone must
+        // never be handed the arm64 file (and the reverse).
+        abi: _TvUpdateService.deviceAbi,
+        platform: DeviceCapabilities.isTelevision
+            ? UpdatePlatform.androidTv
+            : UpdatePlatform.android,
       ),
     );
     controller.states.listen((state) {
