@@ -4,12 +4,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:reel/features/comments/comments_sheet.dart';
 import 'package:reel/features/feed/models/feed_item.dart';
 import 'package:reel/features/feed/providers/engagement_provider.dart';
-import 'package:reel/features/feed/widgets/feed_overlay_bottom.dart';
-import 'package:reel/features/feed/widgets/feed_sidebar.dart';
 import 'package:reel/features/feed/widgets/like_burst.dart';
 import 'package:reel/features/share/share_sheet.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
@@ -21,6 +18,7 @@ import 'package:watchtower/modules/manga/detail/providers/isar_providers.dart';
 import 'package:watchtower/modules/manga/detail/providers/update_manga_detail_providers.dart';
 import 'package:watchtower/modules/watch/detail/watch_player_stub.dart'
     if (dart.library.ffi) 'package:watchtower/modules/watch/detail/watch_player_io.dart';
+import 'package:watchtower/modules/short/short_playback_speed.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
 import 'package:watchtower/utils/utils.dart';
 
@@ -45,8 +43,6 @@ class ShortReelPage extends ConsumerStatefulWidget {
 }
 
 class _ShortReelPageState extends ConsumerState<ShortReelPage> {
-  static const _speeds = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
-
   late final WatchInlinePlayer _player;
   StreamSubscription<bool>? _completedSub;
 
@@ -245,6 +241,27 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
     await _player.setSpeed(speed);
   }
 
+  /// One tap walks the short-drama cycle (1 → 1.5 → 2 → 0.5 → 1), no sheet.
+  void _cycleSpeed() {
+    unawaited(_setSpeed(nextShortSpeed(_speed)));
+    HapticFeedback.selectionClick();
+  }
+
+  /// A quick double tap snaps back to normal speed.
+  void _resetSpeed() {
+    if (_speed == 1.0) return;
+    unawaited(_setSpeed(1.0));
+    HapticFeedback.mediumImpact();
+  }
+
+  String get _speedLabel => shortSpeedLabel(_speed);
+
+  String get _description {
+    final chapterDescription = (_current?.description ?? '').trim();
+    if (chapterDescription.isNotEmpty) return chapterDescription;
+    return (_manga?.description ?? '').trim();
+  }
+
   FeedItem? get _item {
     final chapter = _current;
     if (chapter == null) return null;
@@ -365,74 +382,6 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
     );
   }
 
-  void _openSpeedSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF161616),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.l10n.player_speed_title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white70),
-                    onPressed: () => Navigator.of(sheetContext).pop(),
-                  ),
-                ],
-              ),
-            ),
-            for (final speed in _speeds)
-              ListTile(
-                title: Text(
-                  '${speed}x',
-                  style: TextStyle(
-                    color: _speed == speed ? Colors.white : Colors.white70,
-                    fontWeight: _speed == speed
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                  ),
-                ),
-                trailing: _speed == speed
-                    ? const Icon(Icons.check, color: Colors.white)
-                    : null,
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(_setSpeed(speed));
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openSearch() async {
-    final source = _source;
-    if (source == null) return;
-    final query = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: const Color(0xFF161616),
-      isScrollControlled: true,
-      builder: (sheetContext) =>
-          _ShortSearchSheet(initial: _manga?.name ?? ''),
-    );
-    if (!mounted || query == null || query.trim().isEmpty) return;
-    await context.push('/short/search', extra: (source, query.trim()));
-  }
-
   void _openFullscreen() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -482,7 +431,6 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
 
     final item = _item;
     final topPad = MediaQuery.paddingOf(context).top;
-    final bottomPad = MediaQuery.paddingOf(context).bottom;
     final cover = (_manga?.imageUrl ?? '').trim();
 
     return PopScope(
@@ -527,33 +475,6 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
                 child: _player.buildReelVideo(context: context),
               ),
               const _ReelScrims(),
-              StreamBuilder<bool>(
-                stream: _player.playingStream,
-                initialData: _player.isPlaying,
-                builder: (_, snapshot) {
-                  final playing = snapshot.data ?? false;
-                  if (playing || _loadFailed || !_player.hasVideoUrl) {
-                    return const SizedBox.shrink();
-                  }
-                  return Center(
-                    child: IgnorePointer(
-                      child: Container(
-                        width: 64,
-                        height: 64,
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: .34),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Broken.play,
-                          color: Colors.white,
-                          size: 34,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
               if (_loading ||
                   (!_player.hasVideoUrl && !_loadFailed && _current != null))
                 const Center(
@@ -585,83 +506,81 @@ class _ShortReelPageState extends ConsumerState<ShortReelPage> {
                   ),
                 ),
               Positioned(
-                top: topPad + 4,
-                left: 4,
-                child: IconButton(
-                  icon: const Icon(
-                    Broken.arrow_left_2,
-                    color: Colors.white,
-                    size: 26,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
+                top: topPad + 2,
+                left: 2,
+                child: _ReelGlassButton(
+                  icon: Broken.arrow_left_2,
+                  onTap: () => Navigator.of(context).pop(),
                 ),
               ),
-              if ((_current?.name ?? '').trim().isNotEmpty)
+              _ReelPauseBadge(
+                player: _player,
+                hidden: _loadFailed || !_player.hasVideoUrl,
+              ),
+              if (item != null)
                 Positioned(
-                  top: topPad + 14,
-                  left: 54,
-                  right: 54,
-                  child: IgnorePointer(
-                    child: Text(
-                      _current!.name!,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        shadows: [
-                          Shadow(blurRadius: 8, color: Colors.black87),
-                          Shadow(blurRadius: 2, color: Colors.black54),
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 10, 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: _ReelCaption(
+                                  title: (_current?.name ?? '').trim(),
+                                  series: (_manga?.name ?? '').trim(),
+                                  description: _description,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              _ReelRail(
+                                item: item,
+                                onOpenComments: _openComments,
+                                onOpenShare: _openShare,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              if (_chapters.isNotEmpty)
+                                _ReelChip(
+                                  icon: Broken.video_play,
+                                  label:
+                                      '${_currentIndex < 0 ? 1 : _currentIndex + 1}'
+                                      '/${_chapters.length}',
+                                  trailing: Broken.arrow_up_3,
+                                  onTap: _openEpisodeSheet,
+                                ),
+                              const Spacer(),
+                              _ReelSpeedPill(
+                                label: _speedLabel,
+                                active: _speed != 1.0,
+                                onTap: _cycleSpeed,
+                                onDoubleTap: _resetSpeed,
+                              ),
+                              const SizedBox(width: 4),
+                              _ReelGlassButton(
+                                icon: Broken.maximize,
+                                onTap: _openFullscreen,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          _ReelProgressBar(player: _player),
                         ],
                       ),
                     ),
                   ),
                 ),
-              if (item != null)
-                Positioned(
-                  left: 16,
-                  right: 88,
-                  bottom: 176 + bottomPad,
-                  child: FeedOverlayBottom(item: item),
-                ),
-              if (item != null)
-                Positioned(
-                  right: 6,
-                  bottom: 176 + bottomPad,
-                  child: FeedSidebar(
-                    item: item,
-                    isActive: true,
-                    onOpenComments: _openComments,
-                    onOpenShare: _openShare,
-                  ),
-                ),
-              Positioned(
-                left: 12,
-                right: 12,
-                bottom: 116 + bottomPad,
-                child: _ReelProgressBar(player: _player),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _ReelBottomBar(
-                  episodesLabel: context.l10n.media_episodes_count(
-                    _chapters.length,
-                  ),
-                  searchLabel:
-                      '${context.l10n.search.replaceAll('...', '')} · '
-                      '${_manga?.name ?? ''}',
-                  speed: _speed,
-                  bottomPadding: bottomPad,
-                  onSearch: () => unawaited(_openSearch()),
-                  onEpisodes: _openEpisodeSheet,
-                  onSpeed: _openSpeedSheet,
-                  onFullscreen: _openFullscreen,
-                ),
-              ),
               if (_likeBurstPosition != null)
                 LikeBurst(
                   key: ValueKey(_likeBurstId),
@@ -690,12 +609,12 @@ class _ReelScrims extends StatelessWidget {
           Align(
             alignment: Alignment.topCenter,
             child: Container(
-              height: 190,
+              height: 132,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [Color(0xAA000000), Colors.transparent],
+                  colors: [Color(0x99000000), Colors.transparent],
                 ),
               ),
             ),
@@ -703,7 +622,7 @@ class _ReelScrims extends StatelessWidget {
           Align(
             alignment: Alignment.bottomCenter,
             child: Container(
-              height: 430,
+              height: 420,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.bottomCenter,
@@ -719,58 +638,441 @@ class _ReelScrims extends StatelessWidget {
   }
 }
 
-class _ReelProgressBar extends StatelessWidget {
+/// Centre playback badge: it only shows while the video is paused and grows
+/// out of the tap instead of popping.
+class _ReelPauseBadge extends StatelessWidget {
+  const _ReelPauseBadge({required this.player, required this.hidden});
+
+  final WatchInlinePlayer player;
+  final bool hidden;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<bool>(
+      stream: player.playingStream,
+      initialData: player.isPlaying,
+      builder: (context, snapshot) {
+        final visible = !(snapshot.data ?? false) && !hidden;
+        return IgnorePointer(
+          child: Center(
+            child: AnimatedScale(
+              scale: visible ? 1 : .8,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutBack,
+              child: AnimatedOpacity(
+                opacity: visible ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                child: Container(
+                  width: 66,
+                  height: 66,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: .32),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: .18),
+                    ),
+                  ),
+                  child: const Icon(Broken.play, color: Colors.white, size: 30),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ReelGlassButton extends StatelessWidget {
+  const _ReelGlassButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: .28),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, color: Colors.white, size: 21),
+      ),
+    );
+  }
+}
+
+/// Small glass pill used for the episode selector.
+class _ReelChip extends StatelessWidget {
+  const _ReelChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String label;
+  final IconData? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white, size: 16),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: 4),
+              Icon(trailing, color: Colors.white70, size: 14),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Speed control: taps walk the cycle, a quick double tap snaps back to 1x.
+/// The pill turns solid white whenever the speed is not the normal one, so the
+/// state is readable at a glance without any sheet.
+class _ReelSpeedPill extends StatelessWidget {
+  const _ReelSpeedPill({
+    required this.label,
+    required this.active,
+    required this.onTap,
+    required this.onDoubleTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onDoubleTap: onDoubleTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: active
+              ? Colors.white
+              : Colors.white.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? Colors.black : Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Episode title, series and description, anchored under the video.
+class _ReelCaption extends StatefulWidget {
+  const _ReelCaption({
+    required this.title,
+    required this.series,
+    required this.description,
+  });
+
+  final String title;
+  final String series;
+  final String description;
+
+  @override
+  State<_ReelCaption> createState() => _ReelCaptionState();
+}
+
+class _ReelCaptionState extends State<_ReelCaption> {
+  bool _expanded = false;
+
+  bool get _isLong => widget.description.length > 110;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.title.isNotEmpty ? widget.title : widget.series;
+    final series = widget.series == title ? '' : widget.series;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (title.isNotEmpty)
+          Text(
+            title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              height: 1.2,
+              letterSpacing: -.2,
+              shadows: [
+                Shadow(blurRadius: 12, color: Colors.black87),
+                Shadow(blurRadius: 3, color: Colors.black54),
+              ],
+            ),
+          ),
+        if (series.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Text(
+            series,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: .72),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              shadows: const [Shadow(blurRadius: 8, color: Colors.black87)],
+            ),
+          ),
+        ],
+        if (widget.description.isNotEmpty) ...[
+          const SizedBox(height: 7),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.description,
+                  maxLines: _expanded ? null : 2,
+                  overflow: _expanded ? null : TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: .86),
+                    fontSize: 13,
+                    height: 1.38,
+                    shadows: const [
+                      Shadow(blurRadius: 8, color: Colors.black87),
+                    ],
+                  ),
+                ),
+                if (!_expanded && _isLong)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text(
+                      context.l10n.more,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: .62),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Compact action rail: like, comments, save and share. No sound disc.
+class _ReelRail extends ConsumerWidget {
+  const _ReelRail({
+    required this.item,
+    required this.onOpenComments,
+    required this.onOpenShare,
+  });
+
+  final FeedItem item;
+  final VoidCallback onOpenComments;
+  final VoidCallback onOpenShare;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final engagement = ref.watch(engagementProvider);
+    final liked = engagement.isLiked(item.id);
+    final saved = engagement.isSaved(item.id);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ReelRailButton(
+          icon: liked ? Broken.heart_filled : Broken.heart,
+          color: liked ? const Color(0xFFFF3B5C) : Colors.white,
+          onTap: () {
+            final nowLiked = ref
+                .read(engagementProvider.notifier)
+                .toggleLike(item.id);
+            if (nowLiked) HapticFeedback.mediumImpact();
+          },
+        ),
+        const SizedBox(height: 10),
+        _ReelRailButton(icon: Broken.message, onTap: onOpenComments),
+        const SizedBox(height: 10),
+        _ReelRailButton(
+          icon: saved ? Broken.bookmark_2 : Broken.bookmark,
+          color: saved ? const Color(0xFFFFC24B) : Colors.white,
+          onTap: () {
+            ref.read(engagementProvider.notifier).toggleSave(item.id);
+            HapticFeedback.selectionClick();
+          },
+        ),
+        const SizedBox(height: 10),
+        _ReelRailButton(icon: Broken.send, onTap: onOpenShare),
+      ],
+    );
+  }
+}
+
+class _ReelRailButton extends StatelessWidget {
+  const _ReelRailButton({
+    required this.icon,
+    required this.onTap,
+    this.color = Colors.white,
+  });
+
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: .26),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: .12)),
+        ),
+        child: Icon(icon, color: color, size: 21),
+      ),
+    );
+  }
+}
+
+/// Minimal progress line. It thickens and turns solid white while paused (or
+/// while the finger is on it), and stays a hairline while playing.
+class _ReelProgressBar extends StatefulWidget {
   const _ReelProgressBar({required this.player});
 
   final WatchInlinePlayer player;
 
   @override
+  State<_ReelProgressBar> createState() => _ReelProgressBarState();
+}
+
+class _ReelProgressBarState extends State<_ReelProgressBar> {
+  bool _dragging = false;
+  double? _dragFraction;
+
+  void _seekTo(double dx, double width, int totalMs) {
+    if (totalMs <= 0) return;
+    final fraction = (dx / width).clamp(0.0, 1.0);
+    setState(() => _dragFraction = fraction);
+    unawaited(
+      widget.player.seek(Duration(milliseconds: (fraction * totalMs).round())),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return StreamBuilder<Duration>(
-      stream: player.positionStream,
-      initialData: player.position,
-      builder: (context, positionSnapshot) {
+    return StreamBuilder<bool>(
+      stream: widget.player.playingStream,
+      initialData: widget.player.isPlaying,
+      builder: (context, playingSnapshot) {
+        final playing = playingSnapshot.data ?? false;
         return StreamBuilder<Duration>(
-          stream: player.durationStream,
-          initialData: player.duration,
-          builder: (context, durationSnapshot) {
+          stream: widget.player.positionStream,
+          initialData: widget.player.position,
+          builder: (context, positionSnapshot) {
             final position = positionSnapshot.data ?? Duration.zero;
-            final duration = durationSnapshot.data ?? Duration.zero;
-            final fraction = duration.inMilliseconds > 0
-                ? (position.inMilliseconds / duration.inMilliseconds).clamp(
-                    0.0,
-                    1.0,
-                  )
-                : 0.0;
-            return SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 2.4,
-                activeTrackColor: Colors.white,
-                inactiveTrackColor: Colors.white24,
-                thumbColor: Colors.white,
-                overlayColor: Colors.white24,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 4.5,
-                ),
-                overlayShape: const RoundSliderOverlayShape(
-                  overlayRadius: 10,
-                ),
-              ),
-              child: Slider(
-                value: fraction,
-                onChanged: duration.inMilliseconds <= 0
-                    ? null
-                    : (value) {
-                        unawaited(
-                          player.seek(
-                            Duration(
-                              milliseconds:
-                                  (value * duration.inMilliseconds).round(),
+            return StreamBuilder<Duration>(
+              stream: widget.player.durationStream,
+              initialData: widget.player.duration,
+              builder: (context, durationSnapshot) {
+                final duration = durationSnapshot.data ?? Duration.zero;
+                final totalMs = duration.inMilliseconds;
+                final live = totalMs > 0
+                    ? (position.inMilliseconds / totalMs).clamp(0.0, 1.0)
+                    : 0.0;
+                final fraction = _dragFraction ?? live;
+                final emphasis = (!playing || _dragging) ? 1.0 : 0.0;
+                return LayoutBuilder(
+                  builder: (context, constraints) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (details) => _seekTo(
+                      details.localPosition.dx,
+                      constraints.maxWidth,
+                      totalMs,
+                    ),
+                    onHorizontalDragStart: (_) =>
+                        setState(() => _dragging = true),
+                    onHorizontalDragUpdate: (details) => _seekTo(
+                      details.localPosition.dx,
+                      constraints.maxWidth,
+                      totalMs,
+                    ),
+                    onHorizontalDragEnd: (_) => setState(() {
+                      _dragging = false;
+                      _dragFraction = null;
+                    }),
+                    onHorizontalDragCancel: () => setState(() {
+                      _dragging = false;
+                      _dragFraction = null;
+                    }),
+                    child: SizedBox(
+                      height: 24,
+                      child: Center(
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(begin: 0, end: emphasis),
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                          builder: (context, value, _) => CustomPaint(
+                            size: Size(constraints.maxWidth, 24),
+                            painter: _ProgressTrackPainter(
+                              fraction: fraction,
+                              emphasis: value,
                             ),
                           ),
-                        );
-                      },
-              ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
@@ -779,152 +1081,60 @@ class _ReelProgressBar extends StatelessWidget {
   }
 }
 
-class _ReelBottomBar extends StatelessWidget {
-  const _ReelBottomBar({
-    required this.episodesLabel,
-    required this.searchLabel,
-    required this.speed,
-    required this.bottomPadding,
-    required this.onSearch,
-    required this.onEpisodes,
-    required this.onSpeed,
-    required this.onFullscreen,
-  });
+class _ProgressTrackPainter extends CustomPainter {
+  const _ProgressTrackPainter({required this.fraction, required this.emphasis});
 
-  final String episodesLabel;
-  final String searchLabel;
-  final double speed;
-  final double bottomPadding;
-  final VoidCallback onSearch;
-  final VoidCallback onEpisodes;
-  final VoidCallback onSpeed;
-  final VoidCallback onFullscreen;
+  final double fraction;
+  final double emphasis;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(12, 12, 12, 8 + bottomPadding),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Color(0xFF000000), Color(0x00000000)],
+  void paint(Canvas canvas, Size size) {
+    final centerY = size.height / 2;
+    final trackHeight = 2.6 + emphasis * 1.2;
+    final radius = Radius.circular(trackHeight / 2);
+    final width = size.width;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, centerY - trackHeight / 2, width, trackHeight),
+        radius,
+      ),
+      Paint()..color = Colors.white.withValues(alpha: .18 + emphasis * .16),
+    );
+
+    final filled = (width * fraction).clamp(0.0, width);
+    if (filled > 0) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, centerY - trackHeight / 2, filled, trackHeight),
+          radius,
         ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GestureDetector(
-            onTap: onSearch,
-            behavior: HitTestBehavior.opaque,
-            child: Container(
-              height: 46,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Broken.search_normal,
-                    color: Colors.white,
-                    size: 21,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      searchLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const Icon(
-                    Broken.arrow_right,
-                    color: Colors.white70,
-                    size: 18,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              GestureDetector(
-                onTap: onEpisodes,
-                behavior: HitTestBehavior.opaque,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Broken.video_play,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      episodesLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Broken.arrow_up_3,
-                      color: Colors.white,
-                      size: 17,
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: onSpeed,
-                behavior: HitTestBehavior.opaque,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    '${speed}x',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              GestureDetector(
-                onTap: onFullscreen,
-                behavior: HitTestBehavior.opaque,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                  child: Icon(
-                    Broken.maximize,
-                    color: Colors.white,
-                    size: 21,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+        Paint()..color = Colors.white.withValues(alpha: .86 + emphasis * .14),
+      );
+    }
+
+    final dotRadius = 3.2 + emphasis * 2.8;
+    final dotX = width <= dotRadius * 2
+        ? width / 2
+        : filled.clamp(dotRadius, width - dotRadius);
+    if (emphasis > .01) {
+      canvas.drawCircle(
+        Offset(dotX, centerY),
+        dotRadius + 5 * emphasis,
+        Paint()..color = Colors.white.withValues(alpha: .18 * emphasis),
+      );
+    }
+    canvas.drawCircle(
+      Offset(dotX, centerY),
+      dotRadius,
+      Paint()..color = Colors.white.withValues(alpha: .9 + emphasis * .1),
     );
   }
-}
 
+  @override
+  bool shouldRepaint(_ProgressTrackPainter oldDelegate) =>
+      oldDelegate.fraction != fraction || oldDelegate.emphasis != emphasis;
+}
 class _ReelLoadError extends StatelessWidget {
   const _ReelLoadError({
     required this.message,
@@ -980,6 +1190,9 @@ class _ReelLoadError extends StatelessWidget {
   }
 }
 
+/// Portrait fullscreen playback: the video fills the screen with no feed
+/// chrome, the system bars slide away, and a tap brings the minimal controls
+/// back. Shorts stay vertical — never rotated to landscape.
 class _ShortFullscreenPage extends StatefulWidget {
   const _ShortFullscreenPage({required this.player});
 
@@ -990,13 +1203,12 @@ class _ShortFullscreenPage extends StatefulWidget {
 }
 
 class _ShortFullscreenPageState extends State<_ShortFullscreenPage> {
+  bool _chromeVisible = true;
+
   @override
   void initState() {
     super.initState();
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
 
@@ -1007,104 +1219,55 @@ class _ShortFullscreenPageState extends State<_ShortFullscreenPage> {
     super.dispose();
   }
 
+  void _onTap() {
+    unawaited(widget.player.togglePlayPause());
+    setState(() => _chromeVisible = !_chromeVisible);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final topPad = MediaQuery.paddingOf(context).top;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(child: widget.player.buildFullscreenPlayer()),
-          Positioned(
-            top: 8,
-            left: 8,
-            child: IconButton(
-              icon: const Icon(
-                Broken.arrow_left_2,
-                color: Colors.white,
-                size: 26,
-              ),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ShortSearchSheet extends StatefulWidget {
-  const _ShortSearchSheet({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_ShortSearchSheet> createState() => _ShortSearchSheetState();
-}
-
-class _ShortSearchSheetState extends State<_ShortSearchSheet> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initial);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (value) => Navigator.of(context).pop(value),
-            style: const TextStyle(color: Colors.white),
-            decoration: InputDecoration(
-              hintText: context.l10n.search,
-              hintStyle: const TextStyle(color: Colors.white54),
-              filled: true,
-              fillColor: Colors.white.withValues(alpha: .10),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(context.l10n.cancel),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _onTap,
+        onVerticalDragEnd: (details) {
+          if ((details.primaryVelocity ?? 0) > 260) Navigator.of(context).pop();
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.player.buildReelVideo(context: context),
+            AnimatedOpacity(
+              opacity: _chromeVisible ? 1 : 0,
+              duration: const Duration(milliseconds: 220),
+              child: IgnorePointer(
+                ignoring: !_chromeVisible,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: topPad + 2,
+                      left: 2,
+                      child: _ReelGlassButton(
+                        icon: Broken.arrow_left_2,
+                        onTap: () => Navigator.of(context).pop(),
+                      ),
+                    ),
+                    Positioned(
+                      left: 20,
+                      right: 20,
+                      bottom: bottomPad + 16,
+                      child: _ReelProgressBar(player: widget.player),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: FilledButton(
-                  onPressed: () =>
-                      Navigator.of(context).pop(_controller.text),
-                  child: Text(context.l10n.search),
-                ),
-              ),
-            ],
-          ),
-        ],
+            ),
+            _ReelPauseBadge(player: widget.player, hidden: false),
+          ],
+        ),
       ),
     );
   }
