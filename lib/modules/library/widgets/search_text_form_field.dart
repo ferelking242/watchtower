@@ -64,14 +64,7 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
       duration: const Duration(milliseconds: 200),
     );
     _focusAnim = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
-    _focus.addListener(() {
-      if (_focus.hasFocus) {
-        _ctrl.forward();
-      } else {
-        _ctrl.reverse();
-      }
-      setState(() {});
-    });
+    _focus.addListener(_handleFocusChange);
     if (widget.autofocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
@@ -79,8 +72,26 @@ class _SeachFormTextFieldState extends State<SeachFormTextField>
     }
   }
 
+  /// Animates the field in and out of focus.
+  ///
+  /// Guarded by [State.mounted]: an externally provided [FocusNode] outlives
+  /// this widget, so its listener kept firing after dispose and
+  /// `AnimationController.forward()` threw on the disposed ticker
+  /// ("Null check operator used on a null value", reported from the library
+  /// search field on every focus change after leaving the page).
+  void _handleFocusChange() {
+    if (!mounted) return;
+    if (_focus.hasFocus) {
+      _ctrl.forward();
+    } else {
+      _ctrl.reverse();
+    }
+    setState(() {});
+  }
+
   @override
   void dispose() {
+    _focus.removeListener(_handleFocusChange);
     if (widget.focusNode == null) _focus.dispose();
     _ctrl.dispose();
     super.dispose();
