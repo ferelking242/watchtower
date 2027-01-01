@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -86,7 +87,34 @@ void main() {
       expect(response.statusCode, HttpStatus.ok);
 
       final callback = await loopback.callback;
-      expect(callback.queryParameters['code'], 'af57e321-6530-437d-90e8-9c5674785276');
+      expect(
+        callback.queryParameters['code'],
+        'af57e321-6530-437d-90e8-9c5674785276',
+      );
+      final body = await response.transform(utf8.decoder).join();
+      expect(body, contains('state-success'));
+      expect(body, contains('Chibi Watchtower'));
+    });
+
+    test('shows the exchange failure on the browser page', () async {
+      final server = await LoopbackAuthServer.start(
+        port: 0,
+        onCallback: (_) async =>
+            const LoopbackAuthResult.failure('Le vérificateur a disparu.'),
+      );
+      expect(server, isNotNull);
+      final loopback = server!;
+      addTearDown(loopback.close);
+
+      final request = await HttpClient().getUrl(
+        Uri.parse('${loopback.redirectUrl}?code=abc123'),
+      );
+      final response = await request.close();
+      final body = await response.transform(utf8.decoder).join();
+
+      expect(body, contains('state-error'));
+      expect(body, contains('Le vérificateur a disparu.'));
+      expect((await loopback.result).success, isFalse);
     });
   });
 

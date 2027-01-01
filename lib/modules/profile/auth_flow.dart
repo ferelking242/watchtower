@@ -3,12 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:simple_icons/simple_icons.dart';
 
 import 'package:watchtower/core/auth/auth_service.dart';
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/modules/profile/account_store.dart';
+import 'package:watchtower/modules/more/about/log_viewer_screen.dart';
 import 'package:watchtower/modules/profile/profile_onboarding_screen.dart';
 
 /// Opens the re:otaku-style sign-in sheet.
@@ -32,19 +34,31 @@ class _LoginSheet extends StatefulWidget {
 class _LoginSheetState extends State<_LoginSheet> {
   late final Future<AuthProviderAvailability> _availability =
       AuthService.instance.availability();
+  AuthProviderId? _activeProvider;
 
-  Future<void> _provider(AuthProviderId provider) async {
+  @override
+  void dispose() {
+    if (_activeProvider != null) {
+      AuthService.instance.cancelPendingOAuth();
+    }
+    super.dispose();
+  }
+
+  void _provider(AuthProviderId provider) {
+    setState(() => _activeProvider = provider);
+  }
+
+  void _finishProvider() {
+    if (!mounted) return;
     final rootContext = Navigator.of(context, rootNavigator: true).context;
-    final signedIn = await showDialog<bool>(
-      context: rootContext,
-      barrierDismissible: false,
-      barrierColor: Colors.black.withValues(alpha: 0.64),
-      builder: (_) => _ProviderBubble(provider: provider),
-    );
-    if (!mounted || signedIn != true) return;
-    if (!context.mounted) return;
+    setState(() => _activeProvider = null);
     Navigator.of(context).pop();
     _finish(rootContext);
+  }
+
+  void _cancelProvider() {
+    AuthService.instance.cancelPendingOAuth();
+    setState(() => _activeProvider = null);
   }
 
   void _email({bool signUp = false}) {
@@ -169,40 +183,47 @@ class _LoginSheetState extends State<_LoginSheet> {
                     ),
                   ),
                   const SizedBox(height: 22),
-                  FutureBuilder<AuthProviderAvailability>(
-                    future: _availability,
-                    builder: (context, snapshot) {
-                      final availability = snapshot.data;
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const _ProviderSkeleton();
-                      }
-                      if (availability == null) {
-                        return const SizedBox.shrink();
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (final provider in const [
-                            AuthProviderId.google,
-                            AuthProviderId.discord,
-                            AuthProviderId.github,
-                            AuthProviderId.apple,
-                            AuthProviderId.microsoft,
-                            AuthProviderId.facebook,
-                          ])
-                            if (availability.oauth.contains(provider))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _ProviderTile(
-                                  provider: provider,
-                                  onTap: () => _provider(provider),
+                  if (_activeProvider != null)
+                    _ProviderPanel(
+                      provider: _activeProvider!,
+                      onDone: _finishProvider,
+                      onCancel: _cancelProvider,
+                    )
+                  else
+                    FutureBuilder<AuthProviderAvailability>(
+                      future: _availability,
+                      builder: (context, snapshot) {
+                        final availability = snapshot.data;
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return const _ProviderSkeleton();
+                        }
+                        if (availability == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final provider in const [
+                              AuthProviderId.google,
+                              AuthProviderId.discord,
+                              AuthProviderId.github,
+                              AuthProviderId.apple,
+                              AuthProviderId.microsoft,
+                              AuthProviderId.facebook,
+                            ])
+                              if (availability.oauth.contains(provider))
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: _ProviderTile(
+                                    provider: provider,
+                                    onTap: () => _provider(provider),
+                                  ),
                                 ),
-                              ),
-                          if (availability.email)
-                            _EmailButton(onTap: () => _email()),
-                        ],
-                      );
-                    },
+                            if (availability.email)
+                              _EmailButton(onTap: () => _email()),
+                          ],
+                        );
+                      },
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -412,16 +433,22 @@ class _ProviderSkeleton extends StatelessWidget {
 
 enum _BubblePhase { waiting, success, error }
 
-class _ProviderBubble extends StatefulWidget {
-  const _ProviderBubble({required this.provider});
+class _ProviderPanel extends StatefulWidget {
+  const _ProviderPanel({
+    required this.provider,
+    required this.onDone,
+    required this.onCancel,
+  });
 
   final AuthProviderId provider;
+  final VoidCallback onDone;
+  final VoidCallback onCancel;
 
   @override
-  State<_ProviderBubble> createState() => _ProviderBubbleState();
+  State<_ProviderPanel> createState() => _ProviderPanelState();
 }
 
-class _ProviderBubbleState extends State<_ProviderBubble>
+class _ProviderPanelState extends State<_ProviderPanel>
     with TickerProviderStateMixin {
   late final AnimationController _entrance = AnimationController(
     vsync: this,
@@ -476,7 +503,7 @@ class _ProviderBubbleState extends State<_ProviderBubble>
       _phase = _BubblePhase.success;
     });
     await Future<void>.delayed(const Duration(milliseconds: 650));
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) widget.onDone();
   }
 
   Future<void> _submitManual() async {
@@ -505,12 +532,25 @@ class _ProviderBubbleState extends State<_ProviderBubble>
       _phase = _BubblePhase.success;
     });
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) widget.onDone();
   }
 
-  void _cancel() {
-    AuthService.instance.cancelPendingOAuth();
-    Navigator.of(context).pop(false);
+  void _cancel() => widget.onCancel();
+
+  void _openLogs() {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(builder: (_) => const LogViewerScreen()),
+    );
+  }
+
+  Future<void> _copyDiagnostic() async {
+    final diagnostic = AccountStore.instance.lastAuthDiagnostic;
+    if (diagnostic == null || diagnostic.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: diagnostic));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Diagnostic copié.')),
+    );
   }
 
   @override
@@ -522,42 +562,32 @@ class _ProviderBubbleState extends State<_ProviderBubble>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _cancel();
       },
-      child: Dialog(
-        backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-        child: AnimatedBuilder(
-          animation: _entrance,
-          builder: (context, child) {
-            final value = Curves.easeOutBack.transform(_entrance.value);
-            return Opacity(
-              opacity: _entrance.value.clamp(0, 1),
-              child: Transform.scale(scale: 0.92 + 0.08 * value, child: child),
-            );
-          },
-          child: Container(
-            width: 340,
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(30),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  cs.surfaceContainerHigh,
-                  cs.surface,
-                ],
-              ),
-              border: Border.all(
-                color: cs.primary.withValues(alpha: 0.28),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.32),
-                  blurRadius: 32,
-                  offset: const Offset(0, 16),
-                ),
+      child: AnimatedBuilder(
+        animation: _entrance,
+        builder: (context, child) {
+          final value = Curves.easeOutBack.transform(_entrance.value);
+          return Opacity(
+            opacity: _entrance.value.clamp(0, 1),
+            child: Transform.scale(scale: 0.92 + 0.08 * value, child: child),
+          );
+        },
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                cs.surfaceContainerHigh,
+                cs.surface,
               ],
             ),
+            border: Border.all(
+              color: cs.primary.withValues(alpha: 0.28),
+            ),
+          ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -630,6 +660,37 @@ class _ProviderBubbleState extends State<_ProviderBubble>
                       ),
                     ],
                   ),
+                  if ((AccountStore.instance.lastAuthDiagnostic ?? '')
+                      .isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      AccountStore.instance.lastAuthDiagnostic!,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.35,
+                        color: cs.onSurface.withValues(alpha: 0.4),
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: _openLogs,
+                          icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                          label: const Text('Ouvrir les logs'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _copyDiagnostic,
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('Copier le diagnostic'),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (_manualOpen) ...[
                     const SizedBox(height: 12),
                     TextField(
@@ -690,7 +751,6 @@ class _ProviderBubbleState extends State<_ProviderBubble>
                   ),
                 ],
               ],
-            ),
           ),
         ),
       ),

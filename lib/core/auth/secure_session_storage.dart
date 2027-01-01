@@ -13,6 +13,10 @@ class SecureSessionStorage extends LocalStorage {
 
   static const String _sessionKey = 'watchtower.auth.session.v1';
 
+  /// GoTrue's PKCE verifier key for gotrue 2.x. Keep it in sync with
+  /// `Constants.defaultStorageKey` in the supabase_flutter package.
+  static const String codeVerifierKey = 'supabase.auth.token-code-verifier';
+
   final FlutterSecureStorage _secure = const FlutterSecureStorage();
   SharedPreferences? _preferences;
 
@@ -22,6 +26,12 @@ class SecureSessionStorage extends LocalStorage {
   }
 
   Future<String?> _read(String key) async {
+    // The verifier is always mirrored to preferences, which stays readable
+    // after the app is paused for the browser round trip on every platform.
+    if (key == codeVerifierKey) {
+      final mirrored = _preferences?.getString(key);
+      if (mirrored != null) return mirrored;
+    }
     if (!kIsWeb) {
       try {
         final value = await _secure.read(key: key);
@@ -34,15 +44,20 @@ class SecureSessionStorage extends LocalStorage {
   }
 
   Future<void> _write(String key, String value) async {
+    var secureWriteSucceeded = false;
     if (!kIsWeb) {
       try {
         await _secure.write(key: key, value: value);
-        return;
+        secureWriteSucceeded = true;
       } catch (_) {
         // Fall back to preferences below.
       }
     }
-    await _preferences?.setString(key, value);
+    // The PKCE verifier is short-lived and must survive the browser round trip
+    // even on devices whose keychain read is unavailable in a later isolate.
+    if (key == codeVerifierKey || !secureWriteSucceeded) {
+      await _preferences?.setString(key, value);
+    }
   }
 
   Future<void> _delete(String key) async {
@@ -68,6 +83,10 @@ class SecureSessionStorage extends LocalStorage {
 
   @override
   Future<void> removePersistedSession() => _delete(_sessionKey);
+
+  Future<String?> readCodeVerifier() => _read(codeVerifierKey);
+
+  Future<void> removeCodeVerifier() => _delete(codeVerifierKey);
 }
 
 /// PKCE verifier storage, kept next to the session so both survive restarts.

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import 'package:watchtower/utils/log/logger.dart';
+
 import 'auth_callback_handler.dart';
 import 'auth_error_mapper.dart';
 import 'auth_repository.dart';
@@ -63,6 +65,7 @@ class AuthOutcome {
     required this.success,
     this.user,
     this.message,
+    this.diagnostic,
     this.needsEmailConfirmation = false,
   });
 
@@ -79,12 +82,17 @@ class AuthOutcome {
     );
   }
 
-  factory AuthOutcome.failure(String message) =>
-      AuthOutcome._(success: false, message: message);
+  factory AuthOutcome.failure(String message, {String? diagnostic}) =>
+      AuthOutcome._(
+        success: false,
+        message: message,
+        diagnostic: diagnostic,
+      );
 
   final bool success;
   final sb.User? user;
   final String? message;
+  final String? diagnostic;
   final bool needsEmailConfirmation;
 }
 
@@ -97,6 +105,8 @@ class AuthService {
   AuthRepository? _repository;
   ProfileRepository? _profiles;
   AuthProviderAvailability? _availability;
+  SecureSessionStorage? _storage;
+  String? _pendingCodeVerifier;
   bool _initialized = false;
   bool _available = false;
   int _oauthAttempt = 0;
@@ -118,6 +128,7 @@ class AuthService {
 
     try {
       final storage = SecureSessionStorage();
+      _storage = storage;
       await sb.Supabase.initialize(
         url: SupabaseConfig.url,
         publishableKey: SupabaseConfig.anonKey,
@@ -239,10 +250,12 @@ class AuthService {
       return AuthOutcome.failure('L’authentification n’est pas configurée.');
     }
 
+    _pendingCodeVerifier = null;
     final attempt = ++_oauthAttempt;
     final cancel = Completer<void>();
     _oauthCancel = cancel;
     final signedIn = Completer<sb.Session?>();
+    final callbackOutcome = Completer<AuthOutcome>();
     final subscription = _repository!.authEvents.listen((state) {
       if (state.event == sb.AuthChangeEvent.signedIn &&
           state.session != null &&
@@ -256,9 +269,29 @@ class AuthService {
       try {
         loopback = await LoopbackAuthServer.start(
           port: SupabaseConfig.loopbackPort,
+          onCallback: (uri) async {
+            _logAuth('OAuth callback received');
+            final outcome = await _completeCallback(uri);
+            if (!callbackOutcome.isCompleted) callbackOutcome.complete(outcome);
+            return outcome.success
+                ? const LoopbackAuthResult.success()
+                : LoopbackAuthResult.failure(
+                    outcome.message ?? 'La session n’a pas pu être validée.',
+                  );
+          },
         );
-      } catch (error) {
-        debugPrint('[auth] loopback server unavailable: $error');
+        _logAuth(
+          loopback == null
+              ? 'OAuth loopback unavailable; using deep link'
+              : 'OAuth loopback listening on ${loopback.redirectUrl}',
+        );
+      } catch (error, stack) {
+        _logAuth(
+          'OAuth loopback server failed',
+          level: LogLevel.warning,
+          error: error,
+          stackTrace: stack,
+        );
       }
     }
 
@@ -271,12 +304,18 @@ class AuthService {
             : sb.LaunchMode.externalApplication,
       );
       if (!launched) {
+        _logAuth('OAuth browser did not launch', level: LogLevel.warning);
         return AuthOutcome.failure('Impossible d’ouvrir la page de connexion.');
       }
 
+      _pendingCodeVerifier = await _readCodeVerifier();
+      _logAuth(
+        'OAuth launched with ${provider.label}; '
+        'verifier=${_pendingCodeVerifier == null ? 'missing' : 'captured'}',
+      );
+
       final Object? result = await Future.any<Object?>([
-        signedIn.future,
-        if (loopback != null) loopback.callback,
+        if (loopback != null) callbackOutcome.future else signedIn.future,
         cancel.future.then((_) => null),
       ]).timeout(const Duration(minutes: 2));
 
@@ -287,23 +326,78 @@ class AuthService {
         return AuthOutcome.failure('Connexion annulée.');
       }
       if (result is sb.Session) {
+        _logAuth('OAuth session restored');
         return AuthOutcome.success(user: result.user);
       }
-      if (result is Uri) {
-        return await _completeCallback(result);
+      if (result is AuthOutcome) {
+        return result;
       }
       return AuthOutcome.failure('Connexion impossible. Réessaie.');
     } on TimeoutException {
+      _logAuth('OAuth timed out', level: LogLevel.warning);
       return AuthOutcome.failure(
         'Délai dépassé. Colle le lien de retour ou réessaie la connexion.',
       );
-    } catch (error) {
-      return AuthOutcome.failure(authErrorMessage(error));
+    } catch (error, stack) {
+      return _oauthFailure(error, stack);
     } finally {
       if (identical(_oauthCancel, cancel)) _oauthCancel = null;
       await subscription.cancel();
       await loopback?.close();
     }
+  }
+
+  Future<String?> _readCodeVerifier() async {
+    try {
+      final raw = await _storage?.readCodeVerifier();
+      final verifier = raw?.split('/').first;
+      return verifier == null || verifier.isEmpty ? null : verifier;
+    } catch (error, stack) {
+      _logAuth(
+        'Could not read the PKCE verifier',
+        level: LogLevel.warning,
+        error: error,
+        stackTrace: stack,
+      );
+      return null;
+    }
+  }
+
+  void _logAuth(
+    String message, {
+    LogLevel level = LogLevel.info,
+    Object? error,
+    StackTrace? stackTrace,
+  }) {
+    AppLogger.log(
+      message,
+      logLevel: level,
+      tag: LogTag.auth,
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
+  String _diagnostic(Object error) {
+    final raw = error is sb.AuthException
+        ? 'AuthException code=${error.code ?? '-'} '
+            'status=${error.statusCode ?? '-'} '
+            'message=${error.message}'
+        : '${error.runtimeType}: $error';
+    return raw.length <= 600 ? raw : '${raw.substring(0, 600)}…';
+  }
+
+  AuthOutcome _oauthFailure(Object error, [StackTrace? stackTrace]) {
+    _logAuth(
+      'OAuth failed',
+      level: LogLevel.error,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return AuthOutcome.failure(
+      authErrorMessage(error),
+      diagnostic: _diagnostic(error),
+    );
   }
 
   /// Cancels the waiting OAuth flow without touching a session that has
@@ -327,25 +421,72 @@ class AuthService {
         'Lien invalide. Copie l’adresse complète ou le code après « code= ».',
       );
     }
-    try {
-      final response = await _repository!.exchangeCodeForSession(payload.code!);
-      return AuthOutcome.success(user: response.session.user);
-    } catch (error) {
-      return AuthOutcome.failure(authErrorMessage(error));
-    }
+    _pendingCodeVerifier ??= await _readCodeVerifier();
+    return _completeCallback(Uri.parse(raw));
   }
 
   Future<AuthOutcome> _completeCallback(Uri uri) async {
     final payload = AuthCallbackHandler.parse(uri.toString());
-    if (payload.hasError) return AuthOutcome.failure(payload.message);
+    if (payload.hasError) {
+      _logAuth(
+        'OAuth callback returned an error',
+        level: LogLevel.warning,
+        error: payload.message,
+      );
+      return AuthOutcome.failure(payload.message);
+    }
     if (!payload.hasCode) {
+      _logAuth('OAuth callback had no code', level: LogLevel.warning);
       return AuthOutcome.failure('La connexion a été interrompue.');
     }
+
+    final code = payload.code!;
+    final verifier = _pendingCodeVerifier ?? await _readCodeVerifier();
+    _logAuth(
+      'Exchanging PKCE code (${code.length} chars); '
+      'verifier=${verifier == null ? 'missing' : '${verifier.length} chars'}',
+    );
+
     try {
-      final response = await _repository!.exchangeCodeForSession(payload.code!);
+      final response = await _repository!.exchangeCodeForSession(code);
+      _logAuth('PKCE exchange succeeded');
+      await _storage?.removeCodeVerifier();
       return AuthOutcome.success(user: response.session.user);
-    } catch (error) {
-      return AuthOutcome.failure(authErrorMessage(error));
+    } catch (error, stack) {
+      _logAuth(
+        'GoTrue PKCE exchange failed; trying the captured verifier',
+        level: LogLevel.warning,
+        error: error,
+        stackTrace: stack,
+      );
+      if (verifier == null) {
+        return _oauthFailure(error, stack);
+      }
+
+      try {
+        final response = await _repository!.exchangeCodeWithVerifier(
+          code: code,
+          verifier: verifier,
+        );
+        _logAuth('PKCE fallback exchange succeeded');
+        await _storage?.removeCodeVerifier();
+        return AuthOutcome.success(user: response.session?.user);
+      } catch (fallbackError, fallbackStack) {
+        _logAuth(
+          'PKCE fallback exchange failed',
+          level: LogLevel.error,
+          error: fallbackError,
+          stackTrace: fallbackStack,
+        );
+        final detail = '${_diagnostic(error)} | fallback: '
+            '${_diagnostic(fallbackError)}';
+        return AuthOutcome.failure(
+          authErrorMessage(fallbackError),
+          diagnostic: detail.length <= 900
+              ? detail
+              : '${detail.substring(0, 900)}…',
+        );
+      }
     }
   }
 

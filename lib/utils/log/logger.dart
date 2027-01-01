@@ -934,4 +934,5 @@ abstract final class LogTag {
   static const watch = 'WATCH';
   static const maintenance = 'MAINT';
   static const image = 'IMG';
+  static const auth = 'AUTH';
 }

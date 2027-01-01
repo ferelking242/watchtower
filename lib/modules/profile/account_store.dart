@@ -147,6 +147,7 @@ class AccountStore extends ChangeNotifier {
   bool _loaded = false;
   int? _lastLevelUp;
   String? _lastAuthError;
+  String? _lastAuthDiagnostic;
   bool _lastAuthNeedsConfirmation = false;
   StreamSubscription<sb.AuthState>? _authSubscription;
 
@@ -154,6 +155,7 @@ class AccountStore extends ChangeNotifier {
   bool get loaded => _loaded;
   int? get lastLevelUp => _lastLevelUp;
   String? get lastAuthError => _lastAuthError;
+  String? get lastAuthDiagnostic => _lastAuthDiagnostic;
   bool get lastAuthNeedsConfirmation => _lastAuthNeedsConfirmation;
 
   Future<void> load() async {
@@ -282,6 +284,7 @@ class AccountStore extends ChangeNotifier {
     bool create = false,
   }) async {
     _lastAuthError = null;
+    _lastAuthDiagnostic = null;
     _lastAuthNeedsConfirmation = false;
 
     final outcome = create
@@ -316,6 +319,7 @@ class AccountStore extends ChangeNotifier {
 
   Future<bool> signInProvider(String provider) async {
     _lastAuthError = null;
+    _lastAuthDiagnostic = null;
     _lastAuthNeedsConfirmation = false;
     final id = switch (provider.toLowerCase()) {
       'google' => AuthProviderId.google,
@@ -334,6 +338,7 @@ class AccountStore extends ChangeNotifier {
     final outcome = await AuthService.instance.signInWithOAuth(id);
     if (!outcome.success) {
       _lastAuthError = outcome.message;
+      _lastAuthDiagnostic = outcome.diagnostic;
       return false;
     }
     final user = outcome.user ?? AuthService.instance.currentUser;
@@ -347,10 +352,12 @@ class AccountStore extends ChangeNotifier {
 
   Future<bool> completeOAuthCode(String input) async {
     _lastAuthError = null;
+    _lastAuthDiagnostic = null;
     _lastAuthNeedsConfirmation = false;
     final outcome = await AuthService.instance.completeOAuthCode(input);
     if (!outcome.success) {
       _lastAuthError = outcome.message;
+      _lastAuthDiagnostic = outcome.diagnostic;
       return false;
     }
     final user = outcome.user ?? AuthService.instance.currentUser;

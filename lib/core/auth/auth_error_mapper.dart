@@ -29,7 +29,11 @@ String authErrorMessage(Object error) {
         'Le nouveau mot de passe doit être différent de l’ancien.',
       'session_not_found' || 'refresh_token_not_found' =>
         'Ta session a expiré. Reconnecte-toi.',
-      'flow_state_not_found' || 'flow_state_expired' || 'bad_oauth_state' =>
+      'flow_state_not_found' ||
+      'flow_state_expired' ||
+      'bad_oauth_state' ||
+      'bad_code_verifier' ||
+      'invalid_grant' =>
         'Ce lien de connexion a expiré. Recommence la connexion.',
       'oauth_callback_error' =>
         'Le fournisseur a refusé la connexion. Réessaie.',
