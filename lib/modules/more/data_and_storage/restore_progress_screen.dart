@@ -1880,6 +1880,9 @@ class _Cover extends StatelessWidget {
 }
 
 /// Compact extension counter in the app bar.
+///
+/// Sized by its own content: an action slot gives it a bounded height and an
+/// unbounded width, so anything that expands would be clipped by the app bar.
 class _HeaderBadge extends StatelessWidget {
   const _HeaderBadge({required this.state});
 
@@ -1890,28 +1893,28 @@ class _HeaderBadge extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     if (state.sources.isEmpty) return const SizedBox.shrink();
     final failed = state.failedSourceCount > 0 || state.isFailed;
-    return Padding(
-      padding: const EdgeInsets.only(right: 16),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${state.installedSourceCount}/${state.sources.length}',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: failed ? cs.error : cs.onSurfaceVariant,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+    final color = failed ? cs.error : cs.onSurfaceVariant;
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '${state.installedSourceCount}/${state.sources.length}',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.extension_rounded,
-              size: 14,
-              color: failed ? cs.error : cs.onSurfaceVariant,
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 5),
+          Icon(Icons.extension_rounded, size: 14, color: color),
+        ],
       ),
     );
   }

@@ -24556,13 +24556,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart'**
   String get restore_report_restart;
-  String get restore_source_install;
-  String get restore_source_request;
-  String get restore_source_site;
-  String get restore_source_lang;
-  String get restore_source_request_title;
-  String get restore_source_request_body;
-  String get restore_source_request_failed;
 
   /// No description provided for @restore_tab_progress.
   ///
@@ -24893,6 +24886,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use the manga setting'**
   String get tv_reader_mode_inherit;
+
+  /// No description provided for @restore_source_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get restore_source_install;
+
+  /// No description provided for @restore_source_request.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit'**
+  String get restore_source_request;
+
+  /// No description provided for @restore_source_site.
+  ///
+  /// In en, this message translates to:
+  /// **'Official site'**
+  String get restore_source_site;
+
+  /// No description provided for @restore_source_lang.
+  ///
+  /// In en, this message translates to:
+  /// **'Language'**
+  String get restore_source_lang;
+
+  /// No description provided for @restore_source_request_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Extension request'**
+  String get restore_source_request_title;
+
+  /// No description provided for @restore_source_request_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Request sent from Watchtower after restoring a Mihon backup.'**
+  String get restore_source_request_body;
+
+  /// No description provided for @restore_source_request_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the request page.'**
+  String get restore_source_request_failed;
 }
 
 class _AppLocalizationsDelegate
