@@ -981,8 +981,6 @@
   "catalog_tag_vr": "VR",
   "catalog_tag_music": "Music",
   "catalog_tag_game": "Games",
-  "catalog_tag_amateur": "Amateur",
-  "catalog_tag_hentai": "Hentai",
   "catalog_tag_metadata_provider": "Metadata provider",
   "catalog_tag_audio_provider": "Audio provider",
   "catalog_shelf_jav": "JAV",
@@ -1230,9 +1228,21 @@
   "marketplace_for_you_games_desc": "Game catalogues and metadata sources.",
   "marketplace_section_install_all": "Install all",
   "marketplace_reason_tag": "Because you like {tag}",
-  "@marketplace_reason_tag": {"placeholders": {"tag": {"type": "String"}}},
+  "@marketplace_reason_tag": {
+    "placeholders": {
+      "tag": {
+        "type": "String"
+      }
+    }
+  },
   "marketplace_reason_source": "Similar to {name}",
-  "@marketplace_reason_source": {"placeholders": {"name": {"type": "String"}}},
+  "@marketplace_reason_source": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "marketplace_bulk_install": "Bulk install",
   "marketplace_ntfy_error_subtitle": "Push an alert on error",
   "plugins_third_party_confirm_title": "Install this plugin?",
@@ -4830,5 +4840,12 @@
   "tv_first_page_solo_desc": "Show the cover alone before the first double page.",
   "tv_remote_zoom": "Remote zoom",
   "tv_remote_zoom_desc": "Show zoom buttons in the TV rail and handle the +/- keys.",
-  "tv_reader_mode_inherit": "Use the manga setting"
+  "tv_reader_mode_inherit": "Use the manga setting",
+  "restore_source_install": "Install",
+  "restore_source_request": "Submit",
+  "restore_source_site": "Official site",
+  "restore_source_lang": "Language",
+  "restore_source_request_title": "Extension request",
+  "restore_source_request_body": "Request sent from Watchtower after restoring a Mihon backup.",
+  "restore_source_request_failed": "Could not open the request page."
 }

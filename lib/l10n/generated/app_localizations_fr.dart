@@ -13981,6 +13981,20 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get restore_report_restart => 'Redémarrer';
+  @override
+  String get restore_source_install => "Installer";
+  @override
+  String get restore_source_request => "Soumettre";
+  @override
+  String get restore_source_site => "Site officiel";
+  @override
+  String get restore_source_lang => "Langue";
+  @override
+  String get restore_source_request_title => "Demande d'extension";
+  @override
+  String get restore_source_request_body => "Demande envoyée depuis Watchtower après la restauration d'une sauvegarde Mihon.";
+  @override
+  String get restore_source_request_failed => "Impossible d'ouvrir la page de demande.";
 
   @override
   String get restore_tab_progress => 'Progression';

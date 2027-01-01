@@ -23,6 +23,7 @@ import 'package:watchtower/utils/constant.dart';
 import 'package:watchtower/utils/download_series.dart';
 import 'package:watchtower/services/auto_backup_service.dart';
 import 'package:watchtower/services/restore_notification_service.dart';
+import 'package:watchtower/modules/more/data_and_storage/providers/restore_progress.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_service.dart';
 import 'package:watchtower/services/diagnostics/diagnostics_uploader.dart';
 import 'package:watchtower/services/diagnostics/session_marker.dart';
@@ -1240,6 +1241,34 @@ class _MyAppState extends ConsumerState<MyApp>
   /// download page reached with `go()`.
   WatchtowerBackDispatcher? _backDispatcher;
 
+  bool _restoreReopenScheduled = false;
+  DateTime? _lastRestoreReopen;
+
+  /// Puts the restore page back when a rebuild dropped it mid-run.
+  ///
+  /// The page disables its own back gesture while the job runs, so losing it is
+  /// never deliberate. Throttled: a location that cannot hold the page must not
+  /// turn every progress tick into a push.
+  void _reopenRestorePage(GoRouter router) {
+    if (_restoreReopenScheduled) return;
+    final last = _lastRestoreReopen;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
+    _restoreReopenScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restoreReopenScheduled = false;
+      if (!mounted) return;
+      const route = RestoreNotificationService.progressRoute;
+      if (router.routerDelegate.currentConfiguration.uri.toString() == route) {
+        return;
+      }
+      _lastRestoreReopen = DateTime.now();
+      router.push(route);
+    });
+  }
+
   String _defaultTabLocation() {
     final hiddenItems = ref.read(hideItemsStateProvider);
     return ref
@@ -1534,6 +1563,15 @@ class _MyAppState extends ConsumerState<MyApp>
         : (forcedDark ? ThemeMode.dark : ThemeMode.light);
     final locale = ref.watch(l10nLocaleStateProvider);
     final router = ref.watch(routerProvider);
+    // A running restore owns its page: the notification mirrors the job, but
+    // the page is the only place its report can be read. Any rebuild that
+    // drops the page (a restored setting invalidating the shell, a location
+    // change) must not leave the job running with no way back to it.
+    ref.listen<RestoreProgressState>(restoreProgressProvider, (_, next) {
+      // Finished counts too: the page is where the report is read, and losing
+      // it on the last tick would hide the result of the whole run.
+      if (next.isRunning || next.isFinished) _reopenRestorePage(router);
+    });
     final pageTransStyle = ref.watch(pageTransitionStyleProvider);
     final backDispatcher =
         _backDispatcher ??= WatchtowerBackDispatcher(

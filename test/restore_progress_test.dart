@@ -249,4 +249,33 @@ void main() {
       expect(mihonSourceNamesMatch('', 'MangaDex'), isFalse);
     });
   });
+
+  group('missing extension site', () {
+    test('keeps the domain the Mihon source already carries', () {
+      expect(
+        guessExtensionSite('Mangas-Origines.fr'),
+        'https://mangas-origines.fr',
+      );
+      expect(
+        guessExtensionSite('NHentai.xxx (unoriginal)'),
+        'https://nhentai.xxx',
+      );
+    });
+
+    test('falls back to .com for a plain name', () {
+      expect(guessExtensionSite('Harimanga'), 'https://harimanga.com');
+    });
+
+    test('returns nothing it cannot make a site out of', () {
+      expect(guessExtensionSite(''), isNull);
+      expect(guessExtensionSite('a'), isNull);
+      expect(guessExtensionSite('(v2)'), isNull);
+      expect(faviconForSite(null), isNull);
+      expect(faviconForSite(''), isNull);
+      expect(
+        faviconForSite('https://harimanga.com'),
+        'https://icons.duckduckgo.com/ip3/harimanga.com.ico',
+      );
+    });
+  });
 }

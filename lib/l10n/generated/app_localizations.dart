@@ -24556,6 +24556,13 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart'**
   String get restore_report_restart;
+  String get restore_source_install;
+  String get restore_source_request;
+  String get restore_source_site;
+  String get restore_source_lang;
+  String get restore_source_request_title;
+  String get restore_source_request_body;
+  String get restore_source_request_failed;
 
   /// No description provided for @restore_tab_progress.
   ///

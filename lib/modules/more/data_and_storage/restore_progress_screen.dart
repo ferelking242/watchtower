@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:watchtower/core/icon_fonts/broken_icons.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -38,32 +39,13 @@ class RestoreProgressScreen extends ConsumerStatefulWidget {
 }
 
 class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
-  static const _progressTab = 0;
-  static const _extensionsTab = 1;
-  static const _logTab = 2;
-  static const _reportTab = 3;
-
-  int _tab = _progressTab;
   bool _installing = false;
-  _SourceFilter _filter = _SourceFilter.all;
   final Set<String> _expanded = {};
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final state = ref.watch(restoreProgressProvider);
-
-    ref.listen<RestoreProgressState>(restoreProgressProvider, (previous, next) {
-      if (next.isFinished && previous?.isFinished != true) {
-        setState(() => _tab = _reportTab);
-      } else if (next.phase == RestorePhase.extensions &&
-          previous?.phase != RestorePhase.extensions &&
-          _tab == _progressTab) {
-        // The extension list is the useful view while they install; a manual
-        // choice is never overridden.
-        setState(() => _tab = _extensionsTab);
-      }
-    });
 
     return PopScope(
       // The repair pass is what turns placeholder covers into real ones; the
@@ -99,8 +81,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
           child: Column(
             children: [
               _statusLine(l10n, state),
-              _dock(l10n, state),
-              Expanded(child: _tabBody(l10n, state)),
+              Expanded(child: _content(l10n, state)),
               ?_bottomBar(l10n, state),
             ],
           ),
@@ -147,109 +128,432 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     );
   }
 
-  // ── Dock ───────────────────────────────────────────────────────────────
+  // ── Page ───────────────────────────────────────────────────────────────
 
-  Widget _dock(AppLocalizations l10n, RestoreProgressState state) {
-    final cs = Theme.of(context).colorScheme;
-    final items = <(IconData, String, int?)>[
-      (Icons.timeline_rounded, l10n.restore_tab_progress, null),
-      (
-        Icons.extension_rounded,
-        l10n.restore_tab_extensions,
-        state.failedSourceCount == 0 ? null : state.failedSourceCount,
-      ),
-      (Icons.history_rounded, l10n.restore_tab_log, null),
-      (Icons.receipt_long_rounded, l10n.restore_tab_report, null),
-    ];
-    return Column(
+  /// One scroll: what the job is doing, what came out of the backup, the
+  /// extensions it needed and the journal. There are no tabs — the report is
+  /// the page, and it fills in as the restore runs.
+  Widget _content(AppLocalizations l10n, RestoreProgressState state) {
+    final report = state.report;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
       children: [
-        SizedBox(
-          height: 50,
+        _hero(l10n, state),
+        const SizedBox(height: 18),
+        _summaryCard(l10n, state),
+        if (state.error != null && state.error!.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _errorCard(state.error!),
+        ],
+        if (report != null) _reportChips(l10n, report),
+        if (state.isFinished) ...[
+          const SizedBox(height: 12),
+          _restartHint(l10n),
+        ],
+        const SizedBox(height: 22),
+        _extensionsSection(l10n, state),
+        if (report != null && report.unresolved.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _unresolvedCard(l10n, report.unresolved),
+        ],
+        const SizedBox(height: 16),
+        _logRow(l10n, state),
+        if (report != null) ...[
+          const SizedBox(height: 10),
+          _reportActions(l10n, state),
+        ],
+      ],
+    );
+  }
+
+  /// The ring while the job runs, one result line once it is over: at 100% the
+  /// progress view has nothing left to say.
+  Widget _hero(AppLocalizations l10n, RestoreProgressState state) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    if (!state.isFinished && !state.isFailed) {
+      if (!state.isRunning) {
+        return _plainCard(
           child: Row(
             children: [
-              for (var index = 0; index < items.length; index++)
-                Expanded(
-                  child: _dockItem(
-                    icon: items[index].$1,
-                    label: items[index].$2,
-                    badge: items[index].$3,
-                    selected: _tab == index,
-                    onTap: () => setState(() => _tab = index),
-                  ),
+              Icon(
+                Icons.schedule_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.restore_screen_waiting,
+                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+        );
+      }
+      return _runningHero(l10n, state);
+    }
+    final failed = state.isFailed;
+    final report = state.report;
+    final color = failed ? cs.error : cs.primary;
+    return Row(
+      children: [
+        Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color.withValues(alpha: 0.12),
+          ),
+          child: Icon(
+            failed ? Icons.error_outline_rounded : Icons.check_rounded,
+            size: 26,
+            color: color,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                failed ? l10n.restore_screen_failed : l10n.restore_screen_done,
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              if (report != null)
+                Text(
+                  l10n.restore_report_elapsed(_formatDuration(report.elapsed)),
+                  style: text.labelSmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
             ],
           ),
-        ),
-        Divider(
-          height: 1,
-          thickness: 1,
-          color: cs.outlineVariant.withValues(alpha: 0.4),
         ),
       ],
     );
   }
 
-  Widget _dockItem({
-    required IconData icon,
-    required String label,
-    required int? badge,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
+  Widget _runningHero(AppLocalizations l10n, RestoreProgressState state) {
     final cs = Theme.of(context).colorScheme;
-    final color = selected ? cs.primary : cs.onSurfaceVariant;
-    return InkWell(
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+    final text = Theme.of(context).textTheme;
+    final detail = state.detail;
+    return Column(
+      children: [
+        const SizedBox(height: 8),
+        Center(
+          child: _ProgressRing(state: state, size: 188, phaseIcon: _phaseIcon),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _phaseLabel(l10n, state.phase),
+          textAlign: TextAlign.center,
+          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        if (detail != null && detail.isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            detail,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+        if (state.total > 0) ...[
+          const SizedBox(height: 3),
+          Text(
+            l10n.restore_progress_count(state.done, state.total),
+            textAlign: TextAlign.center,
+            style: text.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// Repair numbers of the finished run, above the extension list.
+  Widget _reportChips(AppLocalizations l10n, RestoreReport report) {
+    if (report.repairedCoverCount == 0 &&
+        report.migratedCount == 0 &&
+        report.unresolvedCount == 0) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
         children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: color,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
+          if (report.migratedCount > 0)
+            _chip(l10n.restore_report_source_migrated(report.migratedCount)),
+          if (report.repairedCoverCount > 0)
+            _chip(
+              l10n.restore_report_source_repaired(report.repairedCoverCount),
+            ),
+          if (report.unresolvedCount > 0)
+            _chip(
+              l10n.restore_report_source_unresolved(report.unresolvedCount),
+              danger: true,
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Every extension the backup named, problem first, with its real logo.
+  Widget _extensionsSection(
+    AppLocalizations l10n,
+    RestoreProgressState state,
+  ) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final report = state.report;
+    final sources = state.sources.isNotEmpty
+        ? state.sources
+        : report == null
+        ? const <RestoreSourceProgress>[]
+        : _sourcesFromReport(report);
+    if (sources.isEmpty) {
+      return _plainCard(
+        child: Row(
+          children: [
+            Icon(
+              Icons.extension_off_rounded,
+              size: 18,
+              color: cs.onSurfaceVariant,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                l10n.restore_log_empty,
+                style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
-              if (badge != null) ...[
-                const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: cs.error.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final sorted = [...sources]..sort((a, b) {
+      final byState = _stateRank(a.state).compareTo(_stateRank(b.state));
+      if (byState != 0) return byState;
+      return b.mangaCount.compareTo(a.mangaCount);
+    });
+    final retryable = state.missing
+        .where((extension) => extension.installable)
+        .toList();
+    final canRetry =
+        !state.isRunning &&
+        retryable.isNotEmpty &&
+        sources.any(
+          (source) =>
+              source.state == RestoreSourceState.failed ||
+              source.state == RestoreSourceState.unavailable,
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.restore_tab_extensions,
+                style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Text(
+              l10n.restore_extensions_summary(
+                sources.where((source) => source.isInstalled).length,
+                sources.length,
+              ),
+              style: text.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        for (final source in sorted)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _sourceCard(l10n, source),
+          ),
+        if (canRetry)
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: cs.onSurface,
+              side: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: 0.8),
+              ),
+            ),
+            onPressed: _installing ? null : () => _install(l10n, retryable),
+            icon: _installing
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Broken.document_download, size: 18),
+            label: Text(l10n.restore_extensions_retry),
+          ),
+      ],
+    );
+  }
+
+  /// The report's own rows, for a state that only carries the report.
+  List<RestoreSourceProgress> _sourcesFromReport(RestoreReport report) => [
+    for (final source in report.sources)
+      RestoreSourceProgress(
+        name: source.name,
+        lang: source.lang,
+        mangaCount: source.mangaCount,
+        chapterCount: source.chapterCount,
+        historyCount: source.historyCount,
+        readCount: source.readCount,
+        migratedCount: source.migratedCount,
+        repairedCoverCount: source.repairedCoverCount,
+        unresolvedCount: source.unresolvedCount,
+        state: source.installed || source.installedNow
+            ? RestoreSourceState.installed
+            : RestoreSourceState.unavailable,
+      ),
+  ];
+
+  /// The journal, folded into one row of the report instead of a tab.
+  Widget _logRow(AppLocalizations l10n, RestoreProgressState state) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final count = state.log.length;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: count == 0 ? null : () => _showLog(l10n, state),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.history_rounded,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
                   child: Text(
-                    '$badge',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: cs.error,
-                      fontWeight: FontWeight.w800,
-                      height: 1.1,
+                    l10n.restore_tab_log,
+                    style: text.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
+                Text(
+                  '$count',
+                  style: text.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.keyboard_arrow_right_rounded,
+                  size: 20,
+                  color: cs.onSurfaceVariant,
+                ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showLog(AppLocalizations l10n, RestoreProgressState state) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.92,
+          builder: (context, controller) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  l10n.restore_tab_log,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Divider(
+                height: 1,
+                color: cs.outlineVariant.withValues(alpha: 0.4),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  controller: controller,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  itemCount: state.log.length,
+                  itemBuilder: (context, index) =>
+                      _logLine(state.log[state.log.length - 1 - index]),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 6),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            height: 2,
-            width: selected ? 34 : 0,
-            decoration: BoxDecoration(
-              color: cs.primary,
-              borderRadius: BorderRadius.circular(999),
+        );
+      },
+    );
+  }
+
+  Widget _logLine(RestoreLogEntry entry) {
+    final cs = Theme.of(context).colorScheme;
+    final (color, icon) = switch (entry.level) {
+      RestoreLogLevel.success => (cs.primary, Icons.check_rounded),
+      // Warnings keep the neutral colour: the iconography carries the level, so
+      // the log stays one accent plus the error role.
+      RestoreLogLevel.warning => (
+        cs.onSurfaceVariant,
+        Icons.warning_amber_rounded,
+      ),
+      RestoreLogLevel.error => (cs.error, Icons.error_outline_rounded),
+      RestoreLogLevel.info => (cs.onSurfaceVariant, Icons.circle),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(icon, size: 14, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              entry.message,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            _clock(entry.at),
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: cs.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
@@ -257,91 +561,127 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     );
   }
 
-  Widget _tabBody(AppLocalizations l10n, RestoreProgressState state) {
-    return switch (_tab) {
-      _extensionsTab => _extensionsTabView(l10n, state),
-      _logTab => _logTabView(l10n, state),
-      _reportTab => _reportTabView(l10n, state),
-      _ => _progressTabView(l10n, state),
-    };
-  }
-
-  // ── Progression ────────────────────────────────────────────────────────
-
-  Widget _progressTabView(AppLocalizations l10n, RestoreProgressState state) {
-    final cs = Theme.of(context).colorScheme;
-    final detail = state.detail;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final ringSize = (constraints.maxWidth * 0.6).clamp(200.0, 280.0);
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
-          children: [
-            Center(
-              child: _ProgressRing(
-                state: state,
-                size: ringSize,
-                phaseIcon: _phaseIcon,
-              ),
-            ),
-            const SizedBox(height: 22),
-            Text(
-              state.isFailed
-                  ? l10n.restore_screen_failed
-                  : state.isFinished
-                  ? l10n.restore_screen_done
-                  : state.isRunning
-                  ? _phaseLabel(l10n, state.phase)
-                  : l10n.restore_screen_title,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            if (detail != null && detail.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Text(
-                detail,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ],
-            if (state.total > 0) ...[
-              const SizedBox(height: 3),
-              Text(
-                l10n.restore_progress_count(state.done, state.total),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-            const SizedBox(height: 26),
-            _summaryCard(l10n, state),
-            if (state.isFinished) ...[
-              const SizedBox(height: 14),
-              _restartHint(l10n),
-            ],
-            if (state.error != null && state.error!.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              _errorCard(state.error!),
-            ],
-          ],
-        );
-      },
+  /// Copy / share the report.
+  Widget _reportActions(AppLocalizations l10n, RestoreProgressState state) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        TextButton.icon(
+          onPressed: () => _copyText(l10n, _reportText(l10n, state)),
+          icon: const Icon(Broken.copy, size: 16),
+          label: Text(l10n.restore_report_copy),
+        ),
+        const SizedBox(width: 4),
+        TextButton.icon(
+          onPressed: () => _exportReport(l10n, state),
+          icon: const Icon(Broken.export, size: 16),
+          label: Text(l10n.restore_export_report),
+        ),
+      ],
     );
   }
 
-  /// One neutral line saying what is left to do, with the action that does it.
+  // ── Extensions that need an action ─────────────────────────────────────
+
+  RestoreMissingExtension? _missingFor(String name) {
+    final key = normalizeSourceName(name);
+    for (final extension in ref.read(restoreProgressProvider).missing) {
+      if (normalizeSourceName(extension.name) == key) return extension;
+    }
+    return null;
+  }
+
+  Future<void> _openSite(String? site) async {
+    if (site == null || site.isEmpty) return;
+    final uri = Uri.tryParse(site);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  /// Opens a pre-filled request on the extension repository.
+  ///
+  /// The site is what makes a port possible, so it travels with the request;
+  /// the user reviews it on GitHub before anything is sent.
+  Future<void> _requestExtension(
+    AppLocalizations l10n,
+    RestoreMissingExtension extension,
+  ) async {
+    final site = extension.siteUrl;
+    final lines = <String>[
+      '### ${l10n.restore_source_request_title}',
+      '',
+      '- ${l10n.restore_report_providers} : ${extension.name}',
+      if (extension.lang.isNotEmpty)
+        '- ${l10n.restore_source_lang} : ${extension.lang}',
+      if (site != null && site.isNotEmpty)
+        '- ${l10n.restore_source_site} : $site',
+      '',
+      l10n.restore_source_request_body,
+    ];
+    final uri = Uri.https(
+      'github.com',
+      '/ferelking242/watchtower-extensions/issues/new',
+      {
+        'title': '${l10n.restore_source_request_title} : ${extension.name}',
+        'body': lines.join('\n'),
+      },
+    );
+    if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    if (!mounted) return;
+    showCenteredToast(context, l10n.restore_source_request_failed);
+  }
+
+  /// What the user can do about an extension the restore could not use: open
+  /// its site, install it, or ask for it to be ported.
+  Widget? _cardActions(AppLocalizations l10n, RestoreSourceProgress source) {
+    final missing = _missingFor(source.name);
+    if (missing == null) return null;
+    final cs = Theme.of(context).colorScheme;
+    final site = missing.siteUrl;
+    final host = site == null ? null : Uri.tryParse(site)?.host;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (host != null && host.isNotEmpty)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: cs.onSurface,
+                side: BorderSide(
+                  color: cs.outlineVariant.withValues(alpha: 0.8),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              onPressed: () => _openSite(site),
+              icon: const Icon(Broken.link, size: 16),
+              label: Text(host, overflow: TextOverflow.ellipsis),
+            ),
+          if (missing.installable)
+            FilledButton.tonalIcon(
+              onPressed: _installing ? null : () => _install(l10n, [missing]),
+              icon: const Icon(Broken.document_download, size: 16),
+              label: Text(l10n.restore_source_install),
+            )
+          else
+            FilledButton.tonalIcon(
+              onPressed: () => _requestExtension(l10n, missing),
+              icon: const Icon(Broken.send_2, size: 16),
+              label: Text(l10n.restore_source_request),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// One neutral line saying what is left to do. The restart itself is the
+  /// pinned action at the bottom of the page.
   Widget _restartHint(AppLocalizations l10n) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(18),
@@ -358,11 +698,6 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                 context,
               ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            onPressed: () => RestoreNotificationService.instance.restartApp(),
-            child: Text(l10n.restore_report_restart),
           ),
         ],
       ),
@@ -577,174 +912,6 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
 
   // ── Extensions ─────────────────────────────────────────────────────────
 
-  Widget _extensionsTabView(
-    AppLocalizations l10n,
-    RestoreProgressState state,
-  ) {
-    if (state.sources.isEmpty) {
-      return _emptyState(
-        icon: Icons.extension_off_rounded,
-        message: l10n.restore_log_empty,
-      );
-    }
-    final sorted = [...state.sources]..sort((a, b) {
-      final byState = _stateRank(a.state).compareTo(_stateRank(b.state));
-      if (byState != 0) return byState;
-      return b.mangaCount.compareTo(a.mangaCount);
-    });
-    final sources = sorted.where(_filter.matches).toList();
-    final retryable = state.missing
-        .where((extension) => extension.installable)
-        .toList();
-    final canRetry =
-        !state.isRunning &&
-        retryable.isNotEmpty &&
-        state.sources.any(
-          (source) =>
-              source.state == RestoreSourceState.failed ||
-              source.state == RestoreSourceState.unavailable,
-        );
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      itemCount: sources.isEmpty ? 2 : sources.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          final cs = Theme.of(context).colorScheme;
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.restore_extensions_summary(
-                          state.installedSourceCount,
-                          state.sources.length,
-                        ),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    if (state.failedSourceCount > 0)
-                      Text(
-                        '${state.failedSourceCount}',
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: cs.error,
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 34,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      for (final filter in _SourceFilter.values)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _filterChip(
-                            filter,
-                            count: sorted.where(filter.matches).length,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (canRetry) ...[
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: cs.onSurface,
-                      side: BorderSide(
-                        color: cs.outlineVariant.withValues(alpha: 0.8),
-                      ),
-                    ),
-                    onPressed: _installing
-                        ? null
-                        : () => _install(l10n, retryable),
-                    icon: _installing
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Broken.document_download, size: 18),
-                    label: Text(l10n.restore_extensions_retry),
-                  ),
-                ],
-              ],
-            ),
-          );
-        }
-        if (sources.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(2, 24, 2, 0),
-            child: Text(
-              l10n.restore_filter_empty,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          );
-        }
-        final source = sources[index - 1];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: _sourceCard(l10n, source),
-        );
-      },
-    );
-  }
-
-  Widget _filterChip(_SourceFilter filter, {required int count}) {
-    final cs = Theme.of(context).colorScheme;
-    final selected = _filter == filter;
-    return GestureDetector(
-      onTap: () => setState(() => _filter = filter),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected
-              ? cs.primary.withValues(alpha: 0.14)
-              : cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: selected
-                ? cs.primary.withValues(alpha: 0.45)
-                : cs.outlineVariant.withValues(alpha: 0.45),
-          ),
-        ),
-        child: Text(
-          '${_filterLabel(filter)}  $count',
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: selected ? cs.primary : cs.onSurfaceVariant,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _filterLabel(_SourceFilter filter) {
-    final l10n = AppLocalizations.of(context)!;
-    return switch (filter) {
-      _SourceFilter.all => l10n.restore_filter_all,
-      _SourceFilter.installed => l10n.restore_filter_installed,
-      _SourceFilter.failed => l10n.restore_filter_failed,
-      _SourceFilter.unavailable => l10n.restore_filter_unavailable,
-    };
-  }
-
   Widget _sourceCard(AppLocalizations l10n, RestoreSourceProgress source) {
     final cs = Theme.of(context).colorScheme;
     final (label, icon, color) = switch (source.state) {
@@ -802,7 +969,14 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _SourceLogo(name: source.name, iconUrl: source.iconUrl),
+                    _SourceLogo(
+                      name: source.name,
+                      // No repository ships a logo for a port that no longer
+                      // exists: its site icon is the closest thing to one.
+                      iconUrl:
+                          source.iconUrl ??
+                          faviconForSite(_missingFor(source.name)?.siteUrl),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -916,6 +1090,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                     ],
                   ),
                 ],
+                ?_cardActions(l10n, source),
               ],
             ),
           ),
@@ -1156,269 +1331,9 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
 
   // ── Historique ─────────────────────────────────────────────────────────
 
-  Widget _logTabView(AppLocalizations l10n, RestoreProgressState state) {
-    if (state.log.isEmpty) {
-      return _emptyState(
-        icon: Icons.history_rounded,
-        message: l10n.restore_log_empty,
-      );
-    }
-    final entries = state.log.reversed.toList();
-    final cs = Theme.of(context).colorScheme;
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) => Divider(
-        height: 1,
-        color: cs.outlineVariant.withValues(alpha: 0.3),
-      ),
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        final (color, icon) = switch (entry.level) {
-          RestoreLogLevel.success => (cs.primary, Icons.check_rounded),
-          // Warnings keep the neutral colour: the iconography carries the
-          // level, so the log stays one accent plus the error role.
-          RestoreLogLevel.warning => (
-            cs.onSurfaceVariant,
-            Icons.warning_amber_rounded,
-          ),
-          RestoreLogLevel.error => (cs.error, Icons.error_outline_rounded),
-          RestoreLogLevel.info => (cs.onSurfaceVariant, Icons.circle),
-        };
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(icon, size: 14, color: color),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  entry.message,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                _clock(entry.at),
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   String _clock(DateTime at) {
     String two(int value) => value.toString().padLeft(2, '0');
     return '${two(at.hour)}:${two(at.minute)}:${two(at.second)}';
-  }
-
-  // ── Compte rendu ───────────────────────────────────────────────────────
-
-  Widget _reportTabView(AppLocalizations l10n, RestoreProgressState state) {
-    final report = state.report;
-    if (report == null) {
-      return _emptyState(
-        icon: Icons.receipt_long_rounded,
-        message: l10n.restore_report_pending,
-      );
-    }
-    final cs = Theme.of(context).colorScheme;
-    final unavailable = [
-      for (final extension in state.missing)
-        if (!extension.installable) extension.label,
-    ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.restore_report_title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    l10n.restore_report_elapsed(
-                      _formatDuration(report.elapsed),
-                    ),
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: l10n.restore_report_copy,
-              onPressed: () => _copyText(l10n, _reportText(l10n, state)),
-              icon: const Icon(Broken.copy, size: 19),
-            ),
-            IconButton.filledTonal(
-              tooltip: l10n.restore_export_report,
-              onPressed: () => _exportReport(l10n, state),
-              icon: const Icon(Broken.export, size: 19),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _summaryCard(l10n, RestoreProgressState(report: report)),
-        if (report.repairedCoverCount > 0 ||
-            report.migratedCount > 0 ||
-            report.unresolvedCount > 0) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if (report.migratedCount > 0)
-                _chip(
-                  l10n.restore_report_source_migrated(report.migratedCount),
-                ),
-              if (report.repairedCoverCount > 0)
-                _chip(
-                  l10n.restore_report_source_repaired(report.repairedCoverCount),
-                ),
-              if (report.unresolvedCount > 0)
-                _chip(
-                  l10n.restore_report_source_unresolved(report.unresolvedCount),
-                  danger: true,
-                ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 20),
-        Text(
-          l10n.restore_report_section_sources,
-          style: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(color: cs.onSurfaceVariant),
-        ),
-        const SizedBox(height: 10),
-        for (final source in _reportSources(report)) ...[
-          _sourceCard(l10n, _sourceFromReport(source)),
-          const SizedBox(height: 10),
-        ],
-        if (unavailable.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          _failedInstallsCard(l10n, unavailable),
-        ],
-        if (report.unresolved.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _unresolvedCard(l10n, report.unresolved),
-        ],
-      ],
-    );
-  }
-
-  /// Extensions that need attention (unresolved titles, migrations, covers,
-  /// missing install) first; the healthy ones keep the original order.
-  List<RestoreSourceReport> _reportSources(RestoreReport report) {
-    int weight(RestoreSourceReport source) {
-      if (!source.installed && !source.installedNow) return 0;
-      if (source.unresolvedCount > 0) return 1;
-      if (source.migratedCount > 0) return 2;
-      if (source.repairedCoverCount > 0) return 3;
-      return 4;
-    }
-
-    final copy = [...report.sources];
-    copy.sort((a, b) {
-      final byWeight = weight(a).compareTo(weight(b));
-      if (byWeight != 0) return byWeight;
-      return b.mangaCount.compareTo(a.mangaCount);
-    });
-    return copy;
-  }
-
-  RestoreSourceProgress _sourceFromReport(RestoreSourceReport source) {
-    final live = _liveSource(source.name);
-    return RestoreSourceProgress(
-      name: source.name,
-      lang: source.lang,
-      mangaCount: source.mangaCount,
-      chapterCount: source.chapterCount,
-      historyCount: source.historyCount,
-      readCount: source.readCount,
-      migratedCount: source.migratedCount,
-      repairedCoverCount: source.repairedCoverCount,
-      unresolvedCount: source.unresolvedCount,
-      iconUrl: live?.iconUrl,
-      previews: live?.previews ?? const [],
-      previewTotal: live?.previewTotal ?? 0,
-      state: source.installed || source.installedNow
-          ? RestoreSourceState.installed
-          : RestoreSourceState.unavailable,
-    );
-  }
-
-  RestoreSourceProgress? _liveSource(String name) {
-    final key = normalizeSourceName(name);
-    for (final source in ref.read(restoreProgressProvider).sources) {
-      if (normalizeSourceName(source.name) == key) return source;
-    }
-    return null;
-  }
-
-  Widget _failedInstallsCard(AppLocalizations l10n, List<String> extensions) {
-    final cs = Theme.of(context).colorScheme;
-    return _plainCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.extension_off_rounded,
-                size: 17,
-                color: cs.onSurfaceVariant,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  l10n.restore_report_failed_title,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...extensions.map(
-            (extension) => Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(
-                extension,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => _copyText(l10n, extensions.join('\n')),
-              icon: const Icon(Broken.copy, size: 16),
-              label: Text(l10n.restore_report_copy),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 
   Widget _unresolvedCard(
@@ -1504,30 +1419,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
 
   // ── Chrome ─────────────────────────────────────────────────────────────
 
-  Widget _emptyState({required IconData icon, required String message}) {
-    final cs = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 32, color: cs.onSurfaceVariant),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Close / restart, pinned under the tabs once the job is over. The page
+  /// Close / restart, pinned under the page once the job is over. The page
   /// stays on screen with its report: nothing closes it on the user's behalf.
   Widget? _bottomBar(AppLocalizations l10n, RestoreProgressState state) {
     if (!state.isFinished && !state.isFailed) return null;
@@ -2022,24 +1914,5 @@ class _HeaderBadge extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// Quick filter of the extension list.
-enum _SourceFilter {
-  all,
-  installed,
-  failed,
-  unavailable;
-
-  bool matches(RestoreSourceProgress source) {
-    return switch (this) {
-      _SourceFilter.all => true,
-      _SourceFilter.installed =>
-        source.state == RestoreSourceState.installed,
-      _SourceFilter.failed => source.state == RestoreSourceState.failed,
-      _SourceFilter.unavailable =>
-        source.state == RestoreSourceState.unavailable,
-    };
   }
 }

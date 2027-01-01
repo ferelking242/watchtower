@@ -135,6 +135,7 @@ class RestoreMissingExtension {
     this.catalogueId,
     this.repoName,
     this.iconUrl,
+    this.siteUrl,
   });
 
   final String name;
@@ -143,9 +144,42 @@ class RestoreMissingExtension {
   final String? repoName;
   final String? iconUrl;
 
+  /// The extension's main site: the catalogue's `baseUrl` when a repository
+  /// still lists it, otherwise a guess built from the name so the card can
+  /// still show where it lives.
+  final String? siteUrl;
+
   bool get installable => catalogueId != null;
 
   String get label => lang.isEmpty ? name : '$name ($lang)';
+}
+
+/// Best guess of an extension's main site, for the ones no repository
+/// publishes any more.
+///
+/// Mihon stores whatever the extension declared, and those names usually carry
+/// the domain (`Mangas-Origines.fr`, `NHentai.xxx`); a plain name (`Harimanga`)
+/// gets the usual `.com`. The guess is only used to show a link the user can
+/// check before asking for the extension.
+String? guessExtensionSite(String name) {
+  final cleaned = name.replaceAll(RegExp(r'\([^)]*\)'), ' ').trim();
+  if (cleaned.isEmpty) return null;
+  final domain = RegExp(
+    r'([a-z0-9][a-z0-9-]{1,62})\.([a-z]{2,6})\b',
+    caseSensitive: false,
+  ).firstMatch(cleaned);
+  if (domain != null) return 'https://${domain.group(0)!.toLowerCase()}';
+  final slug = cleaned.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  if (slug.length < 3) return null;
+  return 'https://$slug.com';
+}
+
+/// Site icon for an extension no repository ships an icon for.
+String? faviconForSite(String? site) {
+  if (site == null || site.isEmpty) return null;
+  final host = Uri.tryParse(site)?.host;
+  if (host == null || host.isEmpty) return null;
+  return 'https://icons.duckduckgo.com/ip3/$host.ico';
 }
 
 /// Live state of the current restore, shared by the notification and the

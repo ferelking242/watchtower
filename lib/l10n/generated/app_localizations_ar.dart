@@ -13830,6 +13830,20 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get restore_report_restart => 'Restart';
+  @override
+  String get restore_source_install => "Install";
+  @override
+  String get restore_source_request => "Submit";
+  @override
+  String get restore_source_site => "Official site";
+  @override
+  String get restore_source_lang => "Language";
+  @override
+  String get restore_source_request_title => "Extension request";
+  @override
+  String get restore_source_request_body => "Request sent from Watchtower after restoring a Mihon backup.";
+  @override
+  String get restore_source_request_failed => "Could not open the request page.";
 
   @override
   String get restore_tab_progress => 'Progress';

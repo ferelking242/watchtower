@@ -509,6 +509,7 @@ class RestoreJob {
           catalogueId: match?.id,
           repoName: matchRepo?.name,
           iconUrl: match?.iconUrl,
+          siteUrl: match?.baseUrl ?? guessExtensionSite(entry.name),
         ),
       );
     }
