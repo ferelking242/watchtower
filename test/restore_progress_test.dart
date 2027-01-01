@@ -52,7 +52,7 @@ void main() {
         done: 1010,
         total: 1000,
       );
-      expect(state.fraction, 0.72);
+      expect(state.fraction, closeTo(0.72, 1e-9));
     });
 
     test('terminal phases stop counting as running', () {
