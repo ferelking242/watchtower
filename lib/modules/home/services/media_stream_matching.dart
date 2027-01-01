@@ -11,6 +11,50 @@ import 'package:watchtower/utils/intelligent_search.dart';
 /// What the user asked the player to open.
 enum MediaStreamKind { movie, series }
 
+/// Numeric rank of an extension's quality label, the way CloudStream ranks
+/// `ExtractorLink.quality`: a number, best first.
+///
+/// Unknown labels ("auto", "HD", "") rank 0 and never beat a real resolution.
+int qualityRank(String? quality) {
+  final q = (quality ?? '').toLowerCase().replaceAll(' ', '');
+  if (q.isEmpty) return 0;
+  final digits = RegExp(r'(\d{3,4})').firstMatch(q);
+  if (digits != null) {
+    final value = int.tryParse(digits.group(1)!) ?? 0;
+    // "2160" and "4k" describe the same link; keep 4k on top.
+    if (value >= 2000) return 2160;
+    if (value >= 1000) return value >= 1440 ? 1440 : 1080;
+    if (value >= 700) return 720;
+    if (value >= 400) return 480;
+    if (value >= 300) return 360;
+    return value;
+  }
+  if (q.contains('4k') || q.contains('uhd')) return 2160;
+  if (q.contains('fhd') || q.contains('fullhd')) return 1080;
+  if (q.contains('hd')) return 720;
+  if (q.contains('sd')) return 480;
+  return 0;
+}
+
+/// Best first, duplicates dropped: two mirrors of the same file are one link.
+List<Video> rankVideos(Iterable<Video> videos) {
+  final byUrl = <String, Video>{};
+  for (final video in videos) {
+    final url = video.url.trim();
+    if (url.isEmpty) continue;
+    final existing = byUrl[url];
+    if (existing == null ||
+        qualityRank(video.quality) > qualityRank(existing.quality)) {
+      byUrl[url] = video;
+    }
+  }
+  final ranked = byUrl.values.toList()
+    ..sort(
+      (a, b) => qualityRank(b.quality).compareTo(qualityRank(a.quality)),
+    );
+  return ranked;
+}
+
 /// One hub item (an AniList episode, a TMDB film, a TMDB season episode) reduced
 /// to what the engine and the player need.
 ///
@@ -157,6 +201,10 @@ class SeasonEpisodeStrategy implements MediaMatchStrategy {
 
   /// The hub already ordered the spellings (local title, English, original),
   /// which is also the order a catalogue of any language should be probed with.
+  /// Nothing to load: the hub already gave every title spelling it knows.
+  @override
+  Future<void> prepare(WidgetRef ref) async {}
+
   @override
   List<String> queryTitles(Source source, MediaStreamRequest request) =>
       request.queryTitles;
