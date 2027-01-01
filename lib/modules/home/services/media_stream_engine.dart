@@ -14,6 +14,7 @@ import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/models/source.dart';
 import 'package:watchtower/models/video.dart';
 import 'package:watchtower/modules/home/services/media_stream_matching.dart';
+import 'package:watchtower/modules/media/media_source_health.dart';
 import 'package:watchtower/modules/more/settings/browse/providers/browse_state_provider.dart';
 import 'package:watchtower/modules/more/settings/sync/providers/sync_providers.dart';
 import 'package:watchtower/remote/remote_client.dart';
@@ -68,11 +69,21 @@ class MediaStreamMatch {
 
   String get episodeName => episode.name ?? 'Épisode';
 
-  /// Qualities the extension advertised, in declaration order.
+  /// Qualities the extension advertised, best first and deduplicated.
   List<String> get qualities => videos
       .map((video) => video.quality.trim())
       .where((quality) => quality.isNotEmpty)
+      .toSet()
       .toList(growable: false);
+
+  /// Resolution of the best link, 0 when the extension did not say.
+  int get bestQuality => qualityRank(videos.first.quality);
+
+  String? get bestQualityLabel => videos.isEmpty ? null : videos.first.quality;
+
+  /// Identity used by [MediaSourceHealth].
+  String get healthKey =>
+      MediaSourceHealth.keyOf(source.id, source.name);
 }
 
 /// Immutable snapshot of a [MediaStreamEngine] run.
@@ -272,6 +283,7 @@ class MediaStreamEngine {
   }
 
   Future<void> _run() async {
+    await MediaSourceHealth.instance.ensureLoaded();
     final installedBefore = _installedExtensionNames();
     _emit(
       MediaStreamSnapshot(
@@ -454,7 +466,18 @@ class MediaStreamEngine {
               (showNsfw || source.isNsfw != true) &&
               (source.name?.trim().isNotEmpty ?? false),
         )
-        .toList(growable: false);
+        // Extensions that recently played something cleanly go first: the
+        // first snapshot decides which one auto-plays.
+        .toList()
+      ..sort((a, b) {
+        final byTrust = MediaSourceHealth.instance
+            .trust(MediaSourceHealth.keyOf(b.id, b.name))
+            .compareTo(MediaSourceHealth.instance.trust(
+              MediaSourceHealth.keyOf(a.id, a.name),
+            ));
+        if (byTrust != 0) return byTrust;
+        return 0;
+      });
   }
 
   List<String> _installedExtensionNames() => isar.sources
@@ -822,7 +845,7 @@ class MediaStreamEngine {
           episode: episodeMatch,
           confidence: titleMatch.score,
           matchedYear: titleMatch.candidateYear,
-          videos: videos,
+          videos: rankVideos(videos),
         ),
       );
     }
@@ -865,7 +888,10 @@ class MediaStreamEngine {
       if (confidence != 0) return confidence;
       final playable = _boolRank(b.playable).compareTo(_boolRank(a.playable));
       if (playable != 0) return playable;
-      // Same confidence and same playability: serve the viewer's language.
+      // Same confidence and same playability: prefer the sharper link.
+      final byQuality = b.bestQuality.compareTo(a.bestQuality);
+      if (byQuality != 0) return byQuality;
+      // Then serve the viewer's language.
       final byLang = _languageRank(
         a.source.lang,
         preferred,

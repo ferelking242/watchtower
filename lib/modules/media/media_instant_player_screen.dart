@@ -64,6 +64,9 @@ class _MediaInstantPlayerScreenState
   bool _openingStream = false;
   String? _playbackError;
 
+  /// Providers this screen already tried — the auto-switch never repeats one.
+  final Set<String> _triedHealthKeys = <String>{};
+
   Id? _tempMangaId;
   Id? _tempChapterId;
 
@@ -120,7 +123,7 @@ class _MediaInstantPlayerScreenState
   /// for this episode by tapping it, so there is nothing left to choose.
   void _maybeAutoPlay() {
     if (_autoPlayScheduled || _openingStream) return;
-    final best = _snapshot.bestPlayable;
+    final best = _nextUntriedPlayable();
     if (best == null) return;
     _autoPlayScheduled = true;
     unawaited(_openStream(best));
@@ -128,6 +131,9 @@ class _MediaInstantPlayerScreenState
 
   // ── Playback ───────────────────────────────────────────────────────────────
 
+  /// Opens [match]; when the extension cannot produce a playable stream the
+  /// next verified provider is tried without asking, the way CloudStream walks
+  /// its mirrors. Only when every match failed does the error reach the user.
   Future<void> _openStream(MediaStreamMatch match) async {
     if (_openingStream) return;
     _autoPlayScheduled = true;
@@ -138,10 +144,61 @@ class _MediaInstantPlayerScreenState
     });
 
     try {
+      var attempt = match;
+      var switches = 0;
+      while (true) {
+        _triedHealthKeys.add(attempt.healthKey);
+        if (!identical(attempt, _activeMatch)) {
+          setState(() => _activeMatch = attempt);
+        }
+        final opened = await _playMatch(attempt);
+        if (!mounted) return;
+        if (opened) {
+          unawaited(MediaSourceHealth.instance.recordSuccess(attempt.healthKey));
+          setState(() => _playbackError = null);
+          return;
+        }
+        unawaited(MediaSourceHealth.instance.recordFailure(attempt.healthKey));
+
+        final next = _nextUntriedPlayable();
+        // Two automatic switches is enough: past that the catalogues are
+        // broken, and the user is better served by the picker.
+        if (next == null || switches >= 2) return;
+        switches++;
+        setState(() {
+          _playbackError =
+              '${attempt.sourceName} n’a pas ouvert — bascule sur '
+              '${next.sourceName}…';
+        });
+        attempt = next;
+      }
+    } finally {
+      if (mounted) setState(() => _openingStream = false);
+      // Nothing opened yet and the scan is still running: let the next source
+      // found by the engine take over instead of leaving the user stuck.
+      if (!(_player?.hasVideoUrl ?? false) && !_snapshot.done) {
+        _autoPlayScheduled = false;
+      }
+    }
+  }
+
+  /// First verified provider this run has not tried yet.
+  MediaStreamMatch? _nextUntriedPlayable() {
+    for (final match in _snapshot.matches) {
+      if (!match.playable) continue;
+      if (_triedHealthKeys.contains(match.healthKey)) continue;
+      return match;
+    }
+    return null;
+  }
+
+  /// One attempt. Returns true when the player holds a playable stream.
+  Future<bool> _playMatch(MediaStreamMatch match) async {
+    try {
       final entry = await _createTemporaryEntry(match);
       if (!mounted) {
         await _releaseTemporaryEntry();
-        return;
+        return false;
       }
 
       final player = _player ??= WatchInlinePlayer();
@@ -155,13 +212,13 @@ class _MediaInstantPlayerScreenState
       player.loadedChapterId = entry.chapter.id;
 
       await player.load(ref: ref, chapter: entry.chapter);
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (player.hasVideoUrl) return true;
       setState(() {
-        if (!player.hasVideoUrl) {
-          _playbackError = player.lastLoadError ??
-              '${match.sourceName} n’a pas fourni de flux lisible.';
-        }
+        _playbackError =
+            player.lastLoadError ?? '${match.sourceName} n’a pas fourni de flux.';
       });
+      return false;
     } catch (error, stack) {
       AppLogger.log(
         'MediaInstantPlayer: "${match.sourceName}" could not open the stream',
@@ -170,11 +227,8 @@ class _MediaInstantPlayerScreenState
         error: error,
         stackTrace: stack,
       );
-      if (mounted) {
-        setState(() => _playbackError = _friendlyError(error));
-      }
-    } finally {
-      if (mounted) setState(() => _openingStream = false);
+      if (mounted) setState(() => _playbackError = _friendlyError(error));
+      return false;
     }
   }
 
@@ -973,15 +1027,27 @@ class _ProviderSheetState extends State<_ProviderSheet> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    match.confidence >= 95 ? 'exact' : 'probable',
-                    style: TextStyle(
-                      color: match.confidence >= 95
-                          ? const Color(0xFF6EE7A8)
-                          : Colors.white38,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Builder(
+                    builder: (_) {
+                      final unstable =
+                          MediaSourceHealth.instance.trust(match.healthKey) < 0;
+                      return Text(
+                        unstable
+                            ? 'instable'
+                            : match.confidence >= 95
+                            ? 'exact'
+                            : 'probable',
+                        style: TextStyle(
+                          color: unstable
+                              ? const Color(0xFFF87171)
+                              : match.confidence >= 95
+                              ? const Color(0xFF6EE7A8)
+                              : Colors.white38,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
