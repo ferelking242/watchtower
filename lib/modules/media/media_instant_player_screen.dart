@@ -12,44 +12,53 @@ import 'package:watchtower/main.dart';
 import 'package:watchtower/models/chapter.dart';
 import 'package:watchtower/models/history.dart';
 import 'package:watchtower/models/manga.dart';
-import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
-import 'package:watchtower/modules/home/services/anime_stream_engine.dart';
+import 'package:watchtower/modules/home/services/media_stream_engine.dart';
+import 'package:watchtower/modules/home/services/media_stream_matching.dart';
 import 'package:watchtower/modules/watch/detail/watch_player_stub.dart'
     if (dart.library.ffi) 'package:watchtower/modules/watch/detail/watch_player_io.dart';
+import 'package:watchtower/utils/language.dart';
 import 'package:watchtower/utils/log/logger.dart';
 
-/// Tapping "Regarder" on an episode of the anime hub lands here.
-///
-/// The screen is the player: it locks landscape fullscreen immediately, shows
-/// the title's artwork and a live status while [AnimeStreamEngine] finds which
-/// extension can serve the episode (installing one first when none is
-/// installed), and starts playback on the first playable match without any
-/// intermediate choice. Providers found along the way stay listed, and the
-/// player's top bar carries a provider chip so a slow or wrong catalogue can be
-/// swapped mid-episode.
-class AnimeInstantPlayerScreen extends ConsumerStatefulWidget {
-  const AnimeInstantPlayerScreen({
-    super.key,
-    required this.media,
-    required this.episode,
-  });
-
-  final AnilistMedia media;
-  final AniZipEpisode episode;
-
-  @override
-  ConsumerState<AnimeInstantPlayerScreen> createState() =>
-      _AnimeInstantPlayerScreenState();
+/// "fr" → "🇫🇷 Français". Empty/invalid codes come back as an upper-case code.
+String languageLabel(String code) {
+  final lang = code.trim().toLowerCase();
+  if (lang.isEmpty) return '';
+  final name = completeLanguageName(lang).trim();
+  final label = name.isEmpty || name.toLowerCase() == lang
+      ? lang.toUpperCase()
+      : name;
+  final flag = langFlagEmoji(lang);
+  return flag.isEmpty ? label : '$flag $label';
 }
 
-class _AnimeInstantPlayerScreenState
-    extends ConsumerState<AnimeInstantPlayerScreen> {
-  late final AnimeStreamEngine _engine;
-  StreamSubscription<AnimeStreamSnapshot>? _engineSub;
+/// Tapping "Regarder" (or an episode) in the anime, film or series hub lands
+/// here.
+///
+/// The screen is the player: it locks landscape fullscreen immediately, shows
+/// the title's artwork and a live status while [MediaStreamEngine] finds which
+/// extension can serve the item (installing one first when none is installed),
+/// and starts playback on the first playable match without any intermediate
+/// choice. Providers found along the way stay listed — filterable by language,
+/// switchable mid-playback — and the source sheet can install or remove
+/// extensions without leaving the player.
+class MediaInstantPlayerScreen extends ConsumerStatefulWidget {
+  const MediaInstantPlayerScreen({super.key, required this.request});
 
-  AnimeStreamSnapshot _snapshot = const AnimeStreamSnapshot(phase: 'Préparation…');
+  final MediaStreamRequest request;
+
+  @override
+  ConsumerState<MediaInstantPlayerScreen> createState() =>
+      _MediaInstantPlayerScreenState();
+}
+
+class _MediaInstantPlayerScreenState
+    extends ConsumerState<MediaInstantPlayerScreen> {
+  late final MediaStreamEngine _engine;
+  StreamSubscription<MediaStreamSnapshot>? _engineSub;
+
+  MediaStreamSnapshot _snapshot = const MediaStreamSnapshot(phase: 'Préparation…');
   WatchInlinePlayer? _player;
-  AnimeStreamMatch? _activeMatch;
+  MediaStreamMatch? _activeMatch;
 
   bool _autoPlayScheduled = false;
   bool _openingStream = false;
@@ -67,11 +76,7 @@ class _AnimeInstantPlayerScreenState
     ]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
-    _engine = AnimeStreamEngine(
-      ref: ref,
-      media: widget.media,
-      episode: widget.episode,
-    );
+    _engine = MediaStreamEngine(ref: ref, request: widget.request);
     _engineSub = _engine.updates.listen((_) => _applySnapshot(_engine.snapshot));
     unawaited(_startEngine());
   }
@@ -105,7 +110,7 @@ class _AnimeInstantPlayerScreenState
     _applySnapshot(_engine.snapshot);
   }
 
-  void _applySnapshot(AnimeStreamSnapshot next) {
+  void _applySnapshot(MediaStreamSnapshot next) {
     if (!mounted) return;
     setState(() => _snapshot = next);
     _maybeAutoPlay();
@@ -123,7 +128,7 @@ class _AnimeInstantPlayerScreenState
 
   // ── Playback ───────────────────────────────────────────────────────────────
 
-  Future<void> _openStream(AnimeStreamMatch match) async {
+  Future<void> _openStream(MediaStreamMatch match) async {
     if (_openingStream) return;
     _autoPlayScheduled = true;
     setState(() {
@@ -141,7 +146,7 @@ class _AnimeInstantPlayerScreenState
 
       final player = _player ??= WatchInlinePlayer();
       player.title = '${match.seriesName} · ${match.episodeName}';
-      player.coverUrl = widget.media.bestCover;
+      player.coverUrl = widget.request.posterUrl;
       player.providerLabel = match.sourceName;
       player.onProviderTap = _openProviderSheet;
       player.chapters = [entry.chapter];
@@ -159,7 +164,7 @@ class _AnimeInstantPlayerScreenState
       });
     } catch (error, stack) {
       AppLogger.log(
-        'AnimeInstantPlayer: "${match.sourceName}" could not open the stream',
+        'MediaInstantPlayer: "${match.sourceName}" could not open the stream',
         logLevel: LogLevel.error,
         tag: LogTag.watch,
         error: error,
@@ -183,9 +188,9 @@ class _AnimeInstantPlayerScreenState
 
   /// The player needs a real `Manga`/`Chapter` pair: `getVideoList` resolves the
   /// extension through the chapter's parent entry. The rows live only for the
-  /// duration of this screen (the anime hub is a discovery surface, not the
+  /// duration of this screen (the hubs are discovery surfaces, not the
   /// library), and the previous provider's rows are dropped when switching.
-  Future<_PlayableEntry> _createTemporaryEntry(AnimeStreamMatch match) async {
+  Future<_PlayableEntry> _createTemporaryEntry(MediaStreamMatch match) async {
     await _releaseTemporaryEntry();
 
     final series = match.details;
@@ -197,10 +202,10 @@ class _AnimeInstantPlayerScreenState
       link: series.link ?? match.searchResult.link ?? '',
       imageUrl: series.imageUrl ??
           match.searchResult.imageUrl ??
-          widget.media.bestCover,
+          widget.request.posterUrl,
       description: series.description ??
           match.searchResult.description ??
-          widget.media.description ??
+          widget.request.overview ??
           '',
       author: series.author ?? match.searchResult.author,
       artist: series.artist ?? match.searchResult.artist,
@@ -208,7 +213,7 @@ class _AnimeInstantPlayerScreenState
       status: series.status ?? match.searchResult.status ?? Status.unknown,
       favorite: false,
       isManga: false,
-      itemType: ItemType.anime,
+      itemType: widget.request.itemType,
       dateAdded: DateTime.now().millisecondsSinceEpoch,
     );
     final sourceEpisode = match.episode;
@@ -220,14 +225,13 @@ class _AnimeInstantPlayerScreenState
         : (sourceEpisode.url ?? '');
     final chapter = Chapter(
       mangaId: null,
-      name: sourceEpisode.name ??
-          'EP ${widget.episode.episodeNumber} · ${widget.episode.displayTitle}',
+      name: sourceEpisode.name ?? widget.request.episodeLabel ?? widget.request.title,
       url: playableUrl,
       dateUpload: sourceEpisode.dateUpload ?? '',
       scanlator: sourceEpisode.scanlator ?? '',
       isFiller: sourceEpisode.isFiller ?? false,
-      thumbnailUrl: sourceEpisode.thumbnailUrl ?? widget.episode.image,
-      description: sourceEpisode.description ?? widget.episode.overview,
+      thumbnailUrl: sourceEpisode.thumbnailUrl ?? widget.request.posterUrl,
+      description: sourceEpisode.description ?? widget.request.overview,
       downloadSize: sourceEpisode.downloadSize,
       duration: sourceEpisode.duration,
     );
@@ -259,7 +263,7 @@ class _AnimeInstantPlayerScreenState
       });
     } catch (error) {
       AppLogger.log(
-        'AnimeInstantPlayer: temporary entry cleanup failed',
+        'MediaInstantPlayer: temporary entry cleanup failed',
         logLevel: LogLevel.warning,
         tag: LogTag.watch,
         error: error,
@@ -269,10 +273,10 @@ class _AnimeInstantPlayerScreenState
 
   // ── Provider picker ────────────────────────────────────────────────────────
 
+  /// Opens even with no match: the sheet is also where extensions are installed
+  /// or removed, which is exactly what a user with no working source needs.
   Future<void> _openProviderSheet() async {
-    final matches = _snapshot.matches;
-    if (matches.isEmpty) return;
-    final selected = await showModalBottomSheet<AnimeStreamMatch>(
+    final selected = await showModalBottomSheet<MediaStreamMatch>(
       context: context,
       backgroundColor: const Color(0xFF141416),
       isScrollControlled: true,
@@ -280,8 +284,10 @@ class _AnimeInstantPlayerScreenState
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (_) => _ProviderSheet(
-        matches: matches,
+        matches: _snapshot.matches,
         active: _activeMatch,
+        engine: _engine,
+        onExtensionsChanged: () => unawaited(_startEngine(force: true)),
       ),
     );
     if (selected == null || !mounted) return;
@@ -307,8 +313,8 @@ class _AnimeInstantPlayerScreenState
   }
 
   Widget _buildSearchSurface() {
-    final backdrop = widget.media.bestBackdrop;
-    final poster = widget.media.bestCover;
+    final backdrop = widget.request.backdropUrl ?? widget.request.posterUrl;
+    final poster = widget.request.posterUrl;
     final playing = _activeMatch != null;
 
     return Stack(
@@ -367,8 +373,9 @@ class _AnimeInstantPlayerScreenState
         const SizedBox(width: 4),
         Expanded(
           child: Text(
-            '${widget.media.displayTitle} · '
-            '${widget.episode.displayTitle}',
+            widget.request.episodeLabel == null
+                ? widget.request.title
+                : '${widget.request.title} · ${widget.request.episodeLabel}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
@@ -421,7 +428,7 @@ class _AnimeInstantPlayerScreenState
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          widget.media.displayTitle,
+          widget.request.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -433,7 +440,7 @@ class _AnimeInstantPlayerScreenState
         ),
         const SizedBox(height: 4),
         Text(
-          widget.episode.displayTitle,
+          widget.request.episodeLabel ?? '',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white60, fontSize: 13),
@@ -503,7 +510,7 @@ class _AnimeInstantPlayerScreenState
   String _statusText(bool playing) {
     if (_playbackError != null) return 'Flux indisponible — choisissez une autre source.';
     if (_snapshot.noExtension) {
-      return 'Aucune extension anime installée pour l’instant.';
+      return 'Aucune extension vidéo installée pour l’instant.';
     }
     if (playing) return 'Ouverture du flux…';
     if (_snapshot.installing != null) {
@@ -555,8 +562,8 @@ class _AnimeInstantPlayerScreenState
         Expanded(
           child: Text(
             noExtension
-                ? 'Installez une extension anime pour lire cet épisode.'
-                : 'Aucune source n’a fourni cet épisode.',
+                ? 'Installez une extension vidéo pour lancer la lecture.'
+                : 'Aucune source n’a fourni ce contenu.',
             maxLines: 2,
             style: const TextStyle(color: Colors.white60, fontSize: 12),
           ),
@@ -564,7 +571,7 @@ class _AnimeInstantPlayerScreenState
         const SizedBox(width: 12),
         TextButton.icon(
           onPressed: noExtension
-              ? () => context.push('/marketplace', extra: ItemType.anime)
+              ? () => context.push('/marketplace', extra: widget.request.itemType)
               : () => unawaited(_startEngine(force: true)),
           icon: Icon(
             noExtension ? Broken.shop : Icons.refresh_rounded,
@@ -717,20 +724,104 @@ class _ProviderChip extends StatelessWidget {
   }
 }
 
-/// Bottom sheet listing every extension that answered for this episode.
-class _ProviderSheet extends StatelessWidget {
+/// Bottom sheet listing every extension that answered for this item, plus the
+/// extension manager: the search can be widened (install a catalogue) or
+/// cleaned up (remove one that never answers) without leaving the player.
+class _ProviderSheet extends StatefulWidget {
   const _ProviderSheet({
     required this.matches,
     required this.active,
+    required this.engine,
+    required this.onExtensionsChanged,
   });
 
-  final List<AnimeStreamMatch> matches;
-  final AnimeStreamMatch? active;
+  final List<MediaStreamMatch> matches;
+  final MediaStreamMatch? active;
+  final MediaStreamEngine engine;
+  final VoidCallback onExtensionsChanged;
+
+  @override
+  State<_ProviderSheet> createState() => _ProviderSheetState();
+}
+
+class _ProviderSheetState extends State<_ProviderSheet> {
+  bool _managing = false;
+  String? _lang;
+  Future<List<MediaSourceCandidate>>? _candidates;
+  final _busy = <String>{};
+
+  List<MediaStreamMatch> get _visibleMatches => _lang == null
+      ? widget.matches
+      : widget.matches.where((match) => match.language == _lang).toList();
+
+  List<String> get _languages {
+    final langs = <String>{};
+    for (final match in widget.matches) {
+      if (match.language.isNotEmpty) langs.add(match.language);
+    }
+    return langs.toList()..sort();
+  }
+
+  void _toggleManaging() {
+    setState(() {
+      _managing = !_managing;
+      _candidates ??= widget.engine.catalogueCandidates();
+    });
+  }
+
+  Future<void> _install(MediaSourceCandidate candidate) async {
+    if (candidate.installed || _busy.contains(candidate.name)) return;
+    setState(() => _busy.add(candidate.name));
+    final installed = await widget.engine.installSource(candidate);
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(candidate.name);
+      _candidates = widget.engine.catalogueCandidates(force: true);
+    });
+    if (installed) widget.onExtensionsChanged();
+  }
+
+  Future<void> _uninstall(MediaSourceCandidate candidate) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF1C1C1F),
+        title: const Text(
+          'Désinstaller l’extension ?',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: Text(
+          '${candidate.name} sera retirée de vos sources. '
+          'Elle reste disponible dans le magasin d’extensions.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Annuler'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Désinstaller'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy.add(candidate.name));
+    await widget.engine.uninstallSource(candidate.source);
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(candidate.name);
+      _candidates = widget.engine.catalogueCandidates(force: true);
+    });
+    widget.onExtensionsChanged();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final accent = Theme.of(context).colorScheme.primary;
-    final maxHeight = MediaQuery.of(context).size.height * 0.72;
+    final maxHeight = MediaQuery.of(context).size.height * 0.78;
+    final languages = _managing ? const <String>[] : _languages;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
       child: Column(
@@ -746,114 +837,341 @@ class _ProviderSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
-                Icon(Broken.ranking, color: Colors.white70, size: 16),
-                SizedBox(width: 8),
-                Text(
-                  'Source de lecture',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                Icon(
+                  _managing ? Broken.category : Broken.ranking,
+                  color: Colors.white70,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _managing ? 'Extensions' : 'Source de lecture',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _toggleManaging,
+                  icon: Icon(
+                    _managing ? Broken.play_circle : Broken.setting_2,
+                    size: 15,
+                    color: Colors.white70,
+                  ),
+                  label: Text(
+                    _managing ? 'Sources' : 'Gérer',
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
+          if (languages.length > 1) ...[
+            const SizedBox(height: 2),
+            _LanguageChips(
+              languages: languages,
+              selected: _lang,
+              onSelected: (lang) => setState(() => _lang = lang),
+            ),
+          ],
           const SizedBox(height: 10),
           Flexible(
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-              itemCount: matches.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final match = matches[index];
-                final isActive = identical(match, active);
-                return Material(
-                  color: isActive
-                      ? accent.withValues(alpha: 0.18)
-                      : Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: match.playable
-                        ? () => Navigator.of(context).pop(match)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isActive
-                                ? Broken.play_circle
-                                : Broken.play,
-                            color: match.playable
-                                ? (isActive ? accent : Colors.white70)
-                                : Colors.white24,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  match.sourceName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  [
-                                    if ((match.source.lang ?? '').isNotEmpty)
-                                      match.source.lang!.toUpperCase(),
-                                    match.episodeName,
-                                    if (match.qualities.isNotEmpty)
-                                      match.qualities.join(' · ')
-                                    else
-                                      'flux indisponible',
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            match.confidence >= 95 ? 'exact' : 'probable',
-                            style: TextStyle(
-                              color: match.confidence >= 95
-                                  ? const Color(0xFF6EE7A8)
-                                  : Colors.white38,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+            child: _managing ? _buildManager() : _buildMatches(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMatches() {
+    final matches = _visibleMatches;
+    final accent = Theme.of(context).colorScheme.primary;
+    if (matches.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(20, 8, 20, 28),
+        child: Text(
+          'Aucune source pour cette langue.',
+          style: TextStyle(color: Colors.white54, fontSize: 12.5),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      itemCount: matches.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final match = matches[index];
+        final isActive = identical(match, widget.active);
+        return Material(
+          color: isActive
+              ? accent.withValues(alpha: 0.18)
+              : Colors.white.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: match.playable
+                ? () => Navigator.of(context).pop(match)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 11,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isActive ? Broken.play_circle : Broken.play,
+                    color: match.playable
+                        ? (isActive ? accent : Colors.white70)
+                        : Colors.white24,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          match.sourceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (match.language.isNotEmpty)
+                              languageLabel(match.language),
+                            match.episodeName,
+                            if (match.qualities.isNotEmpty)
+                              match.qualities.join(' · ')
+                            else
+                              'flux indisponible',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    match.confidence >= 95 ? 'exact' : 'probable',
+                    style: TextStyle(
+                      color: match.confidence >= 95
+                          ? const Color(0xFF6EE7A8)
+                          : Colors.white38,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildManager() {
+    return FutureBuilder<List<MediaSourceCandidate>>(
+      future: _candidates,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 30),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                ),
+              ),
+            ),
+          );
+        }
+        final candidates = snapshot.data ?? const <MediaSourceCandidate>[];
+        if (candidates.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.fromLTRB(20, 8, 20, 28),
+            child: Text(
+              'Aucun dépôt configuré. Ajoutez-en un dans le magasin d’extensions.',
+              style: TextStyle(color: Colors.white54, fontSize: 12.5),
+            ),
+          );
+        }
+        final filtered = _lang == null
+            ? candidates
+            : candidates
+                  .where((candidate) => candidate.language == _lang)
+                  .toList();
+        return ListView.separated(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          itemCount: filtered.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
+          itemBuilder: (context, index) => _buildCandidateRow(filtered[index]),
+        );
+      },
+    );
+  }
+
+  Widget _buildCandidateRow(MediaSourceCandidate candidate) {
+    final busy = _busy.contains(candidate.name);
+    return Material(
+      color: Colors.white.withValues(alpha: 0.05),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    candidate.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (candidate.language.isNotEmpty)
+                        languageLabel(candidate.language),
+                      if (candidate.installed)
+                        'installée'
+                      else if (!candidate.hasUnlockableCode)
+                        'indisponible'
+                      else
+                        'non installée',
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: candidate.installed
+                          ? const Color(0xFF6EE7A8)
+                          : Colors.white54,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (busy)
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white70),
+                ),
+              )
+            else if (candidate.installed)
+              IconButton(
+                onPressed: candidate.source.isAdded == true
+                    ? () => _uninstall(candidate)
+                    : null,
+                icon: const Icon(Broken.trash, size: 17),
+                color: Colors.white54,
+                tooltip: 'Désinstaller',
+              )
+            else
+              IconButton(
+                onPressed: candidate.hasUnlockableCode
+                    ? () => _install(candidate)
+                    : null,
+                icon: const Icon(Broken.document_download, size: 18),
+                color: Colors.white70,
+                tooltip: 'Installer',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Language filter shared by both sheet lists: "Tout" plus every language that
+/// actually has a source, so the filter never offers an empty result.
+class _LanguageChips extends StatelessWidget {
+  const _LanguageChips({
+    required this.languages,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<String> languages;
+  final String? selected;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        children: [
+          _chip(context, null, 'Tout'),
+          for (final lang in languages) _chip(context, lang, languageLabel(lang)),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(BuildContext context, String? value, String label) {
+    final active = selected == value;
+    final accent = Theme.of(context).colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: active
+            ? accent.withValues(alpha: 0.26)
+            : Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => onSelected(value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: active ? Colors.white : Colors.white60,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

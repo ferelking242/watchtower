@@ -13,6 +13,7 @@ import 'package:watchtower/local_indexer/models/local_work.dart';
 import 'package:watchtower/modules/home/services/tmdb_discovery_service.dart';
 import 'package:watchtower/modules/home/widgets/tmdb_cards.dart';
 import 'package:watchtower/modules/media/app_ui_components.dart';
+import 'package:watchtower/modules/media/media_stream_requests.dart';
 import 'package:watchtower/modules/media/content_cards.dart';
 import 'package:watchtower/modules/more/settings/downloads/video_cover_thumb.dart';
 import 'package:watchtower/l10n/generated/app_localizations.dart';
@@ -459,10 +460,8 @@ class _DetailContentState extends State<_DetailContent> {
                                     }
                                   }
                                 : () => context.push(
-                                    '/flixSearch',
-                                    extra: FlixSearchPayload(
-                                      initialQuery: media.displayTitle,
-                                    ),
+                                    '/mediaInstantPlayer',
+                                    extra: tmdbMediaRequest(media: media),
                                   ),
                             icon: const Icon(Broken.play, size: 19),
                             label: Text(context.l10n.tmdb_watch),
@@ -1393,7 +1392,10 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
                   .map(
                     (episode) => Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: _EpisodeCard(episode: episode),
+                      child: _EpisodeCard(
+                        media: widget.media,
+                        episode: episode,
+                      ),
                     ),
                   )
                   .toList(growable: false),
@@ -1406,13 +1408,28 @@ class _EpisodesSectionState extends State<_EpisodesSection> {
 }
 
 class _EpisodeCard extends StatelessWidget {
+  final TmdbMedia media;
   final TmdbEpisode episode;
 
-  const _EpisodeCard({required this.episode});
+  const _EpisodeCard({required this.media, required this.episode});
 
   @override
   Widget build(BuildContext context) {
     final date = episode.airDate?.split('-').take(2).join('/');
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => context.push(
+          '/mediaInstantPlayer',
+          extra: tmdbMediaRequest(media: media, episode: episode),
+        ),
+        child: _buildCard(context, date),
+      ),
+    );
+  }
+
+  Widget _buildCard(BuildContext context, String? date) {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(

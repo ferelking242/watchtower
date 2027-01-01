@@ -11,7 +11,6 @@ import 'package:watchtower/models/track_preference.dart';
 import 'package:watchtower/models/track_search.dart';
 import 'package:watchtower/modules/anti_bot/cloudflare_challenge_screen.dart';
 import 'package:watchtower/modules/auth/auth_callback_screen.dart';
-import 'package:watchtower/modules/anime/anime_instant_player_screen.dart';
 import 'package:watchtower/modules/anime/anime_player_view.dart';
 import 'package:watchtower/modules/anime/anime_discovery_screen.dart';
 import 'package:watchtower/modules/anime/anime_directory_screen.dart';
@@ -70,7 +69,6 @@ import 'package:watchtower/modules/history/history_screen.dart';
 import 'package:watchtower/modules/library/main_library_screen.dart';
 import 'package:watchtower/modules/library/migration_import_screen.dart';
 import 'package:watchtower/modules/home/anilist_detail_screen.dart';
-import 'package:watchtower/modules/home/anime_episode_source_resolver.dart';
 import 'package:watchtower/modules/home/services/anilist_discovery_service.dart';
 import 'package:watchtower/modules/novel/novel_discovery_screen.dart';
 import 'package:watchtower/modules/music/music_discovery_screen.dart';
@@ -86,6 +84,9 @@ import 'package:watchtower/modules/home/widgets/tmdb_cards.dart';
 import 'package:watchtower/modules/media/media_hub_screen.dart';
 import 'package:watchtower/modules/media/media_home_widgets.dart';
 import 'package:watchtower/modules/search/tmdb_search_screen.dart';
+import 'package:watchtower/modules/media/media_instant_player_screen.dart';
+import 'package:watchtower/modules/media/media_stream_requests.dart';
+import 'package:watchtower/modules/home/services/media_stream_matching.dart';
 import 'package:watchtower/modules/media/tmdb_media_detail_screen.dart';
 import 'package:watchtower/modules/media/tmdb_people_screen.dart';
 import 'package:watchtower/modules/live_tv/screens/live_tv_screen.dart';
@@ -483,21 +484,17 @@ class RouterNotifier extends ChangeNotifier {
       name: "animePlayerView",
       builder: (id) => AnimePlayerView(episodeId: id),
     ),
-    _genericRoute<(AnilistMedia, AniZipEpisode)>(
-      name: "animeEpisodeResolver",
-      builder: (request) => AnimeEpisodeSourceResolver(
-        media: request.$1,
-        episode: request.$2,
-      ),
-    ),
-    // Direct playback of a hub episode: the route is the player, and the
+    // Direct playback of a hub item: the route *is* the player, and the
     // extension search runs behind the artwork while it opens.
     _genericRoute<(AnilistMedia, AniZipEpisode)>(
       name: "animeInstantPlayer",
-      builder: (request) => AnimeInstantPlayerScreen(
-        media: request.$1,
-        episode: request.$2,
+      builder: (request) => MediaInstantPlayerScreen(
+        request: animeEpisodeRequest(media: request.$1, episode: request.$2),
       ),
+    ),
+    _genericRoute<MediaStreamRequest>(
+      name: "mediaInstantPlayer",
+      builder: (request) => MediaInstantPlayerScreen(request: request),
     ),
     _genericRoute<int>(
       name: "novelReaderView",
