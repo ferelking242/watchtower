@@ -935,6 +935,17 @@ function extLog(level, msg) {
     sw.stop();
 
     if (promised.isError) {
+      // A request that never reached the server (DNS, TLS, socket, timeout) is
+      // a network failure, not an extension bug: report it as such so callers
+      // can retry it and so the log stops blaming the extension JS.
+      final transportError = transportErrorFromJsMessage(promised.stringResult);
+      if (transportError != null) {
+        _extError(
+          '$_id · $method NETWORK FAILED ${sw.elapsedMilliseconds}ms '
+          '← $transportError',
+        );
+        throw ExtensionTransportError(transportError);
+      }
       _extError(
         '$_id · $method FAILED ${sw.elapsedMilliseconds}ms '
         '← JS CRASH (bug in extension): ${promised.stringResult}',

@@ -62,7 +62,7 @@ Future<T> retry<T>(
     } catch (error) {
       final last = attempt >= attempts - 1;
       if (last ||
-          !_isTransient(error) ||
+          !isTransientError(error) ||
           !(policy.retryIf?.call(error) ?? true)) {
         rethrow;
       }
@@ -74,7 +74,10 @@ Future<T> retry<T>(
 
 /// Transient = worth retrying: network/socket errors, timeouts, and 5xx/429
 /// HTTP responses. Everything else (bad request, parse error, 404) fails fast.
-bool _isTransient(Object error) {
+///
+/// Public because the download queue needs the same verdict: a chapter whose
+/// metadata fetch died on a DNS blip is not a broken chapter.
+bool isTransientError(Object error) {
   if (error is TimeoutException) return true;
   if (error is HttpStatusException) return error.isTransient;
 

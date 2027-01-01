@@ -76,6 +76,7 @@ import 'package:watchtower/utils/extensions/string_extensions.dart';
 import 'package:watchtower/utils/headers.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/reg_exp_matcher.dart';
+import 'package:watchtower/utils/retry.dart';
 import 'package:watchtower/utils/utils.dart';
 import 'package:path/path.dart' as p;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -340,6 +341,42 @@ void _markRateLimited(int? id) {
     });
   } catch (_) {
     // Same policy as [_setDownloadStatus]: a corrupt row must not break the queue.
+  }
+}
+
+/// Consecutive transient-network parks, per chapter id.
+///
+/// An unreachable host must not turn into an infinite retry loop, so a chapter
+/// that keeps failing on the network falls back to the normal failure path
+/// after [_maxNetworkParks].
+final Map<int, int> _networkStrikes = <int, int>{};
+const int _maxNetworkParks = 3;
+
+/// Parks a row whose metadata fetch died on the network instead of on the
+/// chapter.
+///
+/// `waiting_network` is already the queue's "nothing is wrong, there is just no
+/// usable connection" state: the row stays pending, so the dispatch loop picks
+/// it up again on a later tick and the connectivity listener re-queues it the
+/// moment the link returns. Unlike `failed` it raises no notification, sets no
+/// red badge, and does not need a manual retry — which is exactly what a DNS
+/// blip deserves. Marking it failed is what used to kill a whole batch: every
+/// remaining chapter hit the same dead resolver and failed within seconds.
+void _parkWaitingNetwork(int? id) {
+  if (id == null) return;
+  try {
+    final download = isar.downloads.getSync(id);
+    if (download == null || download.isDownload == true) return;
+    isar.writeTxnSync(() {
+      isar.downloads.putSync(
+        download
+          ..isDownload = false
+          ..isStartDownload = true
+          ..status = 'waiting_network',
+      );
+    });
+  } catch (_) {
+    // Same policy as [_markRateLimited]: a corrupt row must not break the queue.
   }
 }
 
@@ -2707,6 +2744,10 @@ Future<void> downloadChapter(
     }
 
     String? fetchError;
+    // The raw failure, kept apart from [fetchError]: friendlyErrorMessage
+    // rewrites the message for the user and loses the transport detail the
+    // queue needs to tell "the network is down" from "this chapter is broken".
+    Object? fetchCause;
 
     if (itemType == ItemType.manga) {
       try {
@@ -2742,6 +2783,7 @@ Future<void> downloadChapter(
         log('[downloadChapter] timeout after 90s for chapterId=${chapter.id}');
       } catch (e, st) {
         fetchError = friendlyErrorMessage(e);
+        fetchCause = e;
         log('[downloadChapter][manga] getChapterPages error: $e', error: e, stackTrace: st);
       }
     } else if (itemType == ItemType.anime) {
@@ -2912,6 +2954,7 @@ Future<void> downloadChapter(
         log('[downloadChapter] timeout after 90s for chapterId=${chapter.id}');
       } catch (e, st) {
         fetchError = friendlyErrorMessage(e);
+        fetchCause = e;
         log('[downloadChapter][anime] getVideoList error: $e', error: e, stackTrace: st);
       }
     } else if (itemType == ItemType.novel && chapter.url != null) {
@@ -2958,6 +3001,35 @@ Future<void> downloadChapter(
         tag: LogTag.download,
       );
       log('[downloadChapter] aborting — fetch error: $fetchError');
+      // A failure the network caused is not a failure of this chapter: park the
+      // row so the queue retries it by itself instead of stamping it failed.
+      // This is the difference between "one DNS blip lost the chapter" and "one
+      // DNS blip lost the whole batch" — every following chapter hit the same
+      // dead resolver within the same second, and only a manual retry, seconds
+      // later, ever worked.
+      if (chapter.id != null &&
+          fetchCause != null &&
+          isTransientError(fetchCause)) {
+        final strikes = (_networkStrikes[chapter.id!] ?? 0) + 1;
+        if (strikes <= _maxNetworkParks) {
+          _networkStrikes[chapter.id!] = strikes;
+          _parkWaitingNetwork(chapter.id);
+          AppLogger.log(
+            '[ch:${chapter.id}] network failure ($strikes/$_maxNetworkParks) '
+            '— parked, the queue retries it without a manual tap: $fetchCause',
+            logLevel: LogLevel.warning,
+            tag: LogTag.download,
+          );
+          // Only the extension host may be unreachable; let the shared probe
+          // decide whether the app as a whole is offline (which parks every row
+          // and resumes them all when the link returns).
+          unawaited(ConnectivityService.instance.refresh());
+          callback?.call();
+          keepAlive.close();
+          return;
+        }
+        _networkStrikes.remove(chapter.id!);
+      }
       // A rate-limited extension refuses the *metadata* call (getChapterPages /
       // getVideoList), before any page URL exists. Without recording the
       // cooldown here, the queue fed the throttled source the next chapter on
@@ -3049,6 +3121,7 @@ Future<void> downloadChapter(
     // Store recovered URLs and headers before directory preparation or
     // transfer work so a forced stop does not discard the resume metadata.
     savePageUrls();
+    if (chapter.id != null) _networkStrikes.remove(chapter.id!);
 
     // ── Pause check after async URL fetch ────────────────────────────────────
     // If the user paused while we were fetching URLs (getChapterPages /

@@ -14,6 +14,39 @@ import 'package:http/http.dart' as http;
 // pour contourner les restrictions CORS des navigateurs.
 const _kWebProxyUrl = 'https://watchtower-proxy.aivos-dev.workers.dev/proxy';
 
+/// Prefix the JS `Client` shim puts on a transport error it throws.
+///
+/// The marker is what lets the Dart side tell "the request never reached the
+/// server" (DNS, TLS, socket, timeout) from "the extension's own JS failed".
+const String _kNetworkErrorMarker = 'WATCHTOWER_NETWORK:';
+
+/// A request the HTTP bridge could not complete.
+///
+/// It renders as the original transport message so every classifier in the app
+/// — `isTransientError`, `isOfflineContentError`, `friendlyErrorMessage` — sees
+/// the socket error it expects, and so a retry is possible.
+class ExtensionTransportError implements Exception {
+  ExtensionTransportError(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => reason;
+}
+
+/// Transport reason carried by a QuickJS error message, or null when the
+/// failure came from the extension itself.
+String? transportErrorFromJsMessage(String message) {
+  final index = message.indexOf(_kNetworkErrorMarker);
+  if (index < 0) return null;
+  final reason = message
+      .substring(index + _kNetworkErrorMarker.length)
+      .split('\n')
+      .first
+      .trim();
+  return reason.isEmpty ? 'network request failed' : reason;
+}
+
 class JsHttpClient {
   late JavascriptRuntime runtime;
   final int? sourceId;
@@ -91,6 +124,20 @@ class JsHttpClient {
       );
     });
     runtime.evaluate('''
+// A transport failure (DNS, TLS, socket, timeout) is not an empty document.
+// The Dart bridge cannot throw across the FFI boundary — flutter_qjs would
+// hand `undefined` back to `JSON.parse` — so it answers with a valid payload
+// carrying `statusCode: 0` and the reason. Turning that payload into an
+// exception here is what lets an extension (and therefore the app) see the
+// failure: without it `await Client.get(url)` resolves with an empty body, the
+// scraper finds no image, and a DNS blip is reported as "0 pages".
+function __wtParseResponse(result) {
+    const res = JSON.parse(result);
+    if (res && res.statusCode === 0 && res.transportError) {
+        throw new Error("WATCHTOWER_NETWORK: " + res.transportError);
+    }
+    return res;
+}
 class Client {
     constructor(reqcopyWith) {
         this.reqcopyWith = reqcopyWith;
@@ -101,7 +148,7 @@ class Client {
             "http_head",
             JSON.stringify([null, this.reqcopyWith, url, headers])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
     async get(url, headers) {
         headers = headers;
@@ -109,7 +156,7 @@ class Client {
             "http_get",
             JSON.stringify([null, this.reqcopyWith, url, headers])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
     async post(url, headers, body) {
         headers = headers;
@@ -117,7 +164,7 @@ class Client {
             "http_post",
             JSON.stringify([null, this.reqcopyWith, url, headers, body])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
     async put(url, headers, body) {
         headers = headers;
@@ -125,7 +172,7 @@ class Client {
             "http_put",
             JSON.stringify([null, this.reqcopyWith, url, headers, body])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
     async delete(url, headers, body) {
         headers = headers;
@@ -133,7 +180,7 @@ class Client {
             "http_delete",
             JSON.stringify([null, this.reqcopyWith, url, headers, body])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
     async patch(url, headers, body) {
         headers = headers;
@@ -141,7 +188,7 @@ class Client {
             "http_patch",
             JSON.stringify([null, this.reqcopyWith, url, headers, body])
         );
-        return JSON.parse(result);
+        return __wtParseResponse(result);
     }
 }
 ''');
@@ -278,6 +325,7 @@ Future<String> _toHttpResponse(
         false) {
       request.body = json.encode(body);
       request.headers.addAll(headers ?? {});
+      requestStarted = true;
       final response = await ExtensionHttpTrace.run(
         traceId,
         () => client.send(request),
@@ -530,6 +578,12 @@ Future<String> _toHttpResponse(
     // sendMessage(), which then makes JSON.parse() throw
     // "SyntaxError: Unexpected end of JSON input", which Dart catches as a
     // FormatException when it tries to jsonDecode that error string.
+    //
+    // `transportError` is what keeps the failure honest: the `Client` shim in
+    // JS turns it into a thrown Error, so the extension cannot parse the empty
+    // body below as "this page has no images" and report success with 0 pages.
+    // Without it a DNS/TLS/socket failure was indistinguishable from an empty
+    // chapter, which is how a network blip was reported as an extension bug.
     return jsonEncode({
       'body': '',
       'statusCode': 0,
@@ -537,6 +591,7 @@ Future<String> _toHttpResponse(
       'isRedirect': false,
       'persistentConnection': false,
       'reasonPhrase': 'Error: $e',
+      'transportError': requestStarted ? e.toString() : null,
       'request': {
         'contentLength': null,
         'finalized': false,

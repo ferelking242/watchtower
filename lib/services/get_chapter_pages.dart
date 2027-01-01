@@ -23,6 +23,7 @@ import 'package:watchtower/utils/reg_exp_matcher.dart';
 import 'package:watchtower/modules/more/providers/incognito_mode_state_provider.dart';
 import 'package:watchtower/utils/log/logger.dart';
 import 'package:watchtower/utils/chapter_link.dart';
+import 'package:watchtower/utils/retry.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'get_chapter_pages.g.dart';
 
@@ -197,10 +198,23 @@ Future<GetChapterPagesModel> getChapterPages(
           tag: LogTag.page,
         );
         final sw = Stopwatch()..start();
-        pageUrls = await getIsolateService.get<List<PageUrl>>(
-          url: chapter.url!,
-          source: source,
-          serviceType: 'getPageList',
+        // A page list costs one request. A DNS hiccup, a dropped TLS handshake
+        // or a socket reset therefore used to lose the whole chapter (and, in
+        // the download queue, the rest of the batch), while a manual retry a
+        // second later worked. Absorb those transient failures here instead of
+        // surfacing them: only a failure that survives the backoff is a real
+        // one, and then it is reported as a network error, not as "0 pages".
+        pageUrls = await retry(
+          () => getIsolateService.get<List<PageUrl>>(
+            url: chapter.url!,
+            source: source,
+            serviceType: 'getPageList',
+          ),
+          policy: const RetryPolicy(
+            attempts: 4,
+            baseDelay: Duration(milliseconds: 700),
+            maxDelay: Duration(seconds: 6),
+          ),
         );
         sw.stop();
 
