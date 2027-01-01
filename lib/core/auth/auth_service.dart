@@ -448,7 +448,9 @@ class AuthService {
     );
 
     try {
-      final response = await _repository!.exchangeCodeForSession(code);
+      final response = await _repository!
+          .exchangeCodeForSession(code)
+          .timeout(const Duration(seconds: 20));
       _logAuth('PKCE exchange succeeded');
       await _storage?.removeCodeVerifier();
       return AuthOutcome.success(user: response.session.user);
