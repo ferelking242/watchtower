@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,74 +10,200 @@ import 'package:watchtower/providers/l10n_providers.dart';
 
 /// Wraps a library entry so the configured left/right swipe actions run.
 ///
-/// Defaults, per the "Comportement" settings: a rightward swipe marks the entry
-/// as read and the opposite swipe marks its first unread chapter. "Aucun(e)"
-/// disables the gesture for that side. The card is never dismissed — the swipe
-/// fires the action and snaps back, so the entry stays visible.
-class LibrarySwipeWrapper extends ConsumerWidget {
+/// The card follows the finger with resistance and stays offset while the
+/// action runs, then springs back. It never leaves the list, so the entry
+/// remains visible after a mark-as-read or a delete confirmation.
+class LibrarySwipeWrapper extends ConsumerStatefulWidget {
   const LibrarySwipeWrapper({
     super.key,
     required this.manga,
     required this.child,
+    this.borderRadius = 5,
+    this.backgroundInsetBottom = 0,
   });
 
   final Manga manga;
   final Widget child;
+  final double borderRadius;
+
+  /// Keeps the action colour behind the cover only; the caption below stays
+  /// transparent instead of turning into a long rectangular slab.
+  final double backgroundInsetBottom;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final leftAction = ref.watch(librarySwipeLeftProvider);
-    final rightAction = ref.watch(librarySwipeRightProvider);
+  ConsumerState<LibrarySwipeWrapper> createState() =>
+      _LibrarySwipeWrapperState();
+}
 
-    Future<void> run(int action) async {
-      await runLibrarySwipeAction(ref, manga, action, context: context);
-      // No manual `ref.invalidate` here: the action writes through Isar, and
-      // both providers below are `.watch()` streams that re-emit on that write.
-      // Invalidating them forced a teardown/re-subscription of the whole
-      // library stream — i.e. a synchronous read of every chapter plus a full
-      // re-sort on the UI isolate — on every swipe.
+class _LibrarySwipeWrapperState extends ConsumerState<LibrarySwipeWrapper>
+    with SingleTickerProviderStateMixin {
+  final ValueNotifier<double> _offset = ValueNotifier<double>(0);
+  late final AnimationController _settle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  Animation<double>? _tween;
+  double _width = 1;
+  bool _busy = false;
+  int _left = 2;
+  int _right = 2;
+
+  @override
+  void initState() {
+    super.initState();
+    _settle.addListener(() {
+      final tween = _tween;
+      if (tween != null) _offset.value = tween.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    _offset.dispose();
+    super.dispose();
+  }
+
+  Future<void> _animateTo(
+    double target, {
+    Duration duration = const Duration(milliseconds: 220),
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    _settle.stop();
+    _tween = Tween<double>(begin: _offset.value, end: target).animate(
+      CurvedAnimation(parent: _settle, curve: curve),
+    );
+    _settle.duration = duration;
+    _settle.reset();
+    final done = Completer<void>();
+    _settle.forward().whenComplete(() {
+      if (!done.isCompleted) done.complete();
+    });
+    return done.future;
+  }
+
+  void _onDragStart(DragStartDetails _) {
+    if (_busy) return;
+    _settle.stop();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (_busy) return;
+    final left = _left;
+    final right = _right;
+    var next = _offset.value + details.delta.dx;
+    if (next > 0 && right == 2) next = 0;
+    if (next < 0 && left == 2) next = 0;
+
+    final threshold = _width * 0.2;
+    final resisted = next.abs() <= threshold
+        ? next
+        : next.sign * (threshold + (next.abs() - threshold) * 0.35);
+    final limit = _width * 0.55;
+    _offset.value = resisted.clamp(-limit, limit);
+  }
+
+  Future<void> _onDragEnd(DragEndDetails details) async {
+    if (_busy) return;
+    final dx = _offset.value;
+    final velocity = details.velocity.pixelsPerSecond.dx;
+    final action = dx > 0 ? _right : _left;
+    final fastEnough = velocity.abs() > 520 && velocity.sign == dx.sign;
+    final farEnough = dx.abs() >= _width * 0.22;
+
+    if (action == 2 || dx == 0 || (!farEnough && !fastEnough)) {
+      await _animateTo(0);
+      return;
     }
 
-    return Dismissible(
-      key: ValueKey('library-swipe-${manga.id}-${manga.itemType.name}'),
-      direction: _directionFor(leftAction, rightAction),
-      dismissThresholds: const {
-        DismissDirection.startToEnd: 0.25,
-        DismissDirection.endToStart: 0.25,
-      },
-      confirmDismiss: (direction) async {
-        // `startToEnd` is a swipe towards the right edge, `endToStart` towards
-        // the left one. The configured "right" action must therefore run on a
-        // rightward swipe — the mapping used to be the other way round.
-        final action = direction == DismissDirection.startToEnd
-            ? rightAction
-            : leftAction;
-        await run(action);
-        // Never actually dismiss: the action is the whole point.
-        return false;
-      },
-      background: _SwipeBackground(
-        alignment: Alignment.centerLeft,
-        action: rightAction,
-      ),
-      secondaryBackground: _SwipeBackground(
-        alignment: Alignment.centerRight,
-        action: leftAction,
-      ),
-      child: child,
+    _busy = true;
+    await _animateTo(
+      dx.sign * _width * 0.42,
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOutCubic,
+    );
+    if (!mounted) return;
+
+    await runLibrarySwipeAction(
+      ref,
+      widget.manga,
+      action,
+      context: context,
+    );
+    if (!mounted) return;
+
+    _busy = false;
+    await _animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutBack,
     );
   }
 
-  static DismissDirection _directionFor(int left, int right) {
-    final leftEnabled = left != 2;
-    final rightEnabled = right != 2;
-    if (leftEnabled && rightEnabled) return DismissDirection.horizontal;
-    // `startToEnd` is the rightward swipe and drives the *right* action, so a
-    // left-only configuration must expose `endToStart` (and vice versa). These
-    // were swapped, which made a lone enabled side run the disabled one.
-    if (leftEnabled) return DismissDirection.endToStart;
-    if (rightEnabled) return DismissDirection.startToEnd;
-    return DismissDirection.none;
+  void _onDragCancel() {
+    if (!_busy) _animateTo(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _left = ref.watch(librarySwipeLeftProvider);
+    _right = ref.watch(librarySwipeRightProvider);
+    final left = _left;
+    final right = _right;
+    if (left == 2 && right == 2) return widget.child;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth.isFinite && constraints.maxWidth > 0) {
+          _width = constraints.maxWidth;
+        }
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: _onDragStart,
+          onHorizontalDragUpdate: _onDragUpdate,
+          onHorizontalDragEnd: _onDragEnd,
+          onHorizontalDragCancel: _onDragCancel,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _offset,
+            builder: (context, dx, _) {
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  _background(dx),
+                  Transform.translate(
+                    offset: Offset(dx, 0),
+                    child: RepaintBoundary(child: widget.child),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _background(double dx) {
+    final action = dx >= 0 ? _right : _left;
+    if (action == 2) return const SizedBox.shrink();
+    final progress = (_offset.value.abs() / (_width * 0.22)).clamp(0.0, 1.0);
+    return Positioned.fill(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: widget.backgroundInsetBottom),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+          child: Opacity(
+            opacity: progress,
+            child: _SwipeBackground(
+              alignment: dx >= 0
+                  ? Alignment.centerLeft
+                  : Alignment.centerRight,
+              action: action,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -101,10 +229,8 @@ class _SwipeBackground extends StatelessWidget {
       9 => Icons.delete_outline,
       _ => Icons.check,
     };
-    // The background sits behind the card, so the icon/text must mirror the
-    // swipe direction to stay on the leading edge of the gesture.
     final mirrored = alignment == Alignment.centerRight;
-    final destructive = action == 7 || action == 9;
+    final destructive = action == 9;
     return Container(
       alignment: alignment,
       padding: const EdgeInsets.symmetric(horizontal: 16),

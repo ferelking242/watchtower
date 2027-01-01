@@ -1,5 +1,5 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:watchtower/modules/library/providers/library_filter_provider.dart';
 import 'package:watchtower/modules/library/providers/library_state_provider.dart';
@@ -58,6 +58,7 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
       builder: (context, ref, child) {
         final l10n = l10nLocalizations(context)!;
         final itemType = widget.itemType;
+        final isWatch = itemType == ItemType.anime;
         final showUnread = ref.watch(libraryShowUnreadChaptersProvider);
         final overlay = ref.watch(libraryOverlayProvider);
         final isPicking =
@@ -102,16 +103,19 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
         final maxTileWidth = gridSize == 1
             ? 240.0
             : (widget.isComfortableGrid ? 210.0 : (isTv ? 260.0 : 200.0));
-        // Portrait poster plus the two-line caption below it. Computing the
-        // ratio from the real tile width keeps the cover at 2:3 whether the
-        // grid is 2 or 3 columns wide.
+        // The caption sits below the cover now, so the tile keeps the real
+        // cover ratio instead of stretching it to make room for the title.
+        // Watch entries use a 16:9 thumb; the other types keep 2:3 posters.
         final rawPosterTileWidth =
             (MediaQuery.of(context).size.width - 40 - 8 * (gridSize - 1)) /
             gridSize;
         final posterTileWidth = rawPosterTileWidth > maxTileWidth
             ? maxTileWidth
             : rawPosterTileWidth;
-        final posterRatio = posterTileWidth / (posterTileWidth * 1.5 + 48);
+        final captionHeight = isWatch ? 46.0 : 62.0;
+        final coverRatio = isWatch ? 9 / 16 : 1.5;
+        final posterRatio =
+            posterTileWidth / (posterTileWidth * coverRatio + captionHeight);
         // Landscape thumbnails, like the video cards on a streaming site. The
         // comfortable grid is taller because it also carries the title strip;
         // cover-only has no strip, so it can stay a clean 16:9.
@@ -143,15 +147,18 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
               Status.ongoing => l10n.ongoing,
               _ => null,
             };
-            final subtitle = widget.reotakuLayout
+            final subtitle = widget.reotakuLayout && !isWatch
                 ? [progress, statusLabel].whereType<String>().join(' · ')
                 : null;
+            final showCaption = widget.reotakuLayout;
 
             return Builder(
               builder: (context) {
                 bool isLocalArchive = entry.isLocalArchive ?? false;
                 return LibrarySwipeWrapper(
                   manga: entry,
+                  borderRadius: widget.reotakuLayout ? 14 : 5,
+                  backgroundInsetBottom: showCaption ? captionHeight : 0,
                   child: Padding(
                     padding: EdgeInsets.all(widget.reotakuLayout ? 0 : 2),
                     child: CoverViewWidget(
@@ -160,16 +167,20 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                       showSelectionBadge:
                           widget.reotakuLayout && isPicking,
                       isSelected: widget.mangaIdsList.contains(entry.id),
+                      imageFit: isWatch ? BoxFit.contain : BoxFit.cover,
                       bottomTextWidget: BottomTextWidget(
-                        maxLines: 1,
+                        maxLines: showCaption ? 2 : 1,
                         text: entry.name!,
                         subtitle: subtitle,
                         fontSize: widget.reotakuLayout ? 14 : 12,
                         titlePadding: widget.reotakuLayout ? 0 : 5,
                         titleTopPadding: widget.reotakuLayout ? 10 : 0,
-                        isComfortableGrid: widget.isComfortableGrid,
+                        isComfortableGrid: showCaption,
+                        onTap: showCaption
+                            ? () => _copyName(context, entry)
+                            : null,
                       ),
-                      isComfortableGrid: widget.isComfortableGrid,
+                      isComfortableGrid: showCaption,
                       image: entry.hasCustomCover
                           ? coverMemoryImage(
                               entry.customCoverImage as Uint8List,
@@ -432,6 +443,7 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
                           ],
                         ),
                         if (!widget.isComfortableGrid &&
+                            !widget.reotakuLayout &&
                             !widget.isCoverOnlyGrid)
                           BottomTextWidget(text: entry.name!),
                         if (widget.continueReaderBtn)
@@ -453,6 +465,20 @@ class _LibraryGridViewWidgetState extends State<LibraryGridViewWidget> {
         );
       },
     );
+  }
+
+  void _copyName(BuildContext context, Manga entry) {
+    final name = entry.name ?? '';
+    if (name.isEmpty) return;
+    Clipboard.setData(ClipboardData(text: name));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Nom copié : $name'),
+          duration: const Duration(milliseconds: 1100),
+        ),
+      );
   }
 
   void _toggleSelection(WidgetRef ref, Manga entry) {

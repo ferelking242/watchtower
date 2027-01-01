@@ -49,6 +49,12 @@ class LibraryListViewWidget extends ConsumerWidget {
         .watch(installedSourceKeysProvider)
         .asData
         ?.value;
+    final isWatch =
+        entriesManga.isNotEmpty &&
+        entriesManga.first.itemType == ItemType.anime;
+    final rowHeight = isWatch ? 104.0 : 132.0;
+    final coverWidth = isWatch ? 170.0 : 96.0;
+    final coverHeight = isWatch ? 96.0 : 132.0;
 
     return SuperListViewWidget(
       itemCount: entriesManga.length,
@@ -114,7 +120,7 @@ class LibraryListViewWidget extends ConsumerWidget {
                         // A list row is the "read the titles" mode: the cover
                         // has to stay legible next to three lines of text, so
                         // it is taller than the old 120 px strip.
-                        height: 132,
+                        height: rowHeight,
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -125,16 +131,23 @@ class LibraryListViewWidget extends ConsumerWidget {
                               child: Row(
                                 children: [
                                   SizedBox(
-                                    width: 96,
-                                    height: 132,
+                                    width: coverWidth,
+                                    height: coverHeight,
                                     child: ClipRRect(
                                       borderRadius: BorderRadius.circular(6),
                                       child: Stack(
                                         fit: StackFit.expand,
                                         children: [
                                           const CoverShimmer(),
+                                          ColoredBox(
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.surfaceContainerHighest,
+                                          ),
                                           Image(
-                                            fit: BoxFit.cover,
+                                            fit: isWatch
+                                                ? BoxFit.contain
+                                                : BoxFit.cover,
                                             image:
                                                 entry.hasCustomCover
                                                 ? coverMemoryImage(
@@ -235,7 +248,7 @@ class LibraryListViewWidget extends ConsumerWidget {
                                           Expanded(
                                             child: Text(
                                               entry.name!,
-                                              maxLines: 3,
+                                              maxLines: isWatch ? 2 : 3,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
                                                 fontSize: 16,

@@ -199,6 +199,9 @@ class SeasonEpisodeStrategy implements MediaMatchStrategy {
     this.episode,
   });
 
+  @override
+  Future<void> prepare(WidgetRef ref) async {}
+
   /// The hub already ordered the spellings (local title, English, original),
   /// which is also the order a catalogue of any language should be probed with.
   /// Nothing to load: the hub already gave every title spelling it knows.
@@ -444,4 +447,29 @@ EpisodeMarker? episodeMarker(String? name, String? url) {
 int? yearOf(String? text) {
   final match = _yearRegex.firstMatch(text ?? '');
   return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+/// Resolution of a quality label, 0 when the extension did not say.
+int qualityRank(String? quality) {
+  final value = (quality ?? '').trim().toLowerCase();
+  if (value.isEmpty) return 0;
+  final resolution = RegExp(r'(\d{3,4})').firstMatch(value);
+  if (resolution != null) {
+    final parsed = int.tryParse(resolution.group(1)!) ?? 0;
+    if (parsed >= 240) return parsed;
+  }
+  if (value.contains('4k') || value.contains('uhd')) return 2160;
+  if (value.contains('full hd') || value.contains('fhd')) return 1080;
+  if (value.contains('hd')) return 720;
+  if (value.contains('sd')) return 480;
+  return 0;
+}
+
+/// Best link first, keeping the extension's order for equal resolutions.
+List<Video> rankVideos(List<Video> videos) {
+  final ranked = List<Video>.of(videos);
+  ranked.sort(
+    (a, b) => qualityRank(b.quality).compareTo(qualityRank(a.quality)),
+  );
+  return ranked;
 }

@@ -208,24 +208,71 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
           color: const Color.fromRGBO(120, 120, 128, 0.24),
           borderRadius: BorderRadius.circular(22),
         ),
-        child: PageView(
-          controller: _tabPageController,
-          physics: const PageScrollPhysics(),
-          clipBehavior: Clip.none,
-          onPageChanged: _onTabPageChanged,
-          children: [
-            for (var page = 0; page < 2; page++)
-              Row(
-                children: [
-                  for (var i = page * 3; i < page * 3 + 3; i++)
-                    Expanded(
-                      child: _buildTabButton(i, l10n, cs, entries),
-                    ),
-                ],
-              ),
-          ],
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(19),
+          child: PageView(
+            controller: _tabPageController,
+            physics: const PageScrollPhysics(),
+            clipBehavior: Clip.hardEdge,
+            onPageChanged: _onTabPageChanged,
+            children: [
+              for (var page = 0; page < 2; page++)
+                _buildTabPage(page, l10n, cs, entries),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTabPage(
+    int page,
+    dynamic l10n,
+    ColorScheme cs,
+    Map<ItemType, List<Manga>> entries,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tabWidth = constraints.maxWidth / 3;
+        final selected =
+            _selectedTab ~/ 3 == page ? _selectedTab % 3 : 0;
+        return Stack(
+          children: [
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              left: selected * tabWidth,
+              top: 0,
+              bottom: 0,
+              width: tabWidth,
+              child: IgnorePointer(
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    borderRadius: BorderRadius.circular(19),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                for (var i = page * 3; i < page * 3 + 3; i++)
+                  Expanded(
+                    child: _buildTabButton(i, l10n, cs, entries),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -239,34 +286,24 @@ class _MainLibraryScreenState extends ConsumerState<MainLibraryScreen> {
     final active = _selectedTab == index;
     final key = _tabKeys.putIfAbsent(index, () => GlobalKey());
 
-    final button = AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+    final button = SizedBox(
       height: 40,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: active ? cs.primary : Colors.transparent,
-        borderRadius: BorderRadius.circular(19),
-        boxShadow: active
-            ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.22),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ]
-            : null,
-      ),
       child: Center(
-        child: Text(
-          _tabLabel(l10n, type, index),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            letterSpacing: -0.1,
-            color: active ? cs.onPrimary : cs.onSurface,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              _tabLabel(l10n, type, index),
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                letterSpacing: -0.1,
+                color: active ? cs.onPrimary : cs.onSurface,
+              ),
+            ),
           ),
         ),
       ),

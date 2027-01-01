@@ -843,6 +843,9 @@ class RouterNotifier extends ChangeNotifier {
     // the menu closes and the destination fades in, so entering and coming back
     // feel the same and nothing appears to be pushed.
     final bool useMenuFade = menuFadeRoutes.contains(name);
+    final bool useFastFade =
+        fastFadeRoutes.contains(name) &&
+        (kIsWeb || !(Platform.isIOS || Platform.isMacOS));
 
     return GoRoute(
       path: path ?? (name != null ? "/$name" : "/"),
@@ -859,6 +862,11 @@ class RouterNotifier extends ChangeNotifier {
             )
           : useMenuFade
           ? (context, state) => menuFadePage(
+              key: state.pageKey,
+              child: buildRoute(context, state),
+            )
+          : useFastFade
+          ? (context, state) => fastFadePage(
               key: state.pageKey,
               child: buildRoute(context, state),
             )
@@ -884,6 +892,10 @@ Page transitionPage({required LocalKey key, required child}) {
 /// Duration of the top-level menu cross-fade.
 const Duration menuFadeDuration = Duration(milliseconds: 180);
 
+/// Detail pages open with a short fade instead of the heavier platform push;
+/// video titles need to reach the player without a visible transition hitch.
+const Set<String> fastFadeRoutes = {'mangaReaderDetail'};
+
 /// Top-level destinations reached from the menu overlay (dock menu, overflow
 /// entries and the static routes it lists). They are siblings rather than a
 /// stack, so they cross-fade instead of sliding/zooming like a real push.
@@ -904,6 +916,27 @@ const Set<String> menuFadeRoutes = {
   'settings',
   'trackerLibrary',
 };
+
+/// A short fade used for detail pages that lead straight into the player.
+CustomTransitionPage<void> fastFadePage({
+  required LocalKey key,
+  required Widget child,
+}) {
+  return CustomTransitionPage<void>(
+    key: key,
+    transitionDuration: const Duration(milliseconds: 170),
+    reverseTransitionDuration: const Duration(milliseconds: 150),
+    child: child,
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(opacity: curved, child: child);
+    },
+  );
+}
 
 /// A quick cross-fade for top-level destinations reached from the menu/dock.
 ///

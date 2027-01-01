@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:watchtower/utils/extensions/build_context_extensions.dart';
@@ -12,6 +11,7 @@ class CoverViewWidget extends StatelessWidget {
   final bool showSelectionBadge;
   final bool isSelected;
   final Widget? bottomTextWidget;
+  final BoxFit imageFit;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onSecondaryTap;
@@ -23,6 +23,7 @@ class CoverViewWidget extends StatelessWidget {
     this.showSelectionBadge = false,
     this.isSelected = false,
     this.bottomTextWidget,
+    this.imageFit = BoxFit.cover,
     required this.onTap,
     this.image,
     this.onLongPress,
@@ -104,41 +105,28 @@ class CoverViewWidget extends StatelessWidget {
                         ? isComfortableGrid
                               ? Column(children: [...children, bottomTextWidget!])
                               : Stack(children: children)
-                        : kIsWeb
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              const CoverShimmer(),
-                              Positioned.fill(
-                                child: Image(
-                                  image: image!,
-                                  fit: BoxFit.cover,
-                                  frameBuilder: (context, child, frame, sync) =>
-                                      sync || frame != null
-                                      ? child
-                                      : const SizedBox.shrink(),
-                                  errorBuilder: (_, _, _) => const ColoredBox(
-                                    color: Color(0xFF1C1C1E),
-                                  ),
-                                ),
-                              ),
-                              Stack(children: children),
-                              ?selectionBadge,
-                            ],
-                          )
                         : Stack(
                             fit: StackFit.expand,
                             children: [
                               const CoverShimmer(),
-                              Image(
-                                image: image!,
-                                fit: BoxFit.cover,
-                                frameBuilder: (context, child, frame, sync) =>
-                                    sync || frame != null
-                                    ? child
-                                    : const SizedBox.shrink(),
-                                errorBuilder: (_, _, _) => const ColoredBox(
-                                  color: Color(0xFF1C1C1E),
+                              Positioned.fill(
+                                child: ColoredBox(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.surfaceContainerHighest,
+                                  child: Image(
+                                    image: image!,
+                                    fit: imageFit,
+                                    frameBuilder:
+                                        (context, child, frame, sync) =>
+                                            sync || frame != null
+                                            ? child
+                                            : const SizedBox.shrink(),
+                                    errorBuilder: (_, _, _) =>
+                                        const ColoredBox(
+                                          color: Color(0xFF1C1C1E),
+                                        ),
+                                  ),
                                 ),
                               ),
                               Stack(children: children),
