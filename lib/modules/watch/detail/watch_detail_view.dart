@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter/material.dart';
 import 'package:watchtower/providers/l10n_providers.dart';
@@ -165,6 +166,15 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
   @override
   void initState() {
     super.initState();
+    // A watch entry is a video first: open on the fullscreen landscape
+    // surface instead of the portrait detail column. The details button in
+    // landscape unlocks portrait when the user actually wants metadata.
+    if (_isMobile) {
+      SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    }
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(_onTabChanged);
     _player = WatchInlinePlayer();
@@ -265,9 +275,17 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
     }
   }
 
+  bool get _isMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   void dispose() {
-    // Restore system UI when leaving the page
+    // Restore system UI and the portrait layout when leaving the player page.
+    if (_isMobile) {
+      SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    }
     SystemChrome.setEnabledSystemUIMode(
       SystemUiMode.manual,
       overlays: SystemUiOverlay.values,
@@ -742,43 +760,72 @@ class _WatchDetailViewState extends ConsumerState<WatchDetailView>
     );
   }
 
+  /// Lets the user rotate back to portrait to read the title details.
+  void _unlockPortrait() {
+    if (!_isMobile) return;
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
   // ─── LANDSCAPE — fullscreen player ──────────────────────────────────────────
 
   Widget _buildLandscape(List<Chapter> chapters) {
-    if (_player.hasVideoUrl) {
-      return SizedBox.expand(child: _player.buildFullscreenPlayer());
-    }
-    return Stack(
-      children: [
-        SizedBox.expand(child: _buildBannerImageOnly()),
-        // Failure feedback must also appear in landscape: a failed load used to
-        // silently leave the cover on screen with no way to retry. A Cloudflare
-        // refusal is handled in the "Cloudflare" tab, never over the video.
-        if (_player.loadFailed)
-          _PlayerFailureOverlay(
-            message: _player.lastLoadError ?? context.l10n.player_load_failed,
-            retryLabel: context.l10n.player_retry,
-            onRetry: () => _retryLoadedEpisode(chapters),
-            onChallenge: _challengeTabVisible ? () => _selectTab(_challengeTabIndex) : null,
-          ),
-        if (_playerToastMsg != null)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 24,
-            child: _PlayerToast(message: _playerToastMsg!),
-          ),
-        SafeArea(
-          child: Row(
-            children: [
-              IconButton(
-                icon: const Icon(Broken.arrow_left_2, color: Colors.white),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-        ),
-      ],
+    final showPlayer = _player.hasVideoUrl;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: showPlayer
+          ? SizedBox.expand(
+              key: const ValueKey('watch-player'),
+              child: _player.buildFullscreenPlayer(),
+            )
+          : Stack(
+              key: const ValueKey('watch-cover'),
+              fit: StackFit.expand,
+              children: [
+                SizedBox.expand(child: _buildBannerImageOnly()),
+                // Failure feedback must also appear in landscape: a failed load used to
+                // silently leave the cover on screen with no way to retry. A Cloudflare
+                // refusal is handled in the "Cloudflare" tab, never over the video.
+                if (_player.loadFailed)
+                  _PlayerFailureOverlay(
+                    message: _player.lastLoadError ?? context.l10n.player_load_failed,
+                    retryLabel: context.l10n.player_retry,
+                    onRetry: () => _retryLoadedEpisode(chapters),
+                    onChallenge: _challengeTabVisible ? () => _selectTab(_challengeTabIndex) : null,
+                  ),
+                if (_playerToastMsg != null)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 24,
+                    child: _PlayerToast(message: _playerToastMsg!),
+                  ),
+                SafeArea(
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Broken.arrow_left_2, color: Colors.white),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Détails',
+                        icon: const Icon(
+                          Icons.info_outline_rounded,
+                          color: Colors.white,
+                        ),
+                        onPressed: _unlockPortrait,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
     );
   }
 

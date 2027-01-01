@@ -12,6 +12,7 @@ class BottomTextWidget extends StatelessWidget {
   final bool? isTorrent;
   final double titlePadding;
   final double titleTopPadding;
+  final VoidCallback? onTap;
   const BottomTextWidget({
     super.key,
     required this.text,
@@ -24,10 +25,40 @@ class BottomTextWidget extends StatelessWidget {
     this.isTorrent = false,
     this.titlePadding = 5,
     this.titleTopPadding = 0,
+    this.onTap,
   });
+
+  Widget _title(String value, TextStyle style) {
+    final title = Text(
+      value,
+      style: style,
+      maxLines: (isTorrent ?? false) ? 8 : maxLines,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.start,
+    );
+    if (onTap == null) return title;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: title,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final color = textColor ?? context.textColor;
+    final titleStyle = TextStyle(
+      fontSize: fontSize,
+      height: 1.25,
+      fontWeight: isComfortableGrid ? FontWeight.w600 : FontWeight.w400,
+      color: isComfortableGrid ? color : textColor ?? Colors.white,
+      shadows: isComfortableGrid
+          ? null
+          : const <Shadow>[
+              Shadow(offset: Offset(0.5, 0.9), blurRadius: 3.0),
+            ],
+    );
+
     return isComfortableGrid
         ? Padding(
             padding: EdgeInsets.only(
@@ -42,18 +73,7 @@ class BottomTextWidget extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: fontSize,
-                          height: 1.25,
-                          fontWeight: FontWeight.w600,
-                          color: textColor ?? context.textColor,
-                        ),
-                        maxLines: isTorrent! ? 8 : maxLines,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.start,
-                      ),
+                      _title(text, titleStyle),
                       if (subtitle != null)
                         Text(
                           subtitle!,
@@ -61,9 +81,7 @@ class BottomTextWidget extends StatelessWidget {
                             fontSize: (fontSize ?? 12) - 2,
                             height: 1.3,
                             fontWeight: FontWeight.w500,
-                            color: (textColor ?? context.textColor).withValues(
-                              alpha: 0.55,
-                            ),
+                            color: color.withValues(alpha: 0.55),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -86,24 +104,18 @@ class BottomTextWidget extends StatelessWidget {
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(left: 5, bottom: 5),
-                        child: Text(
+                        child: _title(
                           text,
-                          style: TextStyle(
+                          titleStyle.copyWith(
                             fontSize: 13.0,
                             color: textColor ?? Colors.white,
-                            shadows: const <Shadow>[
-                              Shadow(offset: Offset(0.5, 0.9), blurRadius: 3.0),
-                            ],
                           ),
-                          maxLines: isTorrent! ? 8 : maxLines,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.start,
                         ),
                       ),
                     ],
                   )
                 : Container(
-                    height: isTorrent! ? 200 : 70,
+                    height: (isTorrent ?? false) ? 200 : 70,
                     decoration: BoxDecoration(
                       color: Theme.of(context).scaffoldBackgroundColor,
                       gradient: LinearGradient(
@@ -122,21 +134,12 @@ class BottomTextWidget extends StatelessWidget {
                       children: [
                         Padding(
                           padding: const EdgeInsets.only(left: 5, bottom: 5),
-                          child: Text(
+                          child: _title(
                             text,
-                            style: TextStyle(
+                            titleStyle.copyWith(
                               fontSize: 13.0,
                               color: textColor ?? Colors.white,
-                              shadows: const <Shadow>[
-                                Shadow(
-                                  offset: Offset(0.5, 0.9),
-                                  blurRadius: 3.0,
-                                ),
-                              ],
                             ),
-                            maxLines: isTorrent! ? 8 : maxLines,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.start,
                           ),
                         ),
                       ],
