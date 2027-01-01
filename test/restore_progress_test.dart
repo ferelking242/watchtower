@@ -5,10 +5,36 @@ import 'package:watchtower/modules/more/data_and_storage/providers/restore_repor
 
 void main() {
   group('RestoreProgressState', () {
-    test('fraction stays indeterminate until a total is known', () {
-      const state = RestoreProgressState(phase: RestorePhase.parsing);
+    test('fraction never goes back when a phase hands over', () {
+      // Reading and parsing carry no counter: the ring still names the slice
+      // of the job they cover instead of an indeterminate dash.
+      expect(
+        const RestoreProgressState(phase: RestorePhase.reading).fraction,
+        0.02,
+      );
+      expect(
+        const RestoreProgressState(phase: RestorePhase.parsing).fraction,
+        0.05,
+      );
+      const write = RestoreProgressState(
+        phase: RestorePhase.applying,
+        done: 1000,
+        total: 1000,
+      );
+      // Installing extensions restarts its own counter at 1/N; the ring must
+      // stay where the library write left it.
+      const installStart = RestoreProgressState(
+        phase: RestorePhase.extensions,
+        done: 1,
+        total: 40,
+      );
+      expect(installStart.fraction! >= write.fraction!, isTrue);
+    });
+
+    test('a failed job has no fraction to show', () {
+      const state = RestoreProgressState(phase: RestorePhase.failed);
       expect(state.fraction, isNull);
-      expect(state.isRunning, isTrue);
+      expect(state.isRunning, isFalse);
     });
 
     test('fraction reports the real write progress', () {
@@ -17,7 +43,7 @@ void main() {
         done: 250,
         total: 1000,
       );
-      expect(state.fraction, 0.25);
+      expect(state.fraction, closeTo(0.255, 1e-9));
     });
 
     test('fraction is clamped when a batch overshoots the total', () {
@@ -26,7 +52,7 @@ void main() {
         done: 1010,
         total: 1000,
       );
-      expect(state.fraction, 1.0);
+      expect(state.fraction, 0.72);
     });
 
     test('terminal phases stop counting as running', () {

@@ -193,10 +193,28 @@ class RestoreProgressState {
   bool get isFinished => phase == RestorePhase.finished;
   bool get isFailed => phase == RestorePhase.failed;
 
-  /// `null` while the total is unknown (indeterminate ring).
+  /// Share of the *whole* restore, `null` when the job has no measurable step.
+  ///
+  /// Each phase restarts its own counter (`done`/`total` counts mangas while
+  /// importing, then extensions while installing, then repair entries), so the
+  /// raw ratio jumped back to 0% at every hand-over and the ring looked jammed.
+  /// Every phase therefore owns a slice of the bar and only moves inside it;
+  /// the number then only ever goes up, which is what a progress ring means.
   double? get fraction {
-    if (total <= 0) return null;
-    return (done / total).clamp(0.0, 1.0);
+    const slices = <RestorePhase, (double, double)>{
+      RestorePhase.idle: (0.0, 0.0),
+      RestorePhase.reading: (0.02, 0.05),
+      RestorePhase.parsing: (0.05, 0.10),
+      RestorePhase.applying: (0.10, 0.72),
+      RestorePhase.extensions: (0.72, 0.88),
+      RestorePhase.migrating: (0.88, 1.0),
+    };
+    if (phase == RestorePhase.finished) return 1;
+    final slice = slices[phase];
+    if (slice == null) return null;
+    if (total <= 0) return slice.$1;
+    final step = (done / total).clamp(0.0, 1.0);
+    return (slice.$1 + (slice.$2 - slice.$1) * step).clamp(0.0, 1.0);
   }
 
   int get installedSourceCount =>

@@ -14,6 +14,8 @@ import 'package:watchtower/l10n/generated/app_localizations.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/restore_job.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/restore_progress.dart';
 import 'package:watchtower/modules/more/data_and_storage/providers/restore_report.dart';
+import 'package:watchtower/modules/more/settings/widgets/settings_subpage_scaffold.dart';
+import 'package:watchtower/modules/widgets/custom_extended_image_provider.dart';
 import 'package:watchtower/services/restore_notification_service.dart';
 import 'package:watchtower/widgets/centered_toast.dart';
 
@@ -75,61 +77,74 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
           icon: Icons.cloud_sync_rounded,
         );
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            tooltip: MaterialLocalizations.of(context).closeButtonLabel,
-            onPressed: state.isRunning
-                ? () => showCenteredToast(
-                    context,
-                    l10n.restore_background_hint,
-                    icon: Icons.cloud_sync_rounded,
-                  )
-                : () => context.pop(),
-            icon: const Icon(Icons.close_rounded),
-          ),
-          titleSpacing: 0,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                l10n.restore_screen_title,
-                style: Theme.of(
+      child: SettingsSubpageScaffold(
+        title: l10n.restore_screen_title,
+        // A task page: the title sits on the page, the back chevron on the
+        // left, and there is nothing to search through.
+        showSearch: false,
+        leading: IconButton(
+          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+          onPressed: state.isRunning
+              ? () => showCenteredToast(
                   context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              Text(
-                _headerSubtitle(l10n, state),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-          actions: [_HeaderBadge(state: state)],
+                  l10n.restore_background_hint,
+                  icon: Icons.cloud_sync_rounded,
+                )
+              : () => context.pop(),
+          icon: const Icon(Broken.arrow_left_2),
         ),
+        trailing: _HeaderBadge(state: state),
         body: SafeArea(
           top: false,
           child: Column(
             children: [
+              _statusLine(l10n, state),
               _dock(l10n, state),
               Expanded(child: _tabBody(l10n, state)),
+              ?_bottomBar(l10n, state),
             ],
           ),
         ),
-        bottomNavigationBar: _bottomBar(l10n, state),
       ),
     );
   }
 
-  String _headerSubtitle(AppLocalizations l10n, RestoreProgressState state) {
-    if (state.isFailed) return l10n.restore_screen_failed;
-    if (state.isFinished) return l10n.restore_screen_done;
-    if (state.isRunning) return _phaseLabel(l10n, state.phase);
-    return l10n.restore_screen_waiting;
+  /// One neutral line under the title: what the job is doing right now.
+  Widget _statusLine(AppLocalizations l10n, RestoreProgressState state) {
+    final cs = Theme.of(context).colorScheme;
+    final accent = state.isFailed ? cs.error : cs.onSurfaceVariant;
+    final label = state.isFailed
+        ? l10n.restore_screen_failed
+        : state.isFinished
+        ? l10n.restore_screen_done
+        : state.isRunning
+        ? _phaseLabel(l10n, state.phase)
+        : l10n.restore_screen_waiting;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(
+        children: [
+          Icon(
+            state.isFailed
+                ? Icons.error_outline_rounded
+                : _phaseIcon(state.phase),
+            size: 15,
+            color: accent,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(
+                context,
+              ).textTheme.labelMedium?.copyWith(color: accent),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   // ── Dock ───────────────────────────────────────────────────────────────
@@ -308,6 +323,10 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
             ],
             const SizedBox(height: 26),
             _summaryCard(l10n, state),
+            if (state.isFinished) ...[
+              const SizedBox(height: 14),
+              _restartHint(l10n),
+            ],
             if (state.error != null && state.error!.isNotEmpty) ...[
               const SizedBox(height: 14),
               _errorCard(state.error!),
@@ -315,6 +334,38 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
           ],
         );
       },
+    );
+  }
+
+  /// One neutral line saying what is left to do, with the action that does it.
+  Widget _restartHint(AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          Icon(Broken.refresh_circle, size: 17, color: cs.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              l10n.restore_done_restart_hint,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => RestoreNotificationService.instance.restartApp(),
+            child: Text(l10n.restore_report_restart),
+          ),
+        ],
+      ),
     );
   }
 
@@ -827,9 +878,9 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
                     ).textTheme.bodySmall?.copyWith(color: cs.error),
                   ),
                 ],
-                if (source.previews.isNotEmpty) ...[
+                if (source.previews.isNotEmpty && !expanded) ...[
                   const SizedBox(height: 12),
-                  _coverStrip(l10n, source, compact: !expanded),
+                  _coverStrip(source),
                 ],
                 if (expanded) ...[
                   const SizedBox(height: 12),
@@ -906,52 +957,87 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
         ),
         if (source.previews.isNotEmpty) ...[
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: cs.onSurface,
-                side: BorderSide(
-                  color: cs.outlineVariant.withValues(alpha: 0.8),
+          _titleGrid(source),
+          if (source.previews.length > _inlineTitleCount) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: cs.onSurface,
+                  side: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.8),
+                  ),
+                ),
+                onPressed: () => _showTitles(l10n, source),
+                icon: const Icon(Broken.gallery, size: 17),
+                label: Text(
+                  l10n.restore_source_show_titles(source.previews.length),
                 ),
               ),
-              onPressed: () => _showTitles(l10n, source),
-              icon: const Icon(Broken.gallery, size: 17),
-              label: Text(
-                l10n.restore_source_show_titles(source.previews.length),
-              ),
             ),
-          ),
+          ],
         ],
       ],
     );
   }
 
-  /// Horizontal strip of the first covers of an extension.
-  Widget _coverStrip(
-    AppLocalizations l10n,
-    RestoreSourceProgress source, {
-    required bool compact,
-  }) {
-    final previews = compact ? source.previews.take(4).toList() : source.previews;
-    final height = compact ? 78.0 : 112.0;
-    final width = compact ? 54.0 : 76.0;
+  /// How many titles an expanded card shows in place before the sheet.
+  static const _inlineTitleCount = 9;
+
+  /// The restored titles themselves, name under each cover, so the card shows
+  /// what actually came out of the backup instead of a count.
+  Widget _titleGrid(RestoreSourceProgress source) {
+    final previews = source.previews.take(_inlineTitleCount).toList();
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        for (final preview in previews)
+          SizedBox(
+            width: 76,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 76,
+                    height: 106,
+                    child: _Cover(url: preview.url, title: preview.title),
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  preview.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Horizontal strip of the first covers of a collapsed card.
+  Widget _coverStrip(RestoreSourceProgress source) {
+    final previews = source.previews.take(6).toList();
     return SizedBox(
-      height: height,
+      height: 78,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        physics: compact
-            ? const NeverScrollableScrollPhysics()
-            : const BouncingScrollPhysics(),
+        physics: const NeverScrollableScrollPhysics(),
         itemCount: previews.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final preview = previews[index];
           return ClipRRect(
-            borderRadius: BorderRadius.circular(compact ? 8 : 10),
+            borderRadius: BorderRadius.circular(8),
             child: SizedBox(
-              width: width,
-              height: height,
+              width: 54,
+              height: 78,
               child: _Cover(url: preview.url, title: preview.title),
             ),
           );
@@ -1090,8 +1176,10 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
         final entry = entries[index];
         final (color, icon) = switch (entry.level) {
           RestoreLogLevel.success => (cs.primary, Icons.check_rounded),
+          // Warnings keep the neutral colour: the iconography carries the
+          // level, so the log stays one accent plus the error role.
           RestoreLogLevel.warning => (
-            cs.tertiary,
+            cs.onSurfaceVariant,
             Icons.warning_amber_rounded,
           ),
           RestoreLogLevel.error => (cs.error, Icons.error_outline_rounded),
@@ -1439,33 +1527,55 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
     );
   }
 
+  /// Close / restart, pinned under the tabs once the job is over. The page
+  /// stays on screen with its report: nothing closes it on the user's behalf.
   Widget? _bottomBar(AppLocalizations l10n, RestoreProgressState state) {
     if (!state.isFinished && !state.isFailed) return null;
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: () => context.pop(),
-                child: Text(l10n.restore_report_close),
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state.isFinished)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.restore_done_restart_hint,
+                      maxLines: 2,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            if (state.isFinished) ...[
-              const SizedBox(width: 10),
+          Row(
+            children: [
               Expanded(
-                child: FilledButton.icon(
-                  onPressed: () =>
-                      RestoreNotificationService.instance.restartApp(),
-                  icon: const Icon(Broken.refresh_circle, size: 18),
-                  label: Text(l10n.restore_report_restart),
+                child: OutlinedButton(
+                  onPressed: () => context.pop(),
+                  child: Text(l10n.restore_report_close),
                 ),
               ),
+              if (state.isFinished) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () =>
+                        RestoreNotificationService.instance.restartApp(),
+                    icon: const Icon(Broken.refresh_circle, size: 18),
+                    label: Text(l10n.restore_report_restart),
+                  ),
+                ),
+              ],
             ],
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1669,7 +1779,7 @@ class _RestoreProgressScreenState extends ConsumerState<RestoreProgressScreen> {
   }
 }
 
-/// Determinate ring: percentage inside, phase icon under it.
+/// Ring: the share of the whole restore inside it, phase icon under it.
 class _ProgressRing extends StatelessWidget {
   const _ProgressRing({
     required this.state,
@@ -1684,39 +1794,61 @@ class _ProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final fraction = state.fraction;
-    final color = state.isFailed ? cs.error : cs.primary;
-    final stroke = size < 230 ? 12.0 : 15.0;
+    final failed = state.isFailed;
+    // A failed job has no meaningful ratio left: the ring turns into a plain
+    // error mark instead of a spinner that never stops.
+    final value = failed ? 1.0 : (state.fraction ?? 0.0);
+    final color = failed ? cs.error : cs.primary;
+    final stroke = size < 230 ? 10.0 : 13.0;
+    final percent = (value * 100).round();
     return SizedBox(
       width: size,
       height: size,
       child: Stack(
-        alignment: Alignment.center,
+        fit: StackFit.expand,
         children: [
-          Padding(
-            padding: EdgeInsets.all(stroke),
-            child: CircularProgressIndicator(
-              value: fraction,
-              strokeWidth: stroke,
-              strokeCap: StrokeCap.round,
-              backgroundColor: cs.surfaceContainerHighest,
-              valueColor: AlwaysStoppedAnimation<Color>(color),
-            ),
+          CircularProgressIndicator(
+            value: value,
+            strokeWidth: stroke,
+            strokeCap: StrokeCap.round,
+            backgroundColor: cs.surfaceContainerHighest,
+            valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                fraction == null ? '—' : '${(fraction * 100).round()}%',
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+          // Inset by more than the stroke so the number always sits inside the
+          // ring, and scaled down rather than clipped on a narrow phone or a
+          // large font scale.
+          Padding(
+            padding: EdgeInsets.all(stroke * 2.6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (!failed) ...[
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '$percent%',
+                        maxLines: 1,
+                        style: Theme.of(context).textTheme.displaySmall
+                            ?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              height: 1,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                Icon(
+                  phaseIcon(state.phase),
+                  size: failed ? 30 : 18,
+                  color: failed ? cs.error : cs.onSurfaceVariant,
                 ),
-              ),
-              const SizedBox(height: 8),
-              Icon(phaseIcon(state.phase), size: 20, color: cs.onSurfaceVariant),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -1789,30 +1921,68 @@ class _SourceLogo extends StatelessWidget {
 }
 
 /// One cover with a graceful placeholder.
+///
+/// A title the backup stored without artwork (or whose URL no longer resolves)
+/// keeps its initials, so the strip and the grid stay readable instead of
+/// turning into a row of empty grey boxes.
 class _Cover extends StatelessWidget {
   const _Cover({required this.url, required this.title});
 
   final String? url;
   final String title;
 
+  String get _initials {
+    final words = title
+        .replaceAll(RegExp(r'[^A-Za-z0-9À-ÿ ]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .take(2);
+    final letters = words.map((word) => word[0].toUpperCase()).join();
+    return letters.isEmpty ? '' : letters;
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final image = (url ?? '').trim();
-    if (image.isEmpty) return _placeholder(cs);
-    return CachedNetworkImage(
-      imageUrl: image,
-      fit: BoxFit.cover,
-      errorWidget: (_, _, _) => _placeholder(cs),
-      placeholder: (_, _) => Container(color: cs.surfaceContainerHighest),
+    if (image.isEmpty) return _placeholder(context, cs);
+    // The library's own provider, not a bare CachedNetworkImage: it retries,
+    // follows the Cloudflare panel and replays the request through a client
+    // whose fingerprint a CDN accepts. Extension thumbnails answered 403 to the
+    // plain loader, so those strips sat on empty boxes for ever.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _placeholder(context, cs),
+        Image(
+          image: CustomExtendedNetworkImageProvider(image),
+          fit: BoxFit.cover,
+          frameBuilder: (context, child, frame, sync) =>
+              sync || frame != null ? child : const SizedBox.shrink(),
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 
-  Widget _placeholder(ColorScheme cs) {
+  Widget _placeholder(BuildContext context, ColorScheme cs) {
     return Container(
       color: cs.surfaceContainerHighest,
       alignment: Alignment.center,
-      child: Icon(Icons.menu_book_rounded, size: 20, color: cs.onSurfaceVariant),
+      child: _initials.isEmpty
+          ? Icon(
+              Icons.menu_book_rounded,
+              size: 20,
+              color: cs.onSurfaceVariant,
+            )
+          : Text(
+              _initials,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
     );
   }
 }

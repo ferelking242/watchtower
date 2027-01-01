@@ -133,18 +133,29 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 @riverpod
 GoRouter router(Ref ref) {
   final router = RouterNotifier();
-  final hiddenItems = ref.read(hideItemsStateProvider);
-  final mainLocation = ref
-      .watch(navigationOrderStateProvider)
-      .where((e) => !hiddenItems.contains(e))
-      .first;
+  // The navigation order is read, never watched: a restore imports a settings
+  // blob and invalidates `navigationOrderStateProvider` in the middle of the
+  // run. Watching it here rebuilt the GoRouter, which rebuilt the whole stack
+  // from `initialLocation` and closed the restore page while its job was still
+  // writing the library. The dock reads the order itself, so only the fallback
+  // destination needs it — resolved at call time, when it is still current.
+  String mainLocation() {
+    final hiddenItems = ref.read(hideItemsStateProvider);
+    return ref
+        .read(navigationOrderStateProvider)
+        .where((e) => !hiddenItems.contains(e))
+        .first;
+  }
+
   // Redirect to onboarding on first launch (marker file absent).
   // needsOnboarding is set in main() before runApp() and imported from
   // onboarding_state.dart which is already imported in this file.
   // The tab the user was on when the OS killed the app: starting there keeps
   // the restored page's Back gesture on the tab they actually left.
   final lastTab = needsOnboarding ? null : SessionRestore.instance.pendingTab;
-  final destination = needsOnboarding ? '/onboarding' : (lastTab ?? mainLocation);
+  final destination = needsOnboarding
+      ? '/onboarding'
+      : (lastTab ?? mainLocation());
 
   return GoRouter(
     observers: [],
@@ -153,7 +164,7 @@ GoRouter router(Ref ref) {
     refreshListenable: router,
     routes: [...router._routes],
     navigatorKey: navigatorKey,
-    onException: (context, state, router) => router.go(mainLocation),
+    onException: (context, state, router) => router.go(mainLocation()),
     redirect: (context, state) {
       if (state.matchedLocation == '/more') return '/settings';
       return null;
@@ -164,6 +175,7 @@ GoRouter router(Ref ref) {
 @riverpod
 class RouterCurrentLocationState extends _$RouterCurrentLocationState {
   bool _didSubscribe = false;
+  GoRouter? _listenedRouter;
   @override
   String? build() {
     ref.keepAlive();
@@ -203,6 +215,8 @@ class RouterCurrentLocationState extends _$RouterCurrentLocationState {
 
   void _listener() {
     final router = ref.read(routerProvider);
+    if (identical(_listenedRouter, router)) return;
+    _listenedRouter = router;
     router.routerDelegate.addListener(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         // go_router 17.x: ImperativeRouteMatch (created by context.push) does

@@ -70,8 +70,20 @@ void main() {
     await tester.pumpWidget(_app(_running()));
 
     expect(find.byType(RestoreProgressScreen), findsOneWidget);
-    expect(find.text('40%'), findsOneWidget);
+    // The whole job, not the extension counter: 2 of 5 extensions sit in the
+    // installing slice of the ring, which ends where the repair pass starts.
+    expect(find.text('78%'), findsOneWidget);
     expect(find.text('Harimanga'), findsWidgets);
+  });
+
+  testWidgets('the header keeps the title on the page and no search field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(_running()));
+
+    expect(find.text('Restauration'), findsWidgets);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byIcon(Icons.search), findsNothing);
   });
 
   testWidgets('the extensions dock lists every extension with its state', (

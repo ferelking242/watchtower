@@ -48,10 +48,12 @@ const _minMigrationScore = 60.0;
 /// cross-check, so the title match must be stronger before they are moved.
 const _orphanMigrationScore = 78.0;
 
-/// Aggregates the backup rows of one extension.
-/// Covers kept per extension for the cards; the rest is only counted.
-const _maxPreviews = 24;
+/// Titles kept per extension for its card and its title sheet. The rest is
+/// only counted; a library of tens of thousands would otherwise hold every
+/// cover URL in memory twice.
+const _maxPreviews = 400;
 
+/// Aggregates the backup rows of one extension.
 class _SourceTally {
   _SourceTally(this.name, this.lang);
 
@@ -427,13 +429,17 @@ class RestoreJob {
       tally.historyCount += manga.history.length;
       tally.readCount += manga.chapters.where((c) => c.read).length;
       final cover = (manga.thumbnailUrl ?? '').trim();
-      if (cover.isNotEmpty) {
-        tally.withCoverCount++;
-        if (tally.previews.length < _maxPreviews) {
-          tally.previews.add(
-            RestoreCoverPreview(title: manga.title, url: cover),
-          );
-        }
+      if (cover.isNotEmpty) tally.withCoverCount++;
+      // Every title is kept, with or without artwork: this list is what the
+      // user checks against the backup, and a title Mihon stored without a
+      // cover used to disappear from it.
+      if (tally.previews.length < _maxPreviews) {
+        tally.previews.add(
+          RestoreCoverPreview(
+            title: manga.title,
+            url: cover.isEmpty ? null : cover,
+          ),
+        );
       }
     }
     return tallies;
