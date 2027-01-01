@@ -8,6 +8,7 @@ import 'package:watchtower/main.dart';
 import 'package:watchtower/models/settings.dart';
 import 'package:watchtower/providers/storage_provider.dart';
 import 'package:watchtower/services/download_manager/active_download_registry.dart';
+import 'package:watchtower/services/downloads_store.dart';
 import 'package:watchtower/services/download_manager/download_settings_service.dart';
 import 'package:watchtower/services/settings_store.dart';
 import 'package:watchtower/utils/log/logger.dart';
@@ -760,9 +761,10 @@ class DownloadQueueState extends _$DownloadQueueState {
     if (!ref.mounted) return;
 
     try {
-      final pausedIds = isar.downloads
-          .where()
-          .findAllSync()
+      // `where().findAllSync()` decodes every row and one torn record throws a
+      // RangeError that killed the whole restore (and the paused ids with it).
+      // The safe read drops the unreadable rows instead.
+      final pausedIds = readDownloadsSafely(isar)
           .where(
             (download) =>
                 download.id != null &&

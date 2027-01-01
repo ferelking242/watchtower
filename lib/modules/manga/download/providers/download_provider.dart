@@ -1607,7 +1607,26 @@ Future<void> addDownloadToQueue(Ref ref, {required Chapter chapter}) async {
       });
     }
 
-    writeRows();
+    try {
+      writeRows();
+    } catch (error, stackTrace) {
+      if (!isUnreadableDownloadError(error)) rethrow;
+      // One torn record in the collection makes every `putSync` throw with the
+      // same RangeError ("Not in inclusive range 122..291: 3240615" on a
+      // Samsung device), so no chapter could be queued at all. Drop this
+      // chapter's row, clear the unreadable ones, then write again.
+      AppLogger.log(
+        '[ch:$id] queue write hit an unreadable row — repairing collection '
+        'and retrying',
+        logLevel: LogLevel.warning,
+        tag: LogTag.download,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      deleteDownloadRows(isar, [id]);
+      readDownloadsSafely(isar);
+      writeRows();
+    }
     // The queue is only usable when the scheduler can decode the row it just
     // stored. An interrupted commit can leave the record unreadable; rewrite it
     // once in a fresh transaction instead of queueing a chapter nothing can
